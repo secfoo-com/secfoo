@@ -1,6 +1,6 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-11-28 19:58:36 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-11-28 21:45:54 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
@@ -9,19 +9,18 @@ _Updated 2026-11-28 19:58:36 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 1 | [@karthickmk2001](https://github.com/karthickmk2001) | **88** | Silver | 4 | 7 | 2 | 20 |
 | 2 | [@aaas72](https://github.com/aaas72) | **28** | Bronze | 1 | 3 | 0 | 4 |
 | 3 | [@kushaldave002](https://github.com/kushaldave002) | **18** | — | 0 | 3 | 0 | 3 |
-| 4 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | **18** | — | 0 | 0 | 6 | 6 |
-| 5 | [@oliarmak-web](https://github.com/oliarmak-web) | **16** | — | 1 | 1 | 0 | 2 |
-| 6 | [@dbdefault](https://github.com/dbdefault) | **12** | — | 0 | 1 | 2 | 3 |
-| 7 | [@Labu1](https://github.com/Labu1) | **12** | — | 0 | 1 | 2 | 3 |
+| 4 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 4 |
+| 5 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | **18** | — | 0 | 0 | 6 | 6 |
+| 6 | [@oliarmak-web](https://github.com/oliarmak-web) | **16** | — | 1 | 1 | 0 | 2 |
+| 7 | [@dbdefault](https://github.com/dbdefault) | **12** | — | 0 | 1 | 2 | 3 |
 | 8 | [@AdithKB](https://github.com/AdithKB) | **6** | — | 0 | 1 | 0 | 4 |
 | 9 | [@Arush-Banerjee](https://github.com/Arush-Banerjee) | **6** | — | 0 | 1 | 0 | 1 |
 | 10 | [@saryeljaramany](https://github.com/saryeljaramany) | **6** | — | 0 | 1 | 0 | 1 |
-| 11 | [@bfs2021](https://github.com/bfs2021) | **6** | — | 0 | 0 | 2 | 2 |
-| 12 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 2 |
-| 13 | [@AyhamJo7](https://github.com/AyhamJo7) | **3** | — | 0 | 0 | 1 | 1 |
-| 14 | [@cnYui](https://github.com/cnYui) | **3** | — | 0 | 0 | 1 | 1 |
-| 15 | [@niharika3715](https://github.com/niharika3715) | **3** | — | 0 | 0 | 1 | 1 |
-| 16 | [@onetwothird](https://github.com/onetwothird) | **3** | — | 0 | 0 | 1 | 1 |
+| 11 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 2 |
+| 12 | [@AyhamJo7](https://github.com/AyhamJo7) | **3** | — | 0 | 0 | 1 | 1 |
+| 13 | [@cnYui](https://github.com/cnYui) | **3** | — | 0 | 0 | 1 | 1 |
+| 14 | [@niharika3715](https://github.com/niharika3715) | **3** | — | 0 | 0 | 1 | 1 |
+| 15 | [@onetwothird](https://github.com/onetwothird) | **3** | — | 0 | 0 | 1 | 1 |
 
 Merged PRs but no scored issues yet: [@vsn411](https://github.com/vsn411), [@Varunpoojari](https://github.com/Varunpoojari), [@AmirNCI](https://github.com/AmirNCI), [@deba310984](https://github.com/deba310984), [@geet038](https://github.com/geet038), [@Melwinjoel20](https://github.com/Melwinjoel20), [@Theankitmishra](https://github.com/Theankitmishra).
 
@@ -47,6 +46,7 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-11-28 | [@Labu1](https://github.com/Labu1) | [#206](https://github.com/secfoo-com/secfoo/pull/206) | [#114](https://github.com/secfoo-com/secfoo/issues/114) Make lint and security scanning blocking in CI: ruff has 133 errors behind `|| true`, bandit findings are unreviewed, pip-audit never runs | medium | +6 |
 | 2026-11-26 | [@Labu1](https://github.com/Labu1) | [#202](https://github.com/secfoo-com/secfoo/pull/202) | [#110](https://github.com/secfoo-com/secfoo/issues/110) Every CI system: GitLab native SAST report, plus verified Bitbucket, Azure Pipelines, Jenkins and CircleCI examples | medium | +6 |
 | 2026-11-26 | [@niharika3715](https://github.com/niharika3715) | [#200](https://github.com/secfoo-com/secfoo/pull/200) | [#173](https://github.com/secfoo-com/secfoo/issues/173) CI example: Azure Pipelines (examples/ci + docs/CI.md) | low | +3 |
 | 2026-11-26 | [@Labu1](https://github.com/Labu1) | [#199](https://github.com/secfoo-com/secfoo/pull/199) | [#172](https://github.com/secfoo-com/secfoo/issues/172) CI example: Bitbucket Pipelines (examples/ci + docs/CI.md) | low | +3 |
@@ -62,7 +62,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-11-21 | [@aaas72](https://github.com/aaas72) | [#183](https://github.com/secfoo-com/secfoo/pull/183) | [#112](https://github.com/secfoo-com/secfoo/issues/112) Bug: line ranges and multi-file locations become bogus file paths (breaks fingerprints and SARIF locations) | medium | +6 |
 | 2026-11-21 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | [#182](https://github.com/secfoo-com/secfoo/pull/182) | [#171](https://github.com/secfoo-com/secfoo/issues/171) Security: write ~/.cursor/mcp.json with 0600 permissions (it holds MCP auth headers) | low | +3 |
 | 2026-11-20 | [@cnYui](https://github.com/cnYui) | [#181](https://github.com/secfoo-com/secfoo/pull/181) | [#169](https://github.com/secfoo-com/secfoo/issues/169) Bug: `secfoo mcp sync` shows a traceback when gemini or Cursor's agent CLI isn't installed | low | +3 |
-| 2026-11-20 | [@bfs2021](https://github.com/bfs2021) | [#180](https://github.com/secfoo-com/secfoo/pull/180) | [#170](https://github.com/secfoo-com/secfoo/issues/170) Bug: `secfoo mcp sync --agent agent` crashes on a non-object ~/.cursor/mcp.json and drops its other keys | low | +3 |
 | 2026-11-20 | [@aaas72](https://github.com/aaas72) | [#162](https://github.com/secfoo-com/secfoo/pull/162) | [#153](https://github.com/secfoo-com/secfoo/issues/153) Overall risk rating: accept the rating line small models actually write (30 of 32 fresh evaluation runs failed on it) | medium | +6 |
 | 2026-11-20 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | [#158](https://github.com/secfoo-com/secfoo/pull/158) | [#120](https://github.com/secfoo-com/secfoo/issues/120) Docs and packaging drift: `secfoo[api]` extra is obsolete, public version says 0.3.0 while PyPI is 0.3.1, install scripts point at another repo | low | +3 |
 | 2026-11-20 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | [#155](https://github.com/secfoo-com/secfoo/pull/155) | [#154](https://github.com/secfoo-com/secfoo/issues/154) Adversarial harness: record runtime provenance in every live record | low | +3 |

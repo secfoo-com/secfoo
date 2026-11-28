@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-11-28T19:58:36Z",
+  "generated_at": "2026-11-28T21:45:54Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -285,6 +285,64 @@
       "level": null
     },
     {
+      "login": "Labu1",
+      "points": 18,
+      "counts": {
+        "hard": 0,
+        "medium": 2,
+        "low": 2
+      },
+      "merged_prs": 4,
+      "awards": [
+        {
+          "pr": 198,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/198",
+          "issue": 165,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/165",
+          "issue_title": "Lint: apply ruff's safe autofixes (98 errors: Optional[X], import order, unused noqa)",
+          "contributor": "Labu1",
+          "merged_at": "2026-11-26T16:39:02Z",
+          "difficulty": "low",
+          "points": 3
+        },
+        {
+          "pr": 199,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/199",
+          "issue": 172,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/172",
+          "issue_title": "CI example: Bitbucket Pipelines (examples/ci + docs/CI.md)",
+          "contributor": "Labu1",
+          "merged_at": "2026-11-26T16:46:55Z",
+          "difficulty": "low",
+          "points": 3
+        },
+        {
+          "pr": 202,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/202",
+          "issue": 110,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/110",
+          "issue_title": "Every CI system: GitLab native SAST report, plus verified Bitbucket, Azure Pipelines, Jenkins and CircleCI examples",
+          "contributor": "Labu1",
+          "merged_at": "2026-11-26T17:25:14Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 206,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/206",
+          "issue": 114,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/114",
+          "issue_title": "Make lint and security scanning blocking in CI: ruff has 133 errors behind `|| true`, bandit findings are unreviewed, pip-audit never runs",
+          "contributor": "Labu1",
+          "merged_at": "2026-11-28T21:45:43Z",
+          "difficulty": "medium",
+          "points": 6
+        }
+      ],
+      "rank": 4,
+      "level": null
+    },
+    {
       "login": "RiccardoBifulco",
       "points": 18,
       "counts": {
@@ -361,7 +419,7 @@
           "points": 3
         }
       ],
-      "rank": 4,
+      "rank": 5,
       "level": null
     },
     {
@@ -397,7 +455,7 @@
           "points": 6
         }
       ],
-      "rank": 5,
+      "rank": 6,
       "level": null
     },
     {
@@ -442,53 +500,6 @@
           "merged_at": "2026-11-10T17:11:30Z",
           "difficulty": "low",
           "points": 3
-        }
-      ],
-      "rank": 6,
-      "level": null
-    },
-    {
-      "login": "Labu1",
-      "points": 12,
-      "counts": {
-        "hard": 0,
-        "medium": 1,
-        "low": 2
-      },
-      "merged_prs": 3,
-      "awards": [
-        {
-          "pr": 198,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/198",
-          "issue": 165,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/165",
-          "issue_title": "Lint: apply ruff's safe autofixes (98 errors: Optional[X], import order, unused noqa)",
-          "contributor": "Labu1",
-          "merged_at": "2026-11-26T16:39:02Z",
-          "difficulty": "low",
-          "points": 3
-        },
-        {
-          "pr": 199,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/199",
-          "issue": 172,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/172",
-          "issue_title": "CI example: Bitbucket Pipelines (examples/ci + docs/CI.md)",
-          "contributor": "Labu1",
-          "merged_at": "2026-11-26T16:46:55Z",
-          "difficulty": "low",
-          "points": 3
-        },
-        {
-          "pr": 202,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/202",
-          "issue": 110,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/110",
-          "issue_title": "Every CI system: GitLab native SAST report, plus verified Bitbucket, Azure Pipelines, Jenkins and CircleCI examples",
-          "contributor": "Labu1",
-          "merged_at": "2026-11-26T17:25:14Z",
-          "difficulty": "medium",
-          "points": 6
         }
       ],
       "rank": 7,
@@ -570,42 +581,6 @@
       "level": null
     },
     {
-      "login": "bfs2021",
-      "points": 6,
-      "counts": {
-        "hard": 0,
-        "medium": 0,
-        "low": 2
-      },
-      "merged_prs": 2,
-      "awards": [
-        {
-          "pr": 126,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/126",
-          "issue": 119,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/119",
-          "issue_title": "CLI bugs: no `--version`, spinner floods non-TTY logs when FORCE_COLOR is set, completion lines printed twice",
-          "contributor": "bfs2021",
-          "merged_at": "2026-11-15T14:29:52Z",
-          "difficulty": "low",
-          "points": 3
-        },
-        {
-          "pr": 180,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/180",
-          "issue": 170,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/170",
-          "issue_title": "Bug: `secfoo mcp sync --agent agent` crashes on a non-object ~/.cursor/mcp.json and drops its other keys",
-          "contributor": "bfs2021",
-          "merged_at": "2026-11-20T23:06:54Z",
-          "difficulty": "low",
-          "points": 3
-        }
-      ],
-      "rank": 11,
-      "level": null
-    },
-    {
       "login": "nabeelbaghoor",
       "points": 3,
       "counts": {
@@ -627,7 +602,7 @@
           "points": 3
         }
       ],
-      "rank": 12,
+      "rank": 11,
       "level": null
     },
     {
@@ -652,7 +627,7 @@
           "points": 3
         }
       ],
-      "rank": 13,
+      "rank": 12,
       "level": null
     },
     {
@@ -677,7 +652,7 @@
           "points": 3
         }
       ],
-      "rank": 14,
+      "rank": 13,
       "level": null
     },
     {
@@ -702,7 +677,7 @@
           "points": 3
         }
       ],
-      "rank": 15,
+      "rank": 14,
       "level": null
     },
     {
@@ -727,7 +702,7 @@
           "points": 3
         }
       ],
-      "rank": 16,
+      "rank": 15,
       "level": null
     },
     {
@@ -740,7 +715,7 @@
       },
       "merged_prs": 32,
       "awards": [],
-      "rank": 17,
+      "rank": 16,
       "level": null
     },
     {
@@ -753,7 +728,7 @@
       },
       "merged_prs": 9,
       "awards": [],
-      "rank": 18,
+      "rank": 17,
       "level": null
     },
     {
@@ -766,7 +741,7 @@
       },
       "merged_prs": 7,
       "awards": [],
-      "rank": 19,
+      "rank": 18,
       "level": null
     },
     {
@@ -779,7 +754,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 20,
+      "rank": 19,
       "level": null
     },
     {
@@ -792,7 +767,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 21,
+      "rank": 20,
       "level": null
     },
     {
@@ -805,7 +780,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 22,
+      "rank": 21,
       "level": null
     },
     {
@@ -818,11 +793,22 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 23,
+      "rank": 22,
       "level": null
     }
   ],
   "awards": [
+    {
+      "pr": 206,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/206",
+      "issue": 114,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/114",
+      "issue_title": "Make lint and security scanning blocking in CI: ruff has 133 errors behind `|| true`, bandit findings are unreviewed, pip-audit never runs",
+      "contributor": "Labu1",
+      "merged_at": "2026-11-28T21:45:43Z",
+      "difficulty": "medium",
+      "points": 6
+    },
     {
       "pr": 202,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/202",
@@ -989,17 +975,6 @@
       "points": 3
     },
     {
-      "pr": 180,
-      "pr_url": "https://github.com/secfoo-com/secfoo/pull/180",
-      "issue": 170,
-      "issue_url": "https://github.com/secfoo-com/secfoo/issues/170",
-      "issue_title": "Bug: `secfoo mcp sync --agent agent` crashes on a non-object ~/.cursor/mcp.json and drops its other keys",
-      "contributor": "bfs2021",
-      "merged_at": "2026-11-20T23:06:54Z",
-      "difficulty": "low",
-      "points": 3
-    },
-    {
       "pr": 162,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/162",
       "issue": 153,
@@ -1097,17 +1072,6 @@
       "merged_at": "2026-11-17T20:28:33Z",
       "difficulty": "medium",
       "points": 6
-    },
-    {
-      "pr": 126,
-      "pr_url": "https://github.com/secfoo-com/secfoo/pull/126",
-      "issue": 119,
-      "issue_url": "https://github.com/secfoo-com/secfoo/issues/119",
-      "issue_title": "CLI bugs: no `--version`, spinner floods non-TTY logs when FORCE_COLOR is set, completion lines printed twice",
-      "contributor": "bfs2021",
-      "merged_at": "2026-11-15T14:29:52Z",
-      "difficulty": "low",
-      "points": 3
     },
     {
       "pr": 105,
