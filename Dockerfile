@@ -10,7 +10,10 @@
 # execute a skill. Without that, this image is still useful standalone for
 # `secfoo serve` / `secfoo list` / `secfoo show` against a mounted
 # ~/.secfoo store from a host-run assessment.
-FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928
+# Python 3.12: the version CI tests and the release binaries bundle. 3.15
+# broke the 0.3.2 image build: dependencies such as zstandard have no 3.15
+# wheels yet, and the slim image has no compiler to build them.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 # git is required for --target <github-url> (secfoo shells out to
 # `git clone --depth 1`).
