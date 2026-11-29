@@ -57,6 +57,20 @@ def test_contract_report_reads_profile_and_dimension_tagged_findings():
     assert parsed.remediation_roadmap.startswith("1.")
 
 
+def test_a_repeated_register_id_keeps_the_first_row():
+    """Models sometimes repeat a register row. rai_findings is unique on
+    (run_id, finding_ref), so a duplicate F1 must not reach the database."""
+    original = _report("responsible-ai-compliance-contract.md")
+    f1_row = next(line for line in original.splitlines() if line.startswith("| F1 |"))
+    duplicate = f1_row.replace("Reviewers can approve", "A duplicated row")
+    report = original.replace(f1_row, f1_row + "\n" + duplicate, 1)
+
+    parsed = parse_responsible_ai_report(report)
+
+    assert [finding.finding_id for finding in parsed.findings] == ["F1", "F2", "F3"]
+    assert parsed.findings[0].title.startswith("Reviewers can approve")
+
+
 def test_legacy_cwe_shaped_report_still_yields_findings_but_no_dimensions():
     parsed = parse_responsible_ai_report(_report("responsible-ai-compliance.md"))
 

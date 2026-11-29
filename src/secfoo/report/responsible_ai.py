@@ -282,10 +282,19 @@ def _iter_detail_blocks(report_markdown: str) -> list[tuple[str, str]]:
 
 
 def extract_findings(report_markdown: str) -> tuple[RaiFinding, ...]:
-    """Register rows enriched with the report's own detail fields."""
+    """Register rows enriched with the report's own detail fields.
+
+    A model can repeat a register row or emit a second register table. Keep
+    the first row per ID: `rai_findings` is UNIQUE (run_id, finding_ref), so
+    letting duplicates through would turn a successful run into a crash.
+    """
     details = dict(_iter_detail_blocks(report_markdown))
     findings: list[RaiFinding] = []
+    seen: set[str] = set()
     for row in extract_findings_register_rows(report_markdown):
+        if row["id"] in seen:
+            continue
+        seen.add(row["id"])
         block = details.get(row["id"], "")
         fields = {
             name: (match.group(1).strip() if (match := regex.search(block)) else "")

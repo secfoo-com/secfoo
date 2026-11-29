@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 import time
@@ -16,6 +17,8 @@ from secfoo.report.markdown import read_stored_report
 
 if TYPE_CHECKING:
     from typing_extensions import Self
+
+logger = logging.getLogger(__name__)
 
 # Lets a host process that serves multiple SQLite files (the multi-tenant
 # portal, one file per tenant) select which file `RunRepository()` opens
@@ -236,7 +239,8 @@ class RunRepository:
         """One-time upgrade for Responsible AI runs from before #131: read
         their stored report ONCE and copy the parsed rating into the new
         column. Later reads never touch the file. Runs whose report is
-        missing or has no rating stay NULL and fall back to the old path.
+        missing or has no rating get an empty string ("checked, no rating")
+        rather than NULL, so a later open does not re-read that report.
         """
         rows = self._conn.execute(
             "SELECT id, report_path FROM runs WHERE skill_id = 'responsible-ai-compliance' "
@@ -246,13 +250,12 @@ class RunRepository:
             text = read_stored_report(row["report_path"])
             try:
                 rating = extract_overall_risk_rating(text) if text else None
-            except Exception:  # a malformed stored report is not a migration failure
+            except Exception:  # noqa: BLE001 -- a malformed stored report is not a migration failure
                 rating = None
-            if rating:
-                self._conn.execute(
-                    "UPDATE runs SET overall_rating = ? WHERE id = ? AND overall_rating IS NULL",
-                    (rating, row["id"]),
-                )
+            self._conn.execute(
+                "UPDATE runs SET overall_rating = ? WHERE id = ? AND overall_rating IS NULL",
+                (rating or "", row["id"]),
+            )
         self._conn.commit()
 
     def _backfill_locations(self) -> None:
@@ -519,6 +522,12 @@ class RunRepository:
         rai_findings: list[dict] | None = None,  # #131: parsed Findings Register rows.
     ) -> None:
         rating = (overall_rating or "").strip().lower() or None
+        # Structured RAI rows mean the report was parsed at completion, so an
+        # absent rating is authoritative "checked, no rating". Store the ''
+        # sentinel rather than NULL: a later repository open must not re-read
+        # that report in the migration.
+        if rating is None and (rai_dimensions is not None or rai_findings is not None):
+            rating = ""
         with self._conn:
             self._conn.execute(
                 "UPDATE runs SET status = ?, exit_code = ?, finished_at = ?, duration_seconds = ?, "
@@ -554,50 +563,62 @@ class RunRepository:
                     "SELECT id, project_id, assessment_id FROM runs WHERE run_uuid = ?", (run_uuid,)
                 ).fetchone()
                 if run is not None:
-                    if rai_dimensions is not None:
-                        self._conn.execute("DELETE FROM rai_dimensions WHERE run_id = ?", (run["id"],))
-                        self._conn.executemany(
-                            "INSERT INTO rai_dimensions (run_id, project_id, assessment_id, dimension, "
-                            "status, evidence, finding_ids, stakes_tier, profile_json) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                            [
-                                (
-                                    run["id"],
-                                    run["project_id"],
-                                    run["assessment_id"],
-                                    row["dimension"],
-                                    row["status"],
-                                    row.get("evidence", ""),
-                                    json.dumps(row.get("finding_ids", [])),
-                                    row.get("stakes_tier", ""),
-                                    json.dumps(row.get("profile", {})),
-                                )
-                                for row in rai_dimensions
-                            ],
-                        )
-                    if rai_findings is not None:
-                        self._conn.execute("DELETE FROM rai_findings WHERE run_id = ?", (run["id"],))
-                        self._conn.executemany(
-                            "INSERT INTO rai_findings (run_id, project_id, assessment_id, finding_ref, "
-                            "title, severity, dimension, framework, stakes, description, recommendation) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                            [
-                                (
-                                    run["id"],
-                                    run["project_id"],
-                                    run["assessment_id"],
-                                    row["finding_ref"],
-                                    row["title"],
-                                    row["severity"],
-                                    row.get("dimension", ""),
-                                    row.get("framework", ""),
-                                    row.get("stakes", ""),
-                                    row.get("description", ""),
-                                    row.get("recommendation", ""),
-                                )
-                                for row in rai_findings
-                            ],
-                        )
+                    # #131 review: RAI rows are supplementary evidence. A
+                    # repeated finding ID or a malformed row must never roll
+                    # back the run UPDATE above: that would turn a scan that
+                    # succeeded (and was paid for) into a crashed run. Keep
+                    # the rows in a savepoint and drop them on any error.
+                    self._conn.execute("SAVEPOINT responsible_ai_rows")
+                    try:
+                        if rai_dimensions is not None:
+                            self._conn.execute("DELETE FROM rai_dimensions WHERE run_id = ?", (run["id"],))
+                            self._conn.executemany(
+                                "INSERT OR IGNORE INTO rai_dimensions (run_id, project_id, assessment_id, "
+                                "dimension, status, evidence, finding_ids, stakes_tier, profile_json) "
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                [
+                                    (
+                                        run["id"],
+                                        run["project_id"],
+                                        run["assessment_id"],
+                                        row["dimension"],
+                                        row["status"],
+                                        row.get("evidence", ""),
+                                        json.dumps(row.get("finding_ids", [])),
+                                        row.get("stakes_tier", ""),
+                                        json.dumps(row.get("profile", {})),
+                                    )
+                                    for row in rai_dimensions
+                                ],
+                            )
+                        if rai_findings is not None:
+                            self._conn.execute("DELETE FROM rai_findings WHERE run_id = ?", (run["id"],))
+                            self._conn.executemany(
+                                "INSERT OR IGNORE INTO rai_findings (run_id, project_id, assessment_id, "
+                                "finding_ref, title, severity, dimension, framework, stakes, description, "
+                                "recommendation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                [
+                                    (
+                                        run["id"],
+                                        run["project_id"],
+                                        run["assessment_id"],
+                                        row["finding_ref"],
+                                        row["title"],
+                                        row["severity"],
+                                        row.get("dimension", ""),
+                                        row.get("framework", ""),
+                                        row.get("stakes", ""),
+                                        row.get("description", ""),
+                                        row.get("recommendation", ""),
+                                    )
+                                    for row in rai_findings
+                                ],
+                            )
+                    except Exception:
+                        self._conn.execute("ROLLBACK TO SAVEPOINT responsible_ai_rows")
+                        logger.exception("Failed to persist Responsible AI evidence for run %s", run_uuid)
+                    finally:
+                        self._conn.execute("RELEASE SAVEPOINT responsible_ai_rows")
         self._conn.commit()
 
     def resolve_project_ref(self, ref: str) -> int | None:
@@ -971,11 +992,15 @@ class RunRepository:
         if row is None:
             return None, None
         rating = (row["overall_rating"] or "").strip().lower()
-        if not rating and row["report_path"]:
+        # NULL means "not parsed yet" (a legacy run); '' is the "parsed,
+        # no rating" sentinel written at completion or by the migration.
+        # Only NULL falls back to the report file, so a page load never
+        # re-opens a report for a run we already checked.
+        if row["overall_rating"] is None and row["report_path"]:
             try:
                 text = read_stored_report(Path(row["report_path"]))
                 rating = extract_overall_risk_rating(text) if text else ""
-            except Exception:  # malformed stored report -> not rated
+            except Exception:  # noqa: BLE001 -- malformed stored report -> not rated
                 rating = ""
         risk = RESPONSIBLE_AI_RISK_BY_RATING.get(rating)
         if risk is None:

@@ -592,7 +592,9 @@ def test_markdown_link_row_matches_source_url() -> None:
 # Test 8. CoverageRow no longer exists; parse_* returns CoverageRecord
 def test_coverage_row_removed_and_returns_coverage_record() -> None:
     with pytest.raises(ImportError):
-        from secfoo.report.context_coverage import CoverageRow  # type: ignore[attr-defined] # noqa: F401
+        from secfoo.report.context_coverage import (
+            CoverageRow,  # type: ignore[attr-defined] # noqa: F401
+        )
 
     report = """\
 ### Documentation coverage

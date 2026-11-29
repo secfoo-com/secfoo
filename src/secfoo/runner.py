@@ -22,8 +22,8 @@ from pathlib import Path
 from typing import Literal
 
 from secfoo import cloud, cvss, memory, osv
-from secfoo.aibom import ai_bom_brief_section
 from secfoo.agents.registry import get_adapter
+from secfoo.aibom import ai_bom_brief_section
 from secfoo.config import ensure_store_dirs, run_dir
 from secfoo.context_brief import build_context_brief
 from secfoo.context_sources import ContextSource
@@ -746,9 +746,9 @@ def execute_runs(
         db_path = repo.db_path
 
         context_brief = build_context_brief(context_sources, mcp_servers) if context_sources else None
-        # #131: an attached AI-BOM is included in every skill's brief as
-        # reference data (not instructions), so the Responsible AI profile
-        # and the code-vs-BOM diff can be built from one source of truth.
+        # #131: load an attached AI-BOM once as reference data (not
+        # instructions). The renderer includes it only in prompts for the
+        # Responsible AI output type, so other skills are unaffected.
         ai_bom_section = ai_bom_brief_section(
             repo.list_ai_bom_items(assessment_id) if assessment_id is not None else []
         )

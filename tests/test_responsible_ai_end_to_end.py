@@ -434,6 +434,27 @@ def test_contract_run_persists_structured_dimensions_and_findings(contract_asses
     assert rating == "medium"
 
 
+def test_a_repeated_finding_id_does_not_crash_a_successful_run(fake_popen, target_dir):
+    """A model that repeats the F1 register row must not turn a paid,
+    successful scan into a crashed run through the UNIQUE constraint.
+    """
+    report = _report("contract")
+    f1_row = next(line for line in report.splitlines() if line.startswith("| F1 |"))
+    stdout = report.replace(f1_row, f1_row + "\n" + f1_row, 1)
+
+    result = _run_skill(fake_popen, target_dir, stdout=stdout)
+
+    assert result.exit_code == 0, result.output
+    [run] = json.loads(result.stdout)["runs"]
+    assert run["status"] == "success"
+    [assessment] = _all_assessments()
+    with RunRepository() as repo:
+        [stored] = repo.list_runs(assessment_id=assessment.id, limit=10)
+        findings = repo.responsible_ai_findings()
+    assert stored.status == "success"
+    assert {row["finding_ref"] for row in findings} == {"F1", "F2", "F3"}
+
+
 def test_contract_dashboard_replaces_the_generic_cards(client, contract_assessment):
     html = client.get(f"/activities/{SKILL_ID}").text
 

@@ -874,6 +874,10 @@ back to a finding ID or a dimension.
 
 """ + _REPORT_TRAILER
 
+# #131: only the Responsible AI contract has an AI System Profile to check
+# an attached AI-BOM against. Custom skills may reuse its output type.
+RESPONSIBLE_AI_OUTPUT_TYPE = "responsible-ai-compliance"
+
 # Skill id -> its own contract. Anything absent falls back to the shared
 # OUTPUT_CONTRACT (which is parameterized by skill name).
 SKILL_OUTPUT_CONTRACTS = {
@@ -883,7 +887,7 @@ SKILL_OUTPUT_CONTRACTS = {
     "sca-reachability": SCA_OUTPUT_CONTRACT,
     "secret-scanning": SECRET_SCANNING_OUTPUT_CONTRACT,
     "third-party-risk-assessment": THIRD_PARTY_RISK_ASSESSMENT_OUTPUT_CONTRACT,
-    "responsible-ai-compliance": RESPONSIBLE_AI_OUTPUT_CONTRACT,
+    RESPONSIBLE_AI_OUTPUT_TYPE: RESPONSIBLE_AI_OUTPUT_CONTRACT,
 }
 
 
@@ -896,6 +900,7 @@ class TargetContext:
     context_brief: ContextBrief | None = None
     # #131: an attached AI-BOM, rendered as additional reference data
     # without replacing the Confluence sources or documentation brief.
+    # Only prompts with the Responsible AI output type include it.
     ai_bom_section: str | None = None
 
 
@@ -943,11 +948,15 @@ def _confluence_section(target: TargetContext) -> str | None:
     )
 
 
-def _additional_context_section(target: TargetContext) -> str | None:
+def _additional_context_section(target: TargetContext, output_type: str) -> str | None:
     sections = [
         target.context_brief.section if target.context_brief is not None else _confluence_section(target),
-        target.ai_bom_section,
     ]
+    # The AI-BOM brief carries instructions specific to the AI System
+    # Profile. Other skills have neither that section nor a use for the
+    # inventory, so they must not pay for it in tokens or be confused by it.
+    if output_type == RESPONSIBLE_AI_OUTPUT_TYPE:
+        sections.append(target.ai_bom_section)
     joined = "\n\n".join(section for section in sections if section)
     return joined or None
 
@@ -1020,7 +1029,7 @@ def render_prompt(
         _target_section(target),
         _exclude_section(exclude_paths),
     ]
-    additional_context = _additional_context_section(target)
+    additional_context = _additional_context_section(target, skill.output_type)
     if additional_context:
         sections.append(additional_context)
     if memory_enabled:
