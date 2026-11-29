@@ -2,7 +2,7 @@
 #
 #   repos:
 #     - repo: https://github.com/secfoo-com/secfoo
-#       rev: v0.3.1
+#       rev: v0.3.2
 #       hooks:
 #         - id: secfoo-secrets            # fast: secret scanning only
 #         - id: secfoo                    # or any skills you want, e.g.:
