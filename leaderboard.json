@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-11-29T10:53:54Z",
+  "generated_at": "2026-11-29T11:00:04Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -238,6 +238,53 @@
       "level": "Bronze"
     },
     {
+      "login": "SriRamkunamsetty",
+      "points": 26,
+      "counts": {
+        "hard": 2,
+        "medium": 1,
+        "low": 0
+      },
+      "merged_prs": 3,
+      "awards": [
+        {
+          "pr": 213,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/213",
+          "issue": 70,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/70",
+          "issue_title": "Correlate live traffic with the threat model's entry points",
+          "contributor": "SriRamkunamsetty",
+          "merged_at": "2026-11-29T10:14:16Z",
+          "difficulty": "hard",
+          "points": 10
+        },
+        {
+          "pr": 209,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/209",
+          "issue": 111,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/111",
+          "issue_title": "Pick any model your agent offers: `secfoo models`, validation before the run, per-skill defaults, model in the dashboard and cost",
+          "contributor": "SriRamkunamsetty",
+          "merged_at": "2026-11-29T10:53:43Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 211,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/211",
+          "issue": 109,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/109",
+          "issue_title": "CI that stays green: diff-aware PR scans (`--changed-since`) and a findings baseline (`--baseline`)",
+          "contributor": "SriRamkunamsetty",
+          "merged_at": "2026-11-29T10:59:55Z",
+          "difficulty": "hard",
+          "points": 10
+        }
+      ],
+      "rank": 3,
+      "level": "Bronze"
+    },
+    {
       "login": "kushaldave002",
       "points": 18,
       "counts": {
@@ -281,7 +328,7 @@
           "points": 6
         }
       ],
-      "rank": 3,
+      "rank": 4,
       "level": null
     },
     {
@@ -339,7 +386,7 @@
           "points": 6
         }
       ],
-      "rank": 4,
+      "rank": 5,
       "level": null
     },
     {
@@ -419,7 +466,7 @@
           "points": 3
         }
       ],
-      "rank": 5,
+      "rank": 6,
       "level": null
     },
     {
@@ -451,42 +498,6 @@
           "issue_title": "Adversarial evaluation: fresh measurements on the current corpus and code (follow-up to #117)",
           "contributor": "oliarmak-web",
           "merged_at": "2026-11-20T10:19:34Z",
-          "difficulty": "medium",
-          "points": 6
-        }
-      ],
-      "rank": 6,
-      "level": null
-    },
-    {
-      "login": "SriRamkunamsetty",
-      "points": 16,
-      "counts": {
-        "hard": 1,
-        "medium": 1,
-        "low": 0
-      },
-      "merged_prs": 2,
-      "awards": [
-        {
-          "pr": 213,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/213",
-          "issue": 70,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/70",
-          "issue_title": "Correlate live traffic with the threat model's entry points",
-          "contributor": "SriRamkunamsetty",
-          "merged_at": "2026-11-29T10:14:16Z",
-          "difficulty": "hard",
-          "points": 10
-        },
-        {
-          "pr": 209,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/209",
-          "issue": 111,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/111",
-          "issue_title": "Pick any model your agent offers: `secfoo models`, validation before the run, per-skill defaults, model in the dashboard and cost",
-          "contributor": "SriRamkunamsetty",
-          "merged_at": "2026-11-29T10:53:43Z",
           "difficulty": "medium",
           "points": 6
         }
@@ -859,6 +870,17 @@
     }
   ],
   "awards": [
+    {
+      "pr": 211,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/211",
+      "issue": 109,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/109",
+      "issue_title": "CI that stays green: diff-aware PR scans (`--changed-since`) and a findings baseline (`--baseline`)",
+      "contributor": "SriRamkunamsetty",
+      "merged_at": "2026-11-29T10:59:55Z",
+      "difficulty": "hard",
+      "points": 10
+    },
     {
       "pr": 209,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/209",

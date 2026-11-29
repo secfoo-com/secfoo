@@ -1,6 +1,6 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-11-29 10:53:54 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-11-29 11:00:04 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
@@ -8,11 +8,11 @@ _Updated 2026-11-29 10:53:54 UTC by [`leaderboard.yml`](https://github.com/secfo
 |---:|---|---:|---|---:|---:|---:|---:|
 | 1 | [@karthickmk2001](https://github.com/karthickmk2001) | **88** | Silver | 4 | 7 | 2 | 20 |
 | 2 | [@aaas72](https://github.com/aaas72) | **28** | Bronze | 1 | 3 | 0 | 4 |
-| 3 | [@kushaldave002](https://github.com/kushaldave002) | **18** | — | 0 | 3 | 0 | 3 |
-| 4 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 5 |
-| 5 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | **18** | — | 0 | 0 | 6 | 6 |
-| 6 | [@oliarmak-web](https://github.com/oliarmak-web) | **16** | — | 1 | 1 | 0 | 2 |
-| 7 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **16** | — | 1 | 1 | 0 | 2 |
+| 3 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **26** | Bronze | 2 | 1 | 0 | 3 |
+| 4 | [@kushaldave002](https://github.com/kushaldave002) | **18** | — | 0 | 3 | 0 | 3 |
+| 5 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 5 |
+| 6 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | **18** | — | 0 | 0 | 6 | 6 |
+| 7 | [@oliarmak-web](https://github.com/oliarmak-web) | **16** | — | 1 | 1 | 0 | 2 |
 | 8 | [@dbdefault](https://github.com/dbdefault) | **12** | — | 0 | 1 | 2 | 3 |
 | 9 | [@Shruti070107](https://github.com/Shruti070107) | **10** | — | 1 | 0 | 0 | 2 |
 | 10 | [@AdithKB](https://github.com/AdithKB) | **6** | — | 0 | 1 | 0 | 4 |
@@ -48,6 +48,7 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-11-29 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#211](https://github.com/secfoo-com/secfoo/pull/211) | [#109](https://github.com/secfoo-com/secfoo/issues/109) CI that stays green: diff-aware PR scans (`--changed-since`) and a findings baseline (`--baseline`) | hard | +10 |
 | 2026-11-29 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#209](https://github.com/secfoo-com/secfoo/pull/209) | [#111](https://github.com/secfoo-com/secfoo/issues/111) Pick any model your agent offers: `secfoo models`, validation before the run, per-skill defaults, model in the dashboard and cost | medium | +6 |
 | 2026-11-29 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#213](https://github.com/secfoo-com/secfoo/pull/213) | [#70](https://github.com/secfoo-com/secfoo/issues/70) Correlate live traffic with the threat model's entry points | hard | +10 |
 | 2026-11-29 | [@Shruti070107](https://github.com/Shruti070107) | [#208](https://github.com/secfoo-com/secfoo/pull/208) | [#131](https://github.com/secfoo-com/secfoo/issues/131) Responsible AI: a real output contract and dashboard (per-dimension coverage, framework tier, AI-BOM cross-check) instead of the generic SAST-shaped report | hard | +10 |
@@ -72,7 +73,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-11-20 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | [#155](https://github.com/secfoo-com/secfoo/pull/155) | [#154](https://github.com/secfoo-com/secfoo/issues/154) Adversarial harness: record runtime provenance in every live record | low | +3 |
 | 2026-11-20 | [@karthickmk2001](https://github.com/karthickmk2001) | [#149](https://github.com/secfoo-com/secfoo/pull/149) | [#121](https://github.com/secfoo-com/secfoo/issues/121) Run the fuzz harness in CI and extend it to the SARIF/JSONL exporters, the skill loader and the config parser | medium | +6 |
 | 2026-11-20 | [@oliarmak-web](https://github.com/oliarmak-web) | [#152](https://github.com/secfoo-com/secfoo/pull/152) | [#150](https://github.com/secfoo-com/secfoo/issues/150) Adversarial evaluation: fresh measurements on the current corpus and code (follow-up to #117) | medium | +6 |
-| 2026-11-19 | [@oliarmak-web](https://github.com/oliarmak-web) | [#147](https://github.com/secfoo-com/secfoo/pull/147) | [#117](https://github.com/secfoo-com/secfoo/issues/117) Adversarial validation: prompt injection from the repository being scanned | hard | +10 |
 
 ## Needs a difficulty label
 
