@@ -174,7 +174,13 @@ def _assert_titled_tips(page: str, expected: list[str]) -> None:
             ],
         ),
         ("/third-party", ["Vendor CCM v4 conformance"]),
-        ("/responsible-ai", ["Assessments with a risk rating", "High-risk", "Provisional"]),
+        (
+            "/responsible-ai",
+            [
+                "Assessments with a risk rating", "High-risk", "Moderate-risk",
+                "Low-risk", "Provisional",
+            ],
+        ),
         (
             "/activities/prompt-review",
             ["Projects covered", "Runs", "Total findings", "Critical + High", "Findings by severity"],
