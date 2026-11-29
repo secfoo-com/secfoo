@@ -409,7 +409,13 @@ threat IDs landing there (blank cells are fine).
 
 ## 2. Scope & Assets
 Components, entry points, and the assets worth attacking (data,
-credentials, compute, availability, model/IP).
+credentials, compute, availability, model/IP). Include an Entry Points table
+mapping each externally reachable route or interface to its `Bn` boundary
+from section 3:
+
+| ID | Entry point | Interface | Route / pattern | Boundary |
+|----|-------------|-----------|-----------------|----------|
+| E1 | Public upload API | HTTP | POST /upload | B1 |
 
 ## 3. Trust Boundaries & Data Flow
 A **Mermaid** diagram in a fenced ```mermaid block, plus a Trust
