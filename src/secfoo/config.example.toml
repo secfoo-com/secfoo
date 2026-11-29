@@ -33,6 +33,7 @@ depth = "quick"        # quick | standard
 # model = "your-cursor-model-id"
 # [agents.api]
 # max_input_tokens = 150000   # refuse a larger prompt before it is sent (--max-input-tokens)
+# tool_call_budget = 20       # MCP tool calls per run (default 20); 0 = never offer tools
 
 [memory]
 # secfoo-memory: a hosted service of curated vulnerability patterns the

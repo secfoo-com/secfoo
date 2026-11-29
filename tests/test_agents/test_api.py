@@ -436,6 +436,84 @@ def test_the_call_budget_stops_the_loop_and_asks_for_the_report(tmp_path, monkey
     assert fake.calls[2]["tool_choice"] == "none"
     assert api.BUDGET_SPENT_NOTE in fake.calls[2]["messages"][-1]["content"]
     assert result.cost_usd == pytest.approx(3 * 0.0123)
+    assert "mcp tool phase: 2 round(s), 2 of 2 call(s) used, 3,200 input tokens sent in total" in result.stderr
+    assert "ended: call budget of 2 spent" in result.stderr
+
+
+def test_the_tool_phase_stops_when_resent_input_tokens_reach_the_multiple(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    toolbox = FakeToolbox()
+    _with_toolbox(monkeypatch, toolbox)
+
+    def completion(**kwargs):
+        if kwargs.get("tool_choice") == "none":
+            return _response(GOOD_REPORT)
+        first = not _has_tool_result(kwargs["messages"])
+        return _tool_response((TOOL, {"url": PAGE_URL}), prompt_tokens=1000 if first else 1500)
+
+    fake = _fake_litellm(monkeypatch, completion=completion)
+
+    result = ApiAdapter().run("Review this.", workdir=tmp_path)
+
+    # 1000 + 1500 + 1500 = 4000 = 4x the first call: the third round runs nothing.
+    assert result.status == "success"
+    assert len(toolbox.calls) == 2
+    assert len(fake.calls) == 4
+    assert fake.calls[3]["tool_choice"] == "none"
+    assert fake.calls[3]["messages"][-2]["content"] == api.NOT_RUN
+    assert api.BUDGET_SPENT_NOTE in fake.calls[3]["messages"][-1]["content"]
+    assert "3 round(s), 2 of 20 call(s) used" in result.stderr
+    assert "ended: input tokens sent (4,000) reached 4x the first call's (1,000)" in result.stderr
+
+
+def test_the_tools_note_asks_for_batched_calls(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    _with_toolbox(monkeypatch, FakeToolbox())
+    fake = _fake_litellm(monkeypatch)
+
+    assert ApiAdapter().run("Review this.", workdir=tmp_path).status == "success"
+
+    assert "Batch independent lookups" in fake.calls[0]["messages"][0]["content"]
+
+
+def test_tool_call_budget_comes_from_the_config(tmp_path, monkeypatch):
+    from secfoo import settings
+
+    settings.CONFIG_PATH.write_text("[agents.api]\ntool_call_budget = 1\n", encoding="utf-8")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    toolbox = FakeToolbox()
+    _with_toolbox(monkeypatch, toolbox)
+
+    def completion(**kwargs):
+        if kwargs.get("tool_choice") == "none":
+            return _response(GOOD_REPORT)
+        return _tool_response((TOOL, {"url": PAGE_URL}))
+
+    fake = _fake_litellm(monkeypatch, completion=completion)
+
+    assert ApiAdapter().run("Review this.", workdir=tmp_path).status == "success"
+
+    assert len(toolbox.calls) == 1
+    assert "at most 1 tool calls" in fake.calls[0]["messages"][0]["content"]
+
+
+def test_a_tool_call_budget_of_zero_turns_the_tool_loop_off(tmp_path, monkeypatch):
+    from secfoo import settings
+
+    settings.CONFIG_PATH.write_text("[agents.api]\ntool_call_budget = 0\n", encoding="utf-8")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+    def no_toolbox(self):
+        raise AssertionError("MCP servers must not be started with a budget of 0")
+
+    monkeypatch.setattr(ApiAdapter, "_open_toolbox", no_toolbox)
+    fake = _fake_litellm(monkeypatch)
+
+    result = ApiAdapter().run("Review this.", workdir=tmp_path)
+
+    assert result.status == "success"
+    assert "tools" not in fake.calls[0]
+    assert "tool_call_budget is 0" in result.stderr
 
 
 def test_calls_over_the_budget_in_one_turn_are_answered_but_not_run(tmp_path, monkeypatch):
@@ -580,6 +658,33 @@ def test_a_worker_crash_is_recorded_and_does_not_escape(error):
     toolbox._thread_main()  # must not raise
     assert len(toolbox.errors) == 1 and toolbox.errors[0].startswith("MCP client stopped")
     assert toolbox._ready.is_set()
+
+
+def test_tools_listed_after_start_gave_up_are_never_offered(monkeypatch):
+    pytest.importorskip("mcp")
+    from secfoo.agents import mcp_tools
+
+    slow_tool = types.SimpleNamespace(name="get_page", annotations=types.SimpleNamespace(readOnlyHint=True),
+                                      inputSchema={"type": "object", "properties": {}}, description="")
+
+    async def slow_connect(stack, server, timeout):
+        await asyncio.sleep(0.5)  # longer than start() waits
+        return object()
+
+    async def list_tools(session):
+        return [slow_tool]
+
+    monkeypatch.setattr(mcp_tools, "_connect", slow_connect)
+    monkeypatch.setattr(mcp_tools, "_list_tools", list_tools)
+    toolbox = mcp_tools.McpToolbox([MCPServerConfig(name="slow", command="unused")])
+    monkeypatch.setattr(toolbox, "_start_limit", lambda: 0.05)
+
+    toolbox.start()
+    toolbox._thread.join(timeout=10)
+
+    assert not toolbox._thread.is_alive()  # the worker closed its sessions and stopped
+    assert toolbox.tools == {} and toolbox.hidden == []
+    assert toolbox.errors == ["MCP servers did not start within 0s"]
 
 
 def test_a_keyboard_interrupt_in_the_worker_is_not_swallowed():

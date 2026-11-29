@@ -84,7 +84,8 @@ With `--agent claude` the configured servers are attached to each run
 automatically and nothing else (your global Claude config is not touched and
 the target's own `.mcp.json` is not loaded). The `api` agent (the GitHub
 Action's default) connects to the same servers itself and offers their
-read-only tools to the model, within a budget of 20 calls per run. For Gemini
+read-only tools to the model, within a budget of 20 calls per run
+(`[agents.api].tool_call_budget`) and a cap on the tokens resent. For Gemini
 CLI and Cursor run `secfoo mcp sync --agent <agent>` once. Codex and
 Antigravity cannot use MCP servers yet. Details in
 [docs/REFERENCE.md](https://github.com/secfoo-com/secfoo/blob/main/docs/REFERENCE.md#configuration-secfooconfigtoml).

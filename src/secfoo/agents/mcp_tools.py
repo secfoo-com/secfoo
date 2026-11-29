@@ -199,6 +199,10 @@ class McpToolbox:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._queue: asyncio.Queue | None = None
         self._ready = threading.Event()
+        # Set when start() stops waiting. Guarded by _lock so the worker either
+        # publishes its tools before start() gives up, or not at all.
+        self._abandoned = False
+        self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
 
     @property
@@ -217,9 +221,16 @@ class McpToolbox:
 
         self._thread = threading.Thread(target=self._thread_main, name="secfoo-mcp", daemon=True)
         self._thread.start()
-        limit = self._connect_timeout * max(1, len(self._servers)) + 10
+        limit = self._start_limit()
         if not self._ready.wait(limit):
-            self.errors.append(f"MCP servers did not start within {limit:.0f}s")
+            with self._lock:
+                if not self._ready.is_set():
+                    self._abandoned = True  # late tools are never offered
+            if self._abandoned:
+                self.errors.append(f"MCP servers did not start within {limit:.0f}s")
+
+    def _start_limit(self) -> float:
+        return self._connect_timeout * max(1, len(self._servers)) + 10
 
     def call(self, name: str, arguments: dict) -> str:
         tool = self.tools[name]
@@ -254,6 +265,7 @@ class McpToolbox:
         self._queue = asyncio.Queue()
         sessions: dict = {}
         tools: dict[str, ExposedTool] = {}
+        hidden: list[str] = []
         async with AsyncExitStack() as stack:
             for server in self._servers:
                 server_stack = AsyncExitStack()
@@ -268,12 +280,16 @@ class McpToolbox:
                 sessions[server.name] = session
                 for tool in listed:
                     if not is_exposed(tool, server):
-                        self.hidden.append(f"{server.name}/{tool.name}")
+                        hidden.append(f"{server.name}/{tool.name}")
                         continue
                     name = exposed_name(server.name, tool.name, tools)
                     tools[name] = ExposedTool(name, server.name, tool.name, tool_spec(name, tool, server.name))
-            self.tools = tools
-            self._ready.set()
+            with self._lock:
+                if self._abandoned:
+                    return  # start() gave up waiting; close the sessions and stop
+                self.tools = tools
+                self.hidden = hidden
+                self._ready.set()
             while True:
                 item = await self._queue.get()
                 if item is None:

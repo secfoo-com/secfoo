@@ -944,6 +944,9 @@ model = "claude-sonnet-4-6"
 [agents.api]
 # Refuse to send a prompt larger than this (see --max-input-tokens).
 max_input_tokens = 150000
+# MCP tool calls per run (default 20; 0 = never offer MCP tools). See the
+# `api` row of the MCP table below.
+tool_call_budget = 20
 
 [[mcp_servers]]
 name = "Atlassian-Rovo-MCP"
@@ -981,7 +984,7 @@ How MCP servers reach each agent varies by what its CLI actually supports:
 | Agent | Mechanism |
 |---|---|
 | `claude` | Automatic on every `secfoo run` (`--mcp-config`, scoped to that invocation only — your global Claude config is never touched). These are the only MCP servers loaded during a scan (`--strict-mcp-config`): servers from your global Claude config or from the target's `.mcp.json` are not started |
-| `api` | Automatic on every `secfoo run`: secfoo connects to each server itself (stdio, HTTP or SSE) and offers its tools to the model as function tools. Only tools the server annotates `readOnlyHint: true` are offered, unless the server's entry lists tools by name in `tools = [...]`, which then offers exactly those. At most 20 tool calls and 5 minutes of tool use per run. After that the model is told the budget is spent and asked to finish the report. Results count toward `--max-input-tokens`, and a result over 40,000 characters is cut with a visible marker. Every call (server, tool, arguments, bytes returned) is logged to the run's `stderr.log`, and the log is shown to the model, so the coverage section can only claim pages a tool actually returned |
+| `api` | Automatic on every `secfoo run`: secfoo connects to each server itself (stdio, HTTP or SSE) and offers its tools to the model as function tools. Only tools the server annotates `readOnlyHint: true` are offered, unless the server's entry lists tools by name in `tools = [...]`, which then offers exactly those. At most 20 tool calls per run (`[agents.api].tool_call_budget`; `0` turns tools off) and 5 minutes of tool use, counted from the first tool call. Because every model turn resends the whole conversation, target source included, the tool phase also ends once the input tokens sent so far reach 4× those of the first call, and the model is asked to batch independent lookups into one turn. When any of these limits is reached the model is told the budget is spent and asked to finish the report. `stderr.log` records the number of tool rounds, the input tokens sent in total and which limit ended the tool phase. Results count toward `--max-input-tokens`, and a result over 40,000 characters is cut with a visible marker. Every call (server, tool, arguments, bytes returned) is logged to the run's `stderr.log`, and the log is shown to the model, so the coverage section can only claim pages a tool actually returned |
 | `gemini`, `agent` (Cursor) | Run `secfoo mcp sync --agent <agent>` once to register persistently in that tool's own config |
 | `codex` | Not wired up yet — Codex reads MCP servers from its own `~/.codex/config.toml` |
 | `agy` (Antigravity) | Not supported yet — its CLI has no MCP configuration mechanism as of this writing |

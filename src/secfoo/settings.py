@@ -80,6 +80,9 @@ class SecfooConfig:
     agent_models: dict[str, str] = field(default_factory=dict)
     # [agents.<id>].max_input_tokens -- pre-flight prompt-size cap (#32).
     agent_max_input_tokens: dict[str, int] = field(default_factory=dict)
+    # [agents.<id>].tool_call_budget -- MCP tool calls per run; only the
+    # `api` agent runs its own tool loop and reads it (#123). 0 = no tools.
+    agent_tool_call_budget: dict[str, int] = field(default_factory=dict)
     # [skills] paths -- extra folders of custom skill definitions (#79).
     skill_paths: list[str] = field(default_factory=list)
 
@@ -230,6 +233,7 @@ def load_config(path: Path | None = None) -> SecfooConfig:
         raise ConfigError("[agents] must be a table")
     agent_models = {}
     agent_max_input_tokens = {}
+    agent_tool_call_budget = {}
     for agent_id, options in agents_raw.items():
         if not isinstance(options, dict):
             raise ConfigError(f"agents.{agent_id} must be a table")
@@ -243,6 +247,11 @@ def load_config(path: Path | None = None) -> SecfooConfig:
             if isinstance(max_input_tokens, bool) or not isinstance(max_input_tokens, int) or max_input_tokens <= 0:
                 raise ConfigError(f"agents.{agent_id}.max_input_tokens must be a positive integer")
             agent_max_input_tokens[agent_id] = max_input_tokens
+        tool_call_budget = options.get("tool_call_budget")
+        if tool_call_budget is not None:
+            if isinstance(tool_call_budget, bool) or not isinstance(tool_call_budget, int) or tool_call_budget < 0:
+                raise ConfigError(f"agents.{agent_id}.tool_call_budget must be a non-negative integer")
+            agent_tool_call_budget[agent_id] = tool_call_budget
 
     servers = []
     seen_names: set[str] = set()
@@ -280,5 +289,6 @@ def load_config(path: Path | None = None) -> SecfooConfig:
         memory_enabled=memory_enabled,
         agent_models=agent_models,
         agent_max_input_tokens=agent_max_input_tokens,
+        agent_tool_call_budget=agent_tool_call_budget,
         skill_paths=list(skill_paths),
     )
