@@ -370,6 +370,9 @@ stored, even when a report includes more.
 secfoo findings export                       # open findings, every skill, JSON Lines to stdout
 secfoo findings export -s sast --status all  # one skill, open and closed
 secfoo findings export --no-locations -o findings.jsonl   # drop paths/lines/region hashes
+secfoo findings export --format sarif --baseline .secfoo/baseline.json -o findings.sarif
+secfoo findings baseline write .secfoo/baseline.json --reason "Pre-adoption" --expires 2026-12-31
+secfoo findings baseline check .secfoo/baseline.json   # report closed/expired entries to prune
 ```
 
 
@@ -851,6 +854,10 @@ secfoo run --skill sast --skill secret-scanning --agent api --target . \
 | Flag | Effect |
 |---|---|
 | `--fail-on critical\|high\|medium\|low` | Exit `2` if any run reports a finding at that severity or worse. Counts come from the report contract's `### [SEVERITY] Fn:` headings, not from prose. |
+| `--fail-scope all\|changed` | Controls `--fail-on` filtering for diff-scoped runs: `all` (default) or `changed` (excludes context findings tagged `scope: context`). |
+| `--changed-since <ref>` | Scope review to paths changed since git merge-base with `<ref>`, leaving out-of-scope findings open. Errors before runs if `<ref>` is missing or target is not a git repo. |
+| `--changed-files <path>` | Newline-separated list of changed paths (alternative to `--changed-since`). |
+| `--baseline <path>` | Baseline JSON file (`secfoo findings baseline write`); active matches do not trip `--fail-on`, expired entries are listed and counted again, and dashboard rows show **Accepted in baseline**. |
 | `--max-cost <usd>` | Exit `3` if the summed agent-reported spend for this invocation exceeds the cap. Evaluated after the runs complete. |
 | `--max-input-tokens <n>` | `api` agent only. Checked **before** the model is called: if the assembled prompt (brief + target source) is larger than `n` input tokens, the run fails without sending anything, and the error says how large the prompt was and which limit applied. Token counts come from LiteLLM's tokenizer for the model, or ~4 characters per token when it has none. Falls back to `[agents.api].max_input_tokens`. Other agents read the target themselves, so they warn and ignore it. |
 | `--json` | Write one JSON document to stdout (per-skill status, severity counts, tokens, USD, gate verdicts, resolved exit code); progress and notes go to stderr. Also suppresses the interactive project-name prompt. |

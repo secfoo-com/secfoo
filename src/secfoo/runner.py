@@ -30,7 +30,12 @@ from secfoo.context_sources import ContextSource
 from secfoo.report import sca as sca_report
 from secfoo.report import secret_scanning as secret_report
 from secfoo.report.context_coverage import CoverageRecord, coverage_for_run
-from secfoo.report.markdown import MalformedReportError, parse_report, strip_preamble
+from secfoo.report.markdown import (
+    MalformedReportError,
+    detail_blocks,
+    parse_report,
+    strip_preamble,
+)
 from secfoo.report.responsible_ai import SKILL_ID as RESPONSIBLE_AI_SKILL_ID
 from secfoo.report.responsible_ai import parse_responsible_ai_report
 from secfoo.report.sast import SKILL_ID as SAST_SKILL_ID
@@ -44,6 +49,13 @@ from secfoo.skills.loader import load_skill
 from secfoo.skills.renderer import TargetContext, render_prompt
 from secfoo.stack import Stack, detect_stack, language_for_ecosystem, language_for_path
 from secfoo.storage.repository import RunRepository
+from secfoo.targets.diff import (
+    classify_finding_scope,
+    extract_scope_by_id,
+    extract_scope_from_block,
+    normalize_scope_path,
+    resolve_changed_since,
+)
 from secfoo.targets.forge import clone_forge
 from secfoo.targets.github import clone_shallow
 from secfoo.targets.resolver import ResolvedTarget, TargetKind, resolve_target
@@ -138,6 +150,9 @@ class RunOutcome:
     failure_reason: str | None = None
     # Documentation sources provided or discovered, reconciled against the report (#125).
     context_sources: tuple[CoverageRecord, ...] = ()
+    project_id: int | None = None
+    findings: tuple[dict[str, str], ...] = ()
+    changed_files: tuple[str, ...] | None = None
 
 
 def _project_display_name(resolved: ResolvedTarget) -> str:
@@ -439,6 +454,91 @@ def _target_workdir(resolved: ResolvedTarget) -> Iterator[Path]:
         yield resolved.path
 
 
+_DETAIL_SEV_HEADING_RE = re.compile(
+    r"^###\s*\[(?P<severity>[^\]]+)\]\s*(?:(?P<id>[A-Za-z]+\d+)\s*:\s*)?(?P<title>.+?)\s*$"
+)
+_LOCATION_FIELD_RE = re.compile(r"\*\*Location:\*\*\s*`?([^`\n:]+)")
+
+
+def _normalize_sev_word(value: str | None) -> str:
+    v = (value or "").strip().lower()
+    return "info" if v == "informational" else v
+
+
+def _extract_run_findings(
+    *,
+    output_type: str,
+    skill_id: str,
+    report_text: str,
+    workdir: Path | None,
+    changed_files: list[str] | None,
+) -> list[dict[str, str]]:
+    """Extract per-finding identity + diff scope for `--baseline` and `--fail-scope` (#109)."""
+    scope_by_id = extract_scope_by_id(report_text)
+    extracted: list[dict[str, str]] = []
+    if output_type == SAST_SKILL_ID:
+        for row in findings_with_fingerprints(report_text, workdir=workdir):
+            paths = [row["location_file"]] if row.get("location_file") else []
+            scope = classify_finding_scope(paths, changed_files, explicit_scope=scope_by_id.get(row["id"]))
+            extracted.append(
+                {
+                    "fingerprint": row["fingerprint"],
+                    "skill_id": skill_id,
+                    "severity": _normalize_sev_word(row.get("severity")),
+                    "title": row.get("title") or row["id"],
+                    "scope": scope,
+                }
+            )
+    elif output_type == SECRET_SKILL_ID:
+        for row in secret_report.findings_with_fingerprints(report_text, workdir=workdir):
+            paths = [row["location_file"]] if row.get("location_file") else []
+            scope = classify_finding_scope(paths, changed_files, explicit_scope=scope_by_id.get(row["id"]))
+            extracted.append(
+                {
+                    "fingerprint": row["fingerprint"],
+                    "skill_id": skill_id,
+                    "severity": _normalize_sev_word(row.get("severity")),
+                    "title": row.get("secret_type") or row["id"],
+                    "scope": scope,
+                }
+            )
+    elif output_type == SCA_SKILL_ID:
+        for row in sca_report.findings_with_fingerprints(report_text):
+            scope = classify_finding_scope([], changed_files, explicit_scope=scope_by_id.get(row["id"]))
+            extracted.append(
+                {
+                    "fingerprint": row["fingerprint"],
+                    "skill_id": skill_id,
+                    "severity": _normalize_sev_word(row.get("severity")),
+                    "title": f"{row.get('package')}@{row.get('version') or '?'}: {row.get('issue') or ''}".strip(),
+                    "scope": scope,
+                }
+            )
+
+    if extracted:
+        return extracted
+
+    for heading, body in detail_blocks(report_text):
+        m = _DETAIL_SEV_HEADING_RE.match(heading)
+        if not m:
+            continue
+        loc_m = _LOCATION_FIELD_RE.search(body)
+        paths = [loc_m.group(1).strip()] if loc_m else []
+        fid = (m.group("id") or "").strip()
+        explicit = extract_scope_from_block(body) or (scope_by_id.get(fid) if fid else None)
+        scope = classify_finding_scope(paths, changed_files, explicit_scope=explicit)
+        extracted.append(
+            {
+                "fingerprint": "",
+                "skill_id": skill_id,
+                "severity": _normalize_sev_word(m.group("severity")),
+                "title": m.group("title").strip(),
+                "scope": scope,
+            }
+        )
+    return extracted
+
+
 def _run_single_skill(
     *,
     skill_id: str,
@@ -453,6 +553,7 @@ def _run_single_skill(
     on_skill_complete: Callable[[str, str], None] | None,
     assessment_id: int | None = None,
     exclude_paths: list[str] | None = None,
+    changed_files: list[str] | None = None,
     stack: Stack | None = None,
     model: str | None = None,
     max_input_tokens: int | None = None,
@@ -460,7 +561,13 @@ def _run_single_skill(
     skill = load_skill(skill_id)
     memory_enabled = memory.is_active_for_agent(agent_id)
     prompt = render_prompt(
-        skill, target_ctx, depth=depth, exclude_paths=exclude_paths, memory_enabled=memory_enabled, stack=stack
+        skill,
+        target_ctx,
+        depth=depth,
+        exclude_paths=exclude_paths,
+        changed_files=changed_files,
+        memory_enabled=memory_enabled,
+        stack=stack,
     )
 
     # A fresh connection per worker thread: sqlite3 connections may not be
@@ -524,6 +631,7 @@ def _run_single_skill(
             if on_skill_complete:
                 on_skill_complete(skill.name, result.status)
 
+            effective_scan_scope = changed_files if changed_files is not None else result.scan_scope
             # #131: a Responsible AI report has its own contract. Parse it
             # at completion (not on every dashboard request) and persist the
             # profile, dimension coverage and per-finding tags in one
@@ -581,7 +689,7 @@ def _run_single_skill(
                 cost_usd=result.cost_usd,
                 target_commit=target_commit,  # Memory Bank: persisted for incremental diff rescans.
                 memory_enabled=memory_enabled,
-                scan_scope=result.scan_scope,
+                scan_scope=effective_scan_scope,
                 overall_rating=overall_rating,
                 rai_dimensions=rai_dimensions,
                 rai_findings=rai_findings,
@@ -603,6 +711,7 @@ def _run_single_skill(
             except Exception:
                 logger.exception("Failed to record documentation coverage for run %s", run_uuid)
 
+        run_findings: list[dict[str, str]] = []
         if result.status == "success":
             _try_cloud_sync(repo, run_uuid)
             output_type = skill.output_type  # #79: a custom skill may reuse a built-in's lifecycle
@@ -619,11 +728,18 @@ def _run_single_skill(
                         report_text=report_text,
                         workdir=target_ctx.local_path,
                         stack=stack,
-                        scan_scope=result.scan_scope,
+                        scan_scope=effective_scan_scope,
                         close_stale=skill.is_builtin,
                     )
                 except Exception:
                     logger.exception("Failed to update %s finding lifecycle for run %s", skill.id, run_uuid)
+            run_findings = _extract_run_findings(
+                output_type=output_type,
+                skill_id=skill.id,
+                report_text=report_text,
+                workdir=target_ctx.local_path,
+                changed_files=changed_files,
+            )
 
         return RunOutcome(
             run_uuid=run_uuid,
@@ -645,6 +761,9 @@ def _run_single_skill(
             info_count=severity.info,
             failure_reason=failure_reason,
             context_sources=context_records,
+            project_id=project_id,
+            findings=tuple(run_findings),
+            changed_files=tuple(changed_files) if changed_files is not None else None,
         )
     finally:
         repo.close()
@@ -668,6 +787,8 @@ def execute_runs(
     on_skill_complete: Callable[[str, str], None] | None = None,
     assessment_id: int | None = None,
     exclude_paths: list[str] | None = None,
+    changed_since: str | None = None,
+    changed_files: list[str] | None = None,
     project_id: int | None = None,
     project_display_name: str | None = None,
     assessment_application_id: str | None = None,
@@ -756,6 +877,12 @@ def execute_runs(
             repo.list_ai_bom_items(assessment_id) if assessment_id is not None else []
         )
         with _target_workdir(resolved) as workdir:
+            scoped_files: list[str] | None = None
+            if changed_since is not None:
+                scoped_files = resolve_changed_since(workdir, changed_since)
+            elif changed_files is not None:
+                scoped_files = [normalize_scope_path(p) for p in changed_files if normalize_scope_path(p)]
+
             target_ctx = TargetContext(
                 kind=resolved.kind.value,  # type: ignore[arg-type]
                 local_path=workdir,
@@ -784,6 +911,7 @@ def execute_runs(
                         on_skill_complete=on_skill_complete,
                         assessment_id=assessment_id,
                         exclude_paths=exclude_paths,
+                        changed_files=scoped_files,
                         stack=stack,
                     )
                     for skill_id in skill_ids

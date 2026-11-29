@@ -9,6 +9,7 @@
   <span class="badge {{ finding.cvss_score | cvss_rating_label | cvss_badge }}">CVSS {{ "%.1f"|format(finding.cvss_score) }} ({{ finding.cvss_score | cvss_rating_label | capitalize }})</span>
   {% endif %}
   {% if finding.status == "closed" %}<span class="badge badge--success">Closed</span>{% else %}<span class="badge badge--error">Open</span>{% endif %}
+  {% if baseline_entry %}<span class="badge badge--neutral">Accepted in baseline</span>{% endif %}
   <h1 class="u-m-0">{{ finding.title }}</h1>
 </div>
 <p class="ds-body u-color-text-muted">
@@ -94,6 +95,11 @@
       <p class="ds-body">Last seen: {{ finding.last_seen_at | fmt_time }}</p>
       {% if finding.status == "closed" %}
       <p class="ds-body">Closed: {{ finding.closed_at | fmt_time }}</p>
+      {% endif %}
+      {% if baseline_entry %}
+      <p class="ds-caption u-color-text-muted u-mt-2">
+        Accepted in baseline{% if baseline_entry.reason %}: {{ baseline_entry.reason }}{% endif %}{% if baseline_entry.expires %} (expires {{ baseline_entry.expires }}){% endif %}
+      </p>
       {% endif %}
     </div>
   </div>
