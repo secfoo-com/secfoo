@@ -65,6 +65,19 @@ class OpenCodeAdapter(AgentAdapter):
     binary = "opencode"
     prompt_via_stdin = True
     model_flag = "-m"
+    curated_models = (
+        ModelInfo(id="anthropic/claude-sonnet-4-5", display_name="Claude Sonnet 4.5", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="openai/gpt-5", display_name="GPT-5", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="google/gemini-2.5-pro", display_name="Gemini 2.5 Pro", source="curated", verified_at="2026-11-29"),
+    )
+
+    def list_models(self) -> list[ModelInfo]:
+        stdout = run_cli_models_command(self.binary, ["models"])
+        if stdout:
+            parsed = parse_plain_model_lines(stdout, source="cli")
+            if parsed:
+                return parsed
+        return list(self.curated_models)
     extra_env: ClassVar[dict[str, str]] = {
         "OPENCODE_CONFIG": str(Path(__file__).with_name("opencode-readonly.json")),
     }

@@ -46,6 +46,11 @@ import json
 from pathlib import Path
 
 from secfoo.agents.base import AgentAdapter, Usage
+from secfoo.agents.models import (
+    ModelInfo,
+    parse_plain_model_lines,
+    run_cli_models_command,
+)
 
 
 class DroidAdapter(AgentAdapter):
@@ -53,6 +58,19 @@ class DroidAdapter(AgentAdapter):
     binary = "droid"
     default_timeout_seconds = 1800
     model_flag = "-m"
+    curated_models = (
+        ModelInfo(id="claude-sonnet-4-5-20250929", display_name="Claude Sonnet 4.5", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="gpt-5", display_name="GPT-5", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="gemini-2.5-pro", display_name="Gemini 2.5 Pro", source="curated", verified_at="2026-11-29"),
+    )
+
+    def list_models(self) -> list[ModelInfo]:
+        stdout = run_cli_models_command(self.binary, ["models"])
+        if stdout:
+            parsed = parse_plain_model_lines(stdout, source="cli")
+            if parsed:
+                return parsed
+        return list(self.curated_models)
 
     def build_command(self, prompt: str, *, workdir: Path) -> list[str]:
         return [

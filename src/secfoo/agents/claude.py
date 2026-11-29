@@ -30,6 +30,7 @@ import json
 from pathlib import Path
 
 from secfoo.agents.base import AgentAdapter, Usage
+from secfoo.agents.models import ModelInfo, fetch_anthropic_models
 from secfoo.mcp import effective_servers, write_claude_mcp_config
 from secfoo.settings import load_config
 
@@ -58,6 +59,25 @@ class ClaudeAdapter(AgentAdapter):
     # `claude` is a `.cmd` shim and cmd.exe cuts the argument at its first
     # newline (the same failure PR #23 fixed for Codex and Copilot).
     prompt_via_stdin = True
+    curated_models = (
+        ModelInfo(id="claude-sonnet-4-6", display_name="Claude Sonnet 4.6", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="claude-opus-4-6", display_name="Claude Opus 4.6", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="claude-haiku-4-5", display_name="Claude Haiku 4.5", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="sonnet", display_name="Sonnet (CLI alias)", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="opus", display_name="Opus (CLI alias)", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="haiku", display_name="Haiku (CLI alias)", source="curated", verified_at="2026-11-29"),
+    )
+
+    def list_models(self) -> list[ModelInfo]:
+        live = fetch_anthropic_models()
+        if live:
+            aliases = [
+                ModelInfo(id=a, display_name=f"{a.capitalize()} (CLI alias)", source="provider")
+                for a in ("sonnet", "opus", "haiku")
+                if all(m.id != a for m in live)
+            ]
+            return live + aliases
+        return list(self.curated_models)
 
     def build_command(self, prompt: str, *, workdir: Path) -> list[str]:
         # MCP servers from ~/.secfoo/config.toml are injected here, scoped
