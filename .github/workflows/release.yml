@@ -60,7 +60,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          # macos-14 runners are retired (the job is cancelled before it starts).
+          - os: macos-15
             name: darwin-arm64
           - os: macos-15-intel
             name: darwin-x64
@@ -134,7 +135,9 @@ jobs:
       - env:
           TWINE_USERNAME: __token__
           TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: twine upload dist/*.tar.gz dist/*.whl
+        # --skip-existing: a PyPI version can't be re-uploaded, so a re-run for a
+        # tag whose upload already succeeded must not fail here.
+        run: twine upload --skip-existing dist/*.tar.gz dist/*.whl
 
   publish-npm:
     name: Publish npm packages
@@ -185,9 +188,11 @@ jobs:
       contents: read
       packages: write
     steps:
+      # The image installs secfoo==<version> from PyPI, so only the build
+      # recipe comes from the checkout. Take it from the workflow's own
+      # commit, not the tag: a broken base image can then be fixed on main
+      # and the release re-run without moving a published tag.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.tag }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
