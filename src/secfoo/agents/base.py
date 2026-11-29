@@ -17,12 +17,9 @@ import warnings
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import ClassVar, Literal
 
-if TYPE_CHECKING:
-    # Annotations only: models.py imports this module, so a runtime import
-    # here would be a cycle.
-    from secfoo.agents.models import ModelInfo
+from secfoo.agents.model_info import ModelInfo
 
 Status = Literal["success", "failed", "timeout", "binary_not_found", "not_configured"]
 

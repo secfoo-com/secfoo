@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from secfoo import config as config_module
+from secfoo.agents.model_info import ModelInfo
 
 if TYPE_CHECKING:
     from secfoo.agents.base import AgentAdapter
@@ -26,20 +27,6 @@ _HTTP_TIMEOUT_SECONDS = 5
 _CLI_TIMEOUT_SECONDS = 10
 
 _PROVIDER_KEY_VARS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY")
-
-
-@dataclass(frozen=True)
-class ModelInfo:
-    """One model choice exposed by an agent adapter."""
-
-    id: str
-    display_name: str = ""
-    source: str = "curated"  # "cli" | "provider" | "litellm" | "curated"
-    verified_at: str | None = None
-
-    @property
-    def is_live(self) -> bool:
-        return self.source != "curated"
 
 
 def models_cache_path() -> Path:
