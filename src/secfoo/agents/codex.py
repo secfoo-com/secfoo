@@ -31,6 +31,12 @@ import re
 from pathlib import Path
 
 from secfoo.agents.base import AgentAdapter, Usage
+from secfoo.agents.models import (
+    ModelInfo,
+    fetch_openai_models,
+    parse_plain_model_lines,
+    run_cli_models_command,
+)
 
 # "tokens used" on its own line, then the total (thousands separators allowed).
 _TOKENS_USED_RE = re.compile(r"^\s*tokens used\s*\n\s*([\d,]+)\s*$", re.MULTILINE | re.IGNORECASE)
@@ -48,6 +54,24 @@ class CodexAdapter(AgentAdapter):
     # on Windows, where `codex` is a `.cmd` shim and cmd.exe truncates the
     # argument at its first newline.
     prompt_via_stdin = True
+    curated_models = (
+        ModelInfo(id="gpt-5.4", display_name="GPT-5.4", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="gpt-5.3-codex", display_name="GPT-5.3 Codex", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="gpt-5.2-codex", display_name="GPT-5.2 Codex", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="o3", display_name="o3", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="o4-mini", display_name="o4-mini", source="curated", verified_at="2026-11-29"),
+    )
+
+    def list_models(self) -> list[ModelInfo]:
+        stdout = run_cli_models_command(self.binary, ["models"])
+        if stdout:
+            parsed = parse_plain_model_lines(stdout, source="cli")
+            if parsed:
+                return parsed
+        live = fetch_openai_models()
+        if live:
+            return live
+        return list(self.curated_models)
 
     def detect_failure(self, stdout: str, stderr: str) -> str | None:
         # If Codex's sandbox still refuses its commands, `codex exec` exits 0

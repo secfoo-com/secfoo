@@ -16,6 +16,7 @@ import json
 from pathlib import Path
 
 from secfoo.agents.base import AgentAdapter, Usage
+from secfoo.agents.models import ModelInfo, fetch_gemini_models
 
 
 class GeminiAdapter(AgentAdapter):
@@ -23,6 +24,17 @@ class GeminiAdapter(AgentAdapter):
     binary = "gemini"
     default_timeout_seconds = 1800
     model_flag = "--model"
+    curated_models = (
+        ModelInfo(id="gemini-2.5-pro", display_name="Gemini 2.5 Pro", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="gemini-2.5-flash", display_name="Gemini 2.5 Flash", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="gemini-2.5-flash-lite", display_name="Gemini 2.5 Flash-Lite", source="curated", verified_at="2026-11-29"),
+    )
+
+    def list_models(self) -> list[ModelInfo]:
+        live = fetch_gemini_models()
+        if live:
+            return live
+        return list(self.curated_models)
 
     def build_command(self, prompt: str, *, workdir: Path) -> list[str]:
         # Deliberately no --yolo: a read-only review never needs

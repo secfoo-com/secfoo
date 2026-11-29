@@ -837,6 +837,11 @@ secfoo serve
 
 # AI spend across past runs
 secfoo cost --by skill --since 2026-09-01
+secfoo cost --by model
+
+# Discover models available for installed agents
+secfoo models
+secfoo models --agent claude --refresh
 ```
 
 ### CI gates and machine-readable output
@@ -984,6 +989,8 @@ wiring each agent CLI separately.
 
 ```bash
 secfoo config init      # writes a starter ~/.secfoo/config.toml
+secfoo config set agents.claude.model claude-sonnet-4-6
+secfoo config get agents.claude.model
 ```
 
 ```toml
@@ -1001,6 +1008,12 @@ max_cost_usd = 2.00
 
 [agents.claude]
 model = "claude-sonnet-4-6"
+
+[skills.secret-scanning]
+model = "claude-haiku-4-5"
+
+[agents.claude.skills.threat-modeling]
+model = "claude-opus-4-6"
 
 [agents.api]
 # Refuse to send a prompt larger than this (see --max-input-tokens).
@@ -1024,21 +1037,29 @@ CLI flags always override `[defaults]`. See
 [`src/secfoo/config.example.toml`](../src/secfoo/config.example.toml) for the
 full reference, including remote HTTP/SSE servers.
 
-`secfoo run --model <model-id>` overrides `[agents.<agent-id>].model` for
-that invocation without changing any CLI global settings. Use the registered
-agent ID (`agent` for Cursor, `agy` for Antigravity). Model IDs must be
-non-empty strings. Claude, Codex, Gemini, Copilot and Cursor receive `--model`;
-Droid and OpenCode receive `-m`. Antigravity and Devin currently warn and ignore model
-selection because no supported model flag is established for these adapters.
-The `api` agent uses the selected model ahead of `SECFOO_API_MODEL`, then its
-existing built-in default. With no selection, CLI commands remain unchanged.
+`secfoo run --model <model-id>` overrides configured defaults for that
+invocation without changing any CLI global settings. Precedence is:
 
-Each run stores the **requested** model (`runs.model`), not a provider-verified
-model identity. It is NULL when no model was selected (including older runs).
-A setting ignored by an unsupported adapter remains a requested label; its
-warning explains that the CLI default was used. Run records do not infer the
-CLI's global default or resolve provider aliases. Use model IDs supported by
-your installed CLI version; an invalid ID is reported by that CLI.
+1. `--model <model-id>`
+2. `[agents.<agent-id>.skills.<skill-id>].model`
+3. `[skills.<skill-id>].model`
+4. `[agents.<agent-id>].model`
+5. The agent CLI's own default (or `SECFOO_API_MODEL` / `openai/gpt-4.1-mini` for `api`)
+
+Use `secfoo models [--agent ID] [--refresh] [--json]` to list available models
+(cached in `~/.secfoo/models.json` for 24 hours). When live discovery is
+available, `secfoo run` validates the requested model up front and suggests
+the three closest IDs on mismatch (pass `--model-unchecked` to bypass; curated-only
+lists warn rather than blocking). Use the registered agent ID (`agent` for
+Cursor, `agy` for Antigravity). Model IDs must be non-empty strings. Claude,
+Codex, Gemini, Copilot and Cursor receive `--model`; Droid and OpenCode receive
+`-m`. Antigravity (`agy`) and Devin (`devin`) do not support model selection and
+fail fast on an explicit `--model`.
+
+Each run stores the **requested** model (`runs.model`), shown in `secfoo list`,
+`secfoo show`, `secfoo run --json`, `secfoo cost --by model`, and the dashboard.
+It is NULL when no model was selected (including older runs). Run records do not
+infer the CLI's global default or resolve provider aliases.
 
 How MCP servers reach each agent varies by what its CLI actually supports:
 

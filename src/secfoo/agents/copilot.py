@@ -88,6 +88,11 @@ import tempfile
 from pathlib import Path
 
 from secfoo.agents.base import AgentAdapter, AgentResult, Usage
+from secfoo.agents.models import (
+    ModelInfo,
+    parse_plain_model_lines,
+    run_cli_models_command,
+)
 
 
 class CopilotAdapter(AgentAdapter):
@@ -100,6 +105,20 @@ class CopilotAdapter(AgentAdapter):
     # (reproduced Sep 2026, CLI 1.0.89). With stdin piped and no `-p`, the
     # CLI still runs one non-interactive turn and exits.
     prompt_via_stdin = True
+    curated_models = (
+        ModelInfo(id="claude-sonnet-4.5", display_name="Claude Sonnet 4.5", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="gpt-5", display_name="GPT-5", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="gpt-4.1", display_name="GPT-4.1", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="o4-mini", display_name="o4-mini", source="curated", verified_at="2026-11-29"),
+    )
+
+    def list_models(self) -> list[ModelInfo]:
+        stdout = run_cli_models_command(self.binary, ["models"])
+        if stdout:
+            parsed = parse_plain_model_lines(stdout, source="cli")
+            if parsed:
+                return parsed
+        return list(self.curated_models)
 
     # Kept so scripts/record_agent.py can store the exact usage payload the
     # CLI wrote, alongside stdout/stderr, in the real-transcript fixture.

@@ -12,7 +12,8 @@ router = APIRouter()
 
 
 @router.get("/")
-def overview(request: Request):
+def overview(request: Request, spend: str = "agent"):
+    spend_by = spend if spend in {"agent", "model"} else "agent"
     with RunRepository() as repo:
         projects = repo.list_projects()
         assessments = repo.list_assessments(limit=10)
@@ -23,6 +24,7 @@ def overview(request: Request):
         models_count, tools_count = repo.ai_bom_counts_total()
         top_findings = build_top_findings(repo)
         cost_by_agent = repo.cost_summary(group_by="agent")
+        cost_by_model = repo.cost_summary(group_by="model")
         agent_stats = repo.agent_run_stats()
         recent_runs = repo.list_runs(limit=6)
         assessment_count = repo.count_assessments()
@@ -55,7 +57,9 @@ def overview(request: Request):
             "models_count": models_count,
             "tools_count": tools_count,
             "top_findings": top_findings,
+            "spend_by": spend_by,
             "cost_by_agent": cost_by_agent,
+            "cost_by_model": cost_by_model,
             "cost_reporting_agents": COST_REPORTING_AGENTS,
             "agents": agent_health(agent_stats),
             "recent_runs": recent_runs,
