@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from secfoo.config import STORE_DIR
 from secfoo.report.markdown import render_report_html
+from secfoo.runtime.correlation import correlate_project_traffic
 from secfoo.storage.repository import RunRepository
 from secfoo.web.run_status import (
     ACTIVE_STATUSES,
@@ -44,6 +45,7 @@ def run_detail(request: Request, run_uuid: str):
         context_sources = repo.list_context_sources(run_uuid)
 
     report_html = ""
+    raw_report = ""
     report_file = None
     if record.report_path:
         try:
@@ -51,9 +53,16 @@ def run_detail(request: Request, run_uuid: str):
         except HTTPException:
             report_file = None
     if report_file is not None:
-        text = report_file.read_text(encoding="utf-8", errors="replace")
-        if text.strip():
-            report_html = render_report_html(text)
+        raw_report = report_file.read_text(encoding="utf-8", errors="replace")
+        if raw_report.strip():
+            report_html = render_report_html(raw_report)
+
+    tm_correlation = None
+    if record.skill_id == "threat-modeling":
+        with RunRepository() as repo:
+            tm_correlation = correlate_project_traffic(
+                repo, record.project_id, report_markdown=raw_report or None, run_uuid=record.run_uuid
+            )
 
     from secfoo.web.app import mermaid_bundle_available
 
@@ -70,6 +79,7 @@ def run_detail(request: Request, run_uuid: str):
             "definition_changed": definition_changed,
             "mermaid_available": mermaid_bundle_available(),
             "context_sources": context_sources,
+            "tm_correlation": tm_correlation,
         },
     )
 

@@ -198,7 +198,7 @@ def _config_toml(draw) -> str:
         elif key == "agents":
             for agent in draw(st.lists(st.sampled_from(["claude", "api", "codex"]), unique=True, max_size=3)):
                 out.append(f"[agents.{agent}]")
-                for field in draw(st.lists(st.sampled_from(["model", "max_input_tokens"]), unique=True)):
+                for field in draw(st.lists(st.sampled_from(["model", "max_input_tokens", "tool_call_budget"]), unique=True)):
                     out.append(f"{field} = {draw(st.one_of(_PLAUSIBLE, _TOML_VALUE))}")
         else:
             out.append(f"[{key}]")

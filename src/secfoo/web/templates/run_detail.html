@@ -141,6 +141,63 @@
 </div>
 {% endif %}
 
+{% if tm_correlation and (tm_correlation.live_entry_points or tm_correlation.unmodeled_routes) %}
+<div class="card u-mt-6" id="tm-live-correlation">
+  <h4 class="card__title">Live traffic correlation</h4>
+  {% if tm_correlation.live_entry_points %}
+  <p class="ds-overline u-mt-3">Live entry points</p>
+  <div class="table-wrap u-mt-2">
+    <table class="table">
+      <thead><tr><th>ID</th><th>Entry point</th><th>Boundary</th><th>Matched routes</th><th>Hits</th></tr></thead>
+      <tbody>
+        {% for ep in tm_correlation.live_entry_points %}
+        <tr>
+          <td><code>{{ ep.id }}</code></td>
+          <td>{{ ep.entry_point }}</td>
+          <td><code>{{ ep.boundary_id }}</code>{% if ep.boundary_label %} — {{ ep.boundary_label }}{% endif %}</td>
+          <td>{% for r in ep.matched_routes %}<code>{{ r }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</td>
+          <td>{{ ep.hits }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {% if tm_correlation.unmodeled_routes %}
+  <p class="ds-overline u-mt-4">Unmodeled entry points (drift)</p>
+  <div class="alert alert--warning u-mt-2" role="status">
+    <div>
+      Live routes with no matching entry point:
+      {% for r in tm_correlation.unmodeled_routes %}<code>{{ r.route }}</code> ({{ r.hits }} hits){% if not loop.last %}, {% endif %}{% endfor %}.
+      <a href="/projects/{{ run.project_id }}">Re-run threat modeling from the project page &rarr;</a>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if tm_correlation.prioritized_threats %}
+  <p class="ds-overline u-mt-4">Threats ordered by live exposure</p>
+  <div class="table-wrap u-mt-2">
+    <table class="table">
+      <thead><tr><th>ID</th><th>Threat</th><th>Boundary</th><th>Severity</th><th>Disposition</th><th>Production traffic</th></tr></thead>
+      <tbody>
+        {% for t in tm_correlation.prioritized_threats %}
+        <tr>
+          <td><code>{{ t.id }}</code></td>
+          <td>{{ t.threat }}</td>
+          <td><code>{{ t.boundary }}</code></td>
+          <td><span class="badge {{ t.severity | severity_badge }}">{{ t.severity }}</span></td>
+          <td>{{ t.disposition }}</td>
+          <td>{% if t.seen_in_production %}<span class="badge badge--error">Seen in production</span>{% else %}<span class="ds-caption u-color-text-muted">No traffic observed</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if report_html %}
 <div class="card">
   {{ report_html | safe }}
