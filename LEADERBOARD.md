@@ -1,6 +1,6 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-11-29 11:00:04 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-11-29 11:06:47 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
@@ -16,8 +16,8 @@ _Updated 2026-11-29 11:00:04 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 8 | [@dbdefault](https://github.com/dbdefault) | **12** | — | 0 | 1 | 2 | 3 |
 | 9 | [@Shruti070107](https://github.com/Shruti070107) | **10** | — | 1 | 0 | 0 | 2 |
 | 10 | [@AdithKB](https://github.com/AdithKB) | **6** | — | 0 | 1 | 0 | 4 |
-| 11 | [@Arush-Banerjee](https://github.com/Arush-Banerjee) | **6** | — | 0 | 1 | 0 | 1 |
-| 12 | [@saryeljaramany](https://github.com/saryeljaramany) | **6** | — | 0 | 1 | 0 | 1 |
+| 11 | [@saryeljaramany](https://github.com/saryeljaramany) | **6** | — | 0 | 1 | 0 | 2 |
+| 12 | [@Arush-Banerjee](https://github.com/Arush-Banerjee) | **6** | — | 0 | 1 | 0 | 1 |
 | 13 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 2 |
 | 14 | [@AyhamJo7](https://github.com/AyhamJo7) | **3** | — | 0 | 0 | 1 | 1 |
 | 15 | [@cnYui](https://github.com/cnYui) | **3** | — | 0 | 0 | 1 | 1 |
