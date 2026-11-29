@@ -20,14 +20,22 @@ secfoo:
   script:
     # Exit codes: 0 clean, 1 a run failed, 2 the --fail-on gate tripped, 3 the --max-cost gate tripped.
     - |
+      diff_args=""
+      if [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+        diff_args="--changed-since $CI_MERGE_REQUEST_DIFF_BASE_SHA --fail-scope changed"
+      fi
+      baseline_args=""
+      if [ -f .secfoo/baseline.json ]; then
+        baseline_args="--baseline .secfoo/baseline.json"
+      fi
       secfoo run --agent api --target . --depth quick --json --rescan \
         --project-name "$CI_PROJECT_PATH" \
         --skill sast --skill secret-scanning \
-        --fail-on high --max-cost 2.00 > secfoo-result.json || code=$?
+        --fail-on high --max-cost 2.00 $diff_args $baseline_args > secfoo-result.json || code=$?
     - secfoo findings export --format gitlab-sast -o gl-sast-report.json
     - secfoo findings export --format gitlab-secret-detection -o gl-secret-detection-report.json
-    - secfoo findings export --format sarif -o secfoo.sarif
-    - secfoo findings export -o secfoo-findings.jsonl
+    - secfoo findings export --format sarif ${baseline_args:-} -o secfoo.sarif
+    - secfoo findings export ${baseline_args:-} -o secfoo-findings.jsonl
     - exit ${code:-0}
   artifacts:
     when: always

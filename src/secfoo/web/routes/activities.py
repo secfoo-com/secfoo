@@ -304,6 +304,7 @@ def sast_findings_list(
         findings = by_status.get(status)
         if findings is None:
             findings = [f for f in repo.list_sast_findings(project_id=project_id, status=status, search=q or None) if keep(f)]
+        baseline_map = repo.baseline_map(project_id=project_id)
 
     filters = {
         "project_id": project_id,
@@ -318,6 +319,7 @@ def sast_findings_list(
         {
             "projects": projects,
             "findings": findings,
+            "baseline_map": baseline_map,
             "selected_status": status,
             "selected_project_id": project_id,
             "search": q or "",
@@ -338,12 +340,19 @@ def sast_findings_list(
 def sast_finding_detail(request: Request, fingerprint: str):
     with RunRepository() as repo:
         findings = repo.list_sast_findings()
-    finding = next((f for f in findings if f.fingerprint == fingerprint), None)
+        finding = next((f for f in findings if f.fingerprint == fingerprint), None)
+        baseline_entry = (
+            repo.baseline_map(project_id=finding.project_id).get((finding.project_id, finding.fingerprint))
+            if finding is not None
+            else None
+        )
     if finding is None:
         raise HTTPException(status_code=404, detail="Finding not found")
 
     return templates.TemplateResponse(
-        request, "activities/sast_finding_detail.html", {"finding": finding}
+        request,
+        "activities/sast_finding_detail.html",
+        {"finding": finding, "baseline_entry": baseline_entry},
     )
 
 

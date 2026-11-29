@@ -84,7 +84,12 @@ def _locations(record: dict) -> list[dict]:
     return locations
 
 
-def findings_to_sarif(records: list[dict], *, runtime_priority: bool = False) -> dict:
+def findings_to_sarif(
+    records: list[dict],
+    *,
+    runtime_priority: bool = False,
+    baseline_active: bool = False,
+) -> dict:
     """Build one run; group rules by skill, CWE and severity.
 
     Severity is part of the rule identity because GitHub reads security-severity
@@ -134,6 +139,8 @@ def findings_to_sarif(records: list[dict], *, runtime_priority: bool = False) ->
         }
         if runtime:
             result["properties"] = {"secfoo": {"runtime": runtime}}
+        if baseline_active or "baseline" in record:
+            result["baselineState"] = "unchanged" if record.get("baseline") else "new"
         locations = _locations(record)
         if locations:
             result["locations"] = locations

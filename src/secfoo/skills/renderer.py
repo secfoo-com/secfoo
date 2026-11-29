@@ -919,12 +919,32 @@ def _memory_section(stack: Stack | None, depth: Literal["quick", "standard"]) ->
     return section + "\n".join(lines)
 
 
+def _diff_scope_section(changed_files: list[str]) -> str:
+    if not changed_files:
+        return (
+            "## Changed files (PR / diff scope)\n"
+            "No changed files were detected in the requested diff scope. Focus only on verifying whether any\n"
+            "changes affect security; tag findings outside changed files with `- **Scope:** context`."
+        )
+    listed = "\n".join(f"- `{p}`" for p in changed_files)
+    return (
+        "## Changed files (PR / diff scope)\n"
+        "Review these changed files and the code that calls or interacts with them, using the rest of the\n"
+        "repository as context:\n"
+        f"{listed}\n\n"
+        "Findings rooted in unchanged files outside this list are allowed when relevant, but MUST include\n"
+        "`- **Scope:** context` (so `scope: context`) in the finding details so CI gates can filter on changed code.\n"
+        "Findings in the changed files above should be tagged `- **Scope:** changed`."
+    )
+
+
 def render_prompt(
     skill: Skill,
     target: TargetContext,
     *,
     depth: Literal["quick", "standard"] = "quick",
     exclude_paths: list[str] | None = None,
+    changed_files: list[str] | None = None,
     memory_enabled: bool = False,
     stack: Stack | None = None,
 ) -> str:
@@ -935,6 +955,8 @@ def render_prompt(
         _target_section(target),
         _exclude_section(exclude_paths),
     ]
+    if changed_files is not None:
+        sections.append(_diff_scope_section(changed_files))
     additional_context = _additional_context_section(target)
     if additional_context:
         sections.append(additional_context)

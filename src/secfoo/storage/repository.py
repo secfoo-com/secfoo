@@ -7,7 +7,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -1853,3 +1853,112 @@ class RunRepository:
         params.append(limit)
         rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_sast_finding(row) for row in rows]
+
+    # ---------- Findings baseline (#109) ----------
+
+    def replace_project_baseline(self, *, project_id: int, entries: list[dict]) -> None:
+        """Persist active baseline acknowledgments for `project_id` so dashboards
+        mark matching findings as Accepted in baseline."""
+        now = _now()
+        self._conn.execute("DELETE FROM finding_baselines WHERE project_id = ?", (project_id,))
+        for entry in entries:
+            fp = str(entry.get("fingerprint") or "").strip()
+            if not fp:
+                continue
+            self._conn.execute(
+                "INSERT INTO finding_baselines (project_id, fingerprint, skill_id, reason, expires, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(project_id, fingerprint) DO UPDATE SET skill_id = excluded.skill_id, "
+                "reason = excluded.reason, expires = excluded.expires, updated_at = excluded.updated_at",
+                (
+                    project_id,
+                    fp,
+                    str(entry.get("skill") or entry.get("skill_id") or ""),
+                    entry.get("reason"),
+                    entry.get("expires"),
+                    now,
+                ),
+            )
+        self._conn.commit()
+
+    def baseline_map(
+        self, *, project_id: int | None = None, today: date | None = None
+    ) -> dict[tuple[int, str], dict]:
+        """Map `(project_id, fingerprint)` -> active (unexpired) baseline metadata."""
+        ref_day = today or datetime.now(timezone.utc).date()
+        query = "SELECT project_id, fingerprint, skill_id, reason, expires FROM finding_baselines"
+        params: list[object] = []
+        if project_id is not None:
+            query += " WHERE project_id = ?"
+            params.append(project_id)
+        rows = self._conn.execute(query, params).fetchall()
+        result: dict[tuple[int, str], dict] = {}
+        for row in rows:
+            exp = row["expires"]
+            if exp:
+                try:
+                    if date.fromisoformat(exp) < ref_day:
+                        continue
+                except ValueError:
+                    continue
+            result[(row["project_id"], row["fingerprint"])] = {
+                "skill_id": row["skill_id"],
+                "reason": row["reason"],
+                "expires": exp,
+            }
+        return result
+
+    def list_findings_for_baseline(
+        self,
+        *,
+        skill_ids: list[str] | None = None,
+        project_id: int | None = None,
+        status: str | None = None,
+    ) -> list[dict]:
+        """Collect normalized finding dicts across structured findings tables (plus
+        generic_findings when present) for `baseline write/check`."""
+        items: list[dict] = []
+        for skill_id, row in self.list_structured_findings(
+            skill_ids=skill_ids, project_id=project_id, status=status
+        ):
+            if skill_id == "sca-reachability":
+                title = f"{row.get('package')}@{row.get('version') or '?'}: {row.get('issue') or row.get('cve') or ''}".strip()
+            else:
+                title = row.get("title") or row.get("secret_type") or skill_id
+            items.append(
+                {
+                    "fingerprint": row["fingerprint"],
+                    "skill": skill_id,
+                    "severity": str(row.get("severity") or "").lower(),
+                    "title": str(title),
+                    "status": row.get("status", "open"),
+                    "project_id": row.get("project_id"),
+                }
+            )
+        has_generic = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'generic_findings'"
+        ).fetchone()
+        if has_generic is not None:
+            query = "SELECT project_id, skill_id, fingerprint, title, severity, status FROM generic_findings WHERE 1=1"
+            params: list[object] = []
+            if project_id is not None:
+                query += " AND project_id = ?"
+                params.append(project_id)
+            if status is not None:
+                query += " AND status = ?"
+                params.append(status)
+            if skill_ids:
+                query += f" AND skill_id IN ({','.join('?' * len(skill_ids))})"  # nosec B608 -- fixed placeholders
+                params.extend(skill_ids)
+            for row in self._conn.execute(query, params).fetchall():
+                items.append(
+                    {
+                        "fingerprint": row["fingerprint"],
+                        "skill": row["skill_id"],
+                        "severity": str(row["severity"] or "").lower(),
+                        "title": str(row["title"] or ""),
+                        "status": row["status"],
+                        "project_id": row["project_id"],
+                    }
+                )
+        return items
