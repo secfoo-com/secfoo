@@ -9,6 +9,7 @@
   <span class="badge {{ finding.cvss_score | cvss_rating_label | cvss_badge }}">CVSS {{ "%.1f"|format(finding.cvss_score) }} ({{ finding.cvss_score | cvss_rating_label | capitalize }})</span>
   {% endif %}
   {% if finding.status == "closed" %}<span class="badge badge--success">Closed</span>{% else %}<span class="badge badge--error">Open</span>{% endif %}
+  {% if finding.baseline_accepted %}<span class="badge badge--neutral" title="{{ finding.baseline_accepted }}">Accepted in baseline</span>{% endif %}
   <h1 class="u-m-0">{{ finding.title }}</h1>
 </div>
 <p class="ds-body u-color-text-muted">

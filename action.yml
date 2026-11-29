@@ -62,6 +62,20 @@ inputs:
   extra-args:
     description: "Extra arguments appended verbatim to `secfoo run`."
     default: ""
+  changed-only:
+    description: >-
+      On pull_request events, review only the paths changed since the PR base
+      (using git merge-base). Passes github.event.pull_request.base.sha
+      automatically; other events stay full scans. Requires a checkout with
+      fetch-depth: 0. Pair with extra-args: "--fail-scope changed" to gate on
+      changed findings only.
+    default: "false"
+  baseline:
+    description: >-
+      Path to a findings baseline JSON (e.g. .secfoo/baseline.json). Matching
+      open findings are excluded from --fail-on but still exported; expired
+      entries count again. The file must be present in the checkout.
+    default: ""
   version:
     description: "secfoo version to install from PyPI. Empty = latest."
     default: ""
@@ -159,6 +173,9 @@ runs:
         IN_TIMEOUT: ${{ inputs.timeout }}
         IN_EXCLUDE: ${{ inputs.exclude }}
         IN_EXTRA_ARGS: ${{ inputs.extra-args }}
+        IN_CHANGED_ONLY: ${{ inputs.changed-only }}
+        IN_BASELINE: ${{ inputs.baseline }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         IN_RESULT_FILE: ${{ inputs.result-file }}
         # Non-interactive: no project-name prompt, no "scan again?" prompt.
         SECFOO_PROJECT_NAME: ${{ github.repository }}
@@ -172,6 +189,10 @@ runs:
         [ -n "$IN_FAIL_ON" ]  && args+=(--fail-on "$IN_FAIL_ON")
         [ -n "$IN_MAX_COST" ] && args+=(--max-cost "$IN_MAX_COST")
         [ -n "$IN_TIMEOUT" ]  && args+=(--timeout "$IN_TIMEOUT")
+        if [ "$IN_CHANGED_ONLY" = "true" ] && [ -n "$PR_BASE_SHA" ]; then
+          args+=(--changed-since "$PR_BASE_SHA")
+        fi
+        [ -n "$IN_BASELINE" ] && args+=(--baseline "$IN_BASELINE")
         if [ -n "$IN_EXCLUDE" ]; then
           IFS=',' read -ra excludes <<< "$IN_EXCLUDE"
           for x in "${excludes[@]}"; do x="${x## }"; x="${x%% }"; [ -n "$x" ] && args+=(--exclude "$x"); done
@@ -240,11 +261,14 @@ runs:
       shell: bash
       env:
         SARIF_FILE: ${{ inputs.sarif-file }}
+        IN_BASELINE: ${{ inputs.baseline }}
       run: |
         set -euo pipefail
         # The runner's store only holds this job's scan, so no --project filter
         # is needed: every exported finding belongs to the checked-out repo.
-        secfoo findings export --format sarif --output "$SARIF_FILE"
+        export_args=(--format sarif --output "$SARIF_FILE")
+        [ -n "$IN_BASELINE" ] && export_args+=(--baseline "$IN_BASELINE")
+        secfoo findings export "${export_args[@]}"
         echo "sarif-file=$SARIF_FILE" >> "$GITHUB_OUTPUT"
 
     - name: Upload SARIF to code scanning

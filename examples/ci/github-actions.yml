@@ -21,6 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0         # --changed-since needs the PR base and merge base
 
       - uses: secfoo-com/secfoo@main
         env:
@@ -30,6 +32,9 @@ jobs:
           fail-on: high          # exit 2 -> red check when a High+ finding appears
           max-cost: "2.00"       # exit 3 if the agent reports more than $2 of spend
           exclude: vendor,fixtures
+          changed-only: true     # PR runs review the diff; push/schedule stay full
+          baseline: .secfoo/baseline.json  # commit this file after the first run
+          extra-args: "--fail-scope changed"  # unchanged files stay visible, not gating
 
       # Prefer Claude Code / Codex / Gemini as the reviewer? Install the CLI
       # on the runner and point the action at it instead of `api`:

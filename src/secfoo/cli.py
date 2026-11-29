@@ -24,11 +24,19 @@ from secfoo.__about__ import __version__
 from secfoo.agents.registry import ADAPTERS, get_adapter
 from secfoo.aibom import AIBOMParseError, parse_ai_bom
 from secfoo.attachments import infer_attachment_kind
+from secfoo.baseline import (
+    Baseline,
+    BaselineError,
+    entries_from_rows,
+    stale_entries,
+    title_for_row,
+)
 from secfoo.cloud import CloudConfig, CloudError
 from secfoo.config import CLOUD_CONFIG_PATH, STORE_DIR, attachment_dir
 from secfoo.context_run import resolve_run_context
 from secfoo.context_sources import ContextSourceError
 from secfoo.cost import format_cost, format_tokens, sum_optional
+from secfoo.diff_scope import DiffScopeError, validate_diff_scope
 from secfoo.report.gitlab import REPORT_TYPES as GITLAB_REPORT_TYPES
 from secfoo.report.gitlab import findings_to_gitlab
 from secfoo.report.jsonl import findings_to_jsonl
@@ -56,6 +64,8 @@ cloud_app = typer.Typer(name="cloud", help="Connect to the secfoo enterprise por
 vendor_app = typer.Typer(name="vendor", help="Fetch optional local assets for the dashboard.")
 memory_app = typer.Typer(name="memory", help="Connect to secfoo-memory, the vulnerability pattern service.")
 findings_app = typer.Typer(name="findings", help="Query the structured findings recorded by past runs.")
+baseline_app = typer.Typer(name="baseline", help="Record and check acknowledged findings (a CI-friendly baseline).")
+findings_app.add_typer(baseline_app, name="baseline")
 app.add_typer(mcp_app, name="mcp")
 app.add_typer(memory_app, name="memory")
 app.add_typer(findings_app, name="findings")
@@ -174,6 +184,11 @@ class FailOn(str, Enum):
     LOW = "low"
 
 
+class FailScope(str, Enum):
+    ALL = "all"
+    CHANGED = "changed"
+
+
 # Exit codes for `secfoo run`, so CI can tell "the scan broke" from "the
 # scan worked and the policy gate failed" without parsing output.
 EXIT_RUN_FAILED = 1
@@ -183,8 +198,30 @@ EXIT_COST_EXCEEDED = 3
 _SEVERITY_ORDER = ("critical", "high", "medium", "low")
 
 
-def _findings_at_or_above(outcome, threshold: str) -> int:
-    """Count of findings in `outcome` at `threshold` severity or worse."""
+def _findings_at_or_above(
+    outcome,
+    threshold: str,
+    *,
+    scope: FailScope = FailScope.ALL,
+    baseline: Baseline | None = None,
+) -> int:
+    """Count of findings in `outcome` at `threshold` severity or worse.
+
+    Per-finding metadata (fingerprint + #109 scope) wins when the runner
+    supplied it; callers that build an outcome directly still work through
+    the aggregate severity counts.
+    """
+    details = getattr(outcome, "gate_findings", ())
+    if details:
+        active = baseline.active() if baseline is not None else {}
+        allowed = _SEVERITY_ORDER[: _SEVERITY_ORDER.index(threshold) + 1]
+        return sum(
+            1
+            for finding in details
+            if ("info" if finding.severity == "informational" else finding.severity) in allowed
+            and (scope is FailScope.ALL or finding.scope == scope.value)
+            and (finding.fingerprint not in active)
+        )
     total = 0
     for level in _SEVERITY_ORDER:
         total += getattr(outcome, f"{level}_count", 0)
@@ -401,6 +438,30 @@ def run(
         help="Scan even when this exact commit was already scanned for a skill. Without it, "
         "a run on a terminal asks first; a non-interactive run (CI, --json) always scans.",
     ),
+    changed_since: str | None = typer.Option(
+        None,
+        "--changed-since",
+        help="Diff-aware run: review paths changed since this git ref (uses the merge base). "
+        "Unchanged files stay in scope as context but don't trip --fail-scope changed. "
+        "Needs a local git checkout.",
+    ),
+    changed_files: str | None = typer.Option(
+        None,
+        "--changed-files",
+        help="Diff-aware run from a newline-separated list of paths (for CI systems that "
+        "already know the diff). Mutually exclusive with --changed-since.",
+    ),
+    fail_scope: FailScope = typer.Option(
+        FailScope.ALL,
+        "--fail-scope",
+        help="With --fail-on: 'changed' ignores findings in unchanged files, 'all' counts them.",
+    ),
+    baseline_file: str | None = typer.Option(
+        None,
+        "--baseline",
+        help="Path to a findings baseline written by `secfoo findings baseline write`. "
+        "Active entries are excluded from --fail-on; expired ones count again.",
+    ),
 ) -> None:
     """Run one or more security skills against a target using the chosen agent.
 
@@ -410,6 +471,30 @@ def run(
     but the --fail-on gate tripped, 3 all runs succeeded but the --max-cost
     gate tripped.
     """
+    if changed_since and changed_files:
+        err_console.print("[red]Error:[/] --changed-since and --changed-files are mutually exclusive.")
+        raise typer.Exit(code=2)
+    try:
+        validate_diff_scope(target=target, changed_since=changed_since, changed_files=changed_files)
+    except DiffScopeError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+
+    baseline: Baseline | None = None
+    expired_baseline_entries = []
+    if baseline_file:
+        try:
+            baseline = Baseline.load(Path(baseline_file))
+        except BaselineError as exc:
+            err_console.print(f"[red]Error:[/] {exc}")
+            raise typer.Exit(code=2) from None
+        expired_baseline_entries = baseline.expired()
+        for entry in expired_baseline_entries:
+            (err_console if json_output else console).print(
+                f"[yellow]Note:[/] baseline entry {entry.fingerprint[:10]} expired "
+                f"on {entry.expires}; it will fail --fail-on again."
+            )
+
     skill_file_entries = skill_file or []
     skill_sha256_entries = skill_sha256 or []
     if len(skill_sha256_entries) > len(skill_file_entries):
@@ -585,6 +670,9 @@ def run(
                 exclude_paths=exclude_paths,
                 project_display_name=project_name,
                 assessment_application_id=app_id,
+                changed_since=changed_since,
+                changed_files=changed_files,
+                baseline=baseline,
             )
         except TargetResolutionError as exc:
             err_console.print(f"[red]Error:[/] {exc}")
@@ -602,9 +690,18 @@ def run(
     if fail_on is not None:
         gate_findings = {
             "threshold": fail_on.value,
-            "count": sum(_findings_at_or_above(o, fail_on.value) for o in outcomes),
+            "count": sum(
+                _findings_at_or_above(o, fail_on.value, scope=fail_scope, baseline=baseline) for o in outcomes
+            ),
         }
         gate_findings["passed"] = gate_findings["count"] == 0
+        # Keep the old three-key shape for ordinary runs; only add the #109
+        # metadata when a caller actually opted into a scope/baseline.
+        if fail_scope is not FailScope.ALL:
+            gate_findings["scope"] = fail_scope.value
+        if baseline is not None:
+            gate_findings["baseline"] = Path(baseline_file).name
+            gate_findings["expired_entries"] = [entry.fingerprint for entry in expired_baseline_entries]
     gate_cost = None
     if max_cost is not None:
         gate_cost = {
@@ -658,6 +755,18 @@ def run(
             "total_cost_usd": total_cost,
             "unpriced_runs": unpriced_runs,
             "gates": {"findings": gate_findings, "cost": gate_cost},
+            "diff_scope": (
+                {"ref": changed_since, "changed_files": changed_files}
+                if changed_since or changed_files else None
+            ),
+            "baseline": (
+                {
+                    "path": baseline_file,
+                    "active_entries": len(baseline.active()),
+                    "expired_entries": [entry.fingerprint for entry in expired_baseline_entries],
+                }
+                if baseline is not None else None
+            ),
             "any_run_failed": any_failed,
             "exit_code": exit_code,
         }
@@ -692,9 +801,12 @@ def run(
             console.print(f"AI spend for this run: [bold]{format_cost(total_cost)}[/]")
         if gate_findings is not None:
             verdict = "[green]passed[/]" if gate_findings["passed"] else "[red]FAILED[/]"
+            scope_note = f", scope: {gate_findings['scope']}" if "scope" in gate_findings else ""
+            baseline_note = f", baseline: {gate_findings['baseline']}" if "baseline" in gate_findings else ""
             console.print(
                 f"Findings gate (--fail-on {gate_findings['threshold']}): {verdict} "
                 f"-- {gate_findings['count']} finding(s) at or above threshold"
+                f"{scope_note}{baseline_note}"
             )
         if gate_cost is not None:
             verdict = "[green]passed[/]" if gate_cost["passed"] else "[red]FAILED[/]"
@@ -1910,6 +2022,9 @@ def findings_export(
     runtime_priority: Annotated[bool, typer.Option(
         "--runtime-priority", help="SARIF: raise findings reached in production to level 'error'.",
     )] = False,
+    baseline_file: Annotated[str | None, typer.Option(
+        "--baseline", help="Mark entries present in this baseline as unchanged (SARIF baselineState / JSONL baseline).",
+    )] = None,
 ) -> None:
     """Export structured findings (SAST, SCA, secret scanning) as JSONL, SARIF or a GitLab report.
 
@@ -1919,6 +2034,14 @@ def findings_export(
     evidence ("runtime"; in SARIF, properties.secfoo.runtime).
     """
     from secfoo.runtime.developer import RuntimeLookup
+
+    baseline = None
+    if baseline_file:
+        try:
+            baseline = Baseline.load(Path(baseline_file))
+        except BaselineError as exc:
+            err_console.print(f"[red]Error:[/] {exc}")
+            raise typer.Exit(code=2) from None
 
     records = []
     with RunRepository() as repo:
@@ -1939,6 +2062,16 @@ def findings_export(
                 record[column] = value
             if skill_id == "sca-reachability" and not no_runtime:
                 record["runtime"] = runtime.as_sarif()
+            if baseline is not None:
+                entry = baseline.matches(record.get("fingerprint"))
+                # #109: baselined findings stay visible in every format;
+                # only their state changes. Expired entries read as 'new'.
+                record["baselineState"] = "unchanged" if entry else "new"
+                if entry is not None:
+                    record["baseline"] = {
+                        "reason": entry.reason,
+                        "expires": entry.expires,
+                    }
             records.append(record)
     for note in lookup.notes:
         err_console.print(f"[yellow]Note:[/] {note}")
@@ -2080,6 +2213,74 @@ def findings_check(
         console.print(f"  {row['fingerprint'][:10]}  {row.get('severity')}  {_finding_title('sca-reachability', row)}"
                       f"  -- {runtime.summary}")
     raise typer.Exit(code=EXIT_RUNTIME_REACHED)
+
+
+@baseline_app.command(name="write")
+def findings_baseline_write(
+    path: Annotated[Path, typer.Argument(help="Where to write the baseline JSON (e.g. .secfoo/baseline.json).")],
+    reason: Annotated[str | None, typer.Option("--reason", help="Reason recorded on every entry, e.g. an issue link.")] = None,
+    expires: Annotated[str | None, typer.Option(
+        "--expires", callback=_validate_date, help="Apply this YYYY-MM-DD expiry to every entry.",
+    )] = None,
+    skill: Annotated[list[FindingsSkill] | None, typer.Option("--skill", "-s", help="Limit to these skills.")] = None,
+    project: Annotated[int | None, typer.Option("--project", help="Limit to one project id.")] = None,
+) -> None:
+    """Record every open finding in a baseline file.
+
+    The file is plain JSON: edit an entry's reason or expires by hand at any
+    time. Rewriting it keeps those edits when --reason/--expires are omitted.
+    """
+    from dataclasses import replace
+
+    try:
+        previous = Baseline.load(path) if path.exists() else Baseline()
+        entries = []
+        with RunRepository() as repo:
+            rows = repo.list_structured_findings(
+                skill_ids=[s.value for s in (skill or [])] or None, project_id=project, status="open"
+            )
+            entries = entries_from_rows(rows, reason=reason, expires=expires)
+        entries = [
+            replace(entry, reason=entry.reason or previous.entries[entry.fingerprint].reason,
+                    expires=entry.expires or previous.entries[entry.fingerprint].expires)
+            if entry.fingerprint in previous.entries else entry
+            for entry in entries
+        ]
+        baseline = Baseline(entries={entry.fingerprint: entry for entry in entries})
+        baseline.write(path)
+    except (BaselineError, OSError) as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=1) from None
+    err_console.print(f"Wrote {len(entries)} open finding(s) to {path}.")
+
+
+@baseline_app.command(name="check")
+def findings_baseline_check(
+    path: Annotated[Path, typer.Argument(help="Baseline JSON to check.")],
+) -> None:
+    """List baseline entries whose finding is closed or no longer stored."""
+    try:
+        baseline = Baseline.load(path)
+    except BaselineError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+    with RunRepository() as repo:
+        stale = stale_entries(repo, baseline)
+    expired = baseline.expired()
+    if not stale and not expired:
+        console.print(f"Baseline {path}: {len(baseline.entries)} entry(ies), nothing to prune.")
+        return
+    for entry, state in stale:
+        console.print(
+            f"[yellow]{state}[/]  {entry.fingerprint[:10]}  {entry.skill}  "
+            f"{title_for_row(entry.skill, {'title': entry.title})}  (reason: {entry.reason or '-'})"
+        )
+    for entry in expired:
+        console.print(f"[yellow]expired[/]  {entry.fingerprint[:10]} on {entry.expires}")
+    err_console.print(
+        f"{len(stale)} stale and {len(expired)} expired entry(ies). "
+        "Remove them from the JSON to keep the baseline tight."
+    )
 
 
 @runtime_app.command(name="ingest")

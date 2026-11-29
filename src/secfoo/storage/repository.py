@@ -100,6 +100,8 @@ _ASSESSMENTS_MIGRATIONS = {
 }
 
 _SAST_FINDINGS_MIGRATIONS = {
+    "baseline_accepted": "ALTER TABLE sast_findings ADD COLUMN baseline_accepted TEXT",
+    "scope": "ALTER TABLE sast_findings ADD COLUMN scope TEXT NOT NULL DEFAULT 'changed'",
     "code_region_hash": "ALTER TABLE sast_findings ADD COLUMN code_region_hash TEXT",
     "language": "ALTER TABLE sast_findings ADD COLUMN language TEXT",
     "framework": "ALTER TABLE sast_findings ADD COLUMN framework TEXT",
@@ -117,7 +119,16 @@ _SAST_FINDINGS_MIGRATIONS = {
 }
 
 _SECRET_FINDINGS_MIGRATIONS = {
+    "baseline_accepted": "ALTER TABLE secret_findings ADD COLUMN baseline_accepted TEXT",
+    "scope": "ALTER TABLE secret_findings ADD COLUMN scope TEXT NOT NULL DEFAULT 'changed'",
     "locations": "ALTER TABLE secret_findings ADD COLUMN locations TEXT",
+}
+
+# SCA has no file path, so a diff scan can never mark one of its findings as
+# context; the column still exists so exports share one shape across skills.
+_SCA_FINDINGS_MIGRATIONS = {
+    "baseline_accepted": "ALTER TABLE sca_findings ADD COLUMN baseline_accepted TEXT",
+    "scope": "ALTER TABLE sca_findings ADD COLUMN scope TEXT NOT NULL DEFAULT 'changed'",
 }
 
 SAST_REVIEW_STATUSES = ("confirmed", "false_positive", "accepted_risk")
@@ -223,6 +234,12 @@ class RunRepository:
         }
         for column, ddl in _SECRET_FINDINGS_MIGRATIONS.items():
             if column not in existing_secret_cols:
+                self._add_column(ddl)
+        existing_sca_cols = {
+            row["name"] for row in self._conn.execute("PRAGMA table_info(sca_findings)").fetchall()
+        }
+        for column, ddl in _SCA_FINDINGS_MIGRATIONS.items():
+            if column not in existing_sca_cols:
                 self._add_column(ddl)
         self._conn.commit()
         self._backfill_locations()
@@ -1637,6 +1654,43 @@ class RunRepository:
             query += f" AND LOWER(LTRIM(TRIM(location_file), './')) IN ({','.join('?' * len(scope))})"
             params.extend(scope)
         self._conn.execute(query, params)
+        self._conn.commit()
+
+    def set_finding_scopes(
+        self, *, skill_id: str, project_id: int, run_id: int, scopes: dict[str, str]
+    ) -> None:
+        """#109: tag the findings seen by a diff-aware run as 'changed' or
+        'context'. A fingerprint absent from `scopes` keeps its previous tag.
+        Matching on this run's id avoids restamping an older finding that
+        happens to share a fingerprint from a previous run."""
+        if not scopes:
+            return
+        table = _FINDINGS_TABLES[skill_id]
+        for fingerprint, scope in scopes.items():
+            self._conn.execute(
+                f"UPDATE {table} SET scope = ? "  # nosec B608 -- table from a fixed dict
+                "WHERE project_id = ? AND fingerprint = ? AND last_seen_run_id = ?",
+                (scope, project_id, fingerprint, run_id),
+            )
+        self._conn.commit()
+
+    def set_finding_baselines(
+        self, *, skill_id: str, project_id: int, accepted: dict[str, str]
+    ) -> None:
+        """#109: record which findings an active baseline accepted in this
+        run, so the dashboard can show "Accepted in baseline" (rather than
+        hiding them). Values are pre-serialised JSON strings. Fingerprints
+        not in `accepted` are cleared: a baseline that was edited or removed
+        must not leave a stale badge behind."""
+        table = _FINDINGS_TABLES[skill_id]
+        self._conn.execute(
+            f"UPDATE {table} SET baseline_accepted = NULL WHERE project_id = ?",  # nosec B608 -- fixed table
+            (project_id,),
+        )
+        self._conn.executemany(
+            f"UPDATE {table} SET baseline_accepted = ? WHERE project_id = ? AND fingerprint = ?",  # nosec B608 -- fixed table
+            [(value, project_id, fingerprint) for fingerprint, value in accepted.items()],
+        )
         self._conn.commit()
 
     def _upsert_finding(

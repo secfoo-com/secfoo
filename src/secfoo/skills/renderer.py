@@ -815,6 +815,37 @@ class TargetContext:
     display_source: str
     confluence_urls: list[str] = field(default_factory=list)
     context_brief: ContextBrief | None = None
+    # #109: paths touched by this PR (None = full scan). Kept on the
+    # immutable context so every concurrent skill renders the same brief.
+    changed_paths: tuple[str, ...] | None = None
+    diff_ref: str | None = None
+
+
+def _diff_section(target: TargetContext) -> str | None:
+    if target.changed_paths is None:
+        return None
+    if not target.changed_paths:
+        return (
+            "## Changed files (diff scope)\n"
+            f"No files changed relative to `{target.diff_ref or 'the supplied list'}`. "
+            "Report anything you find, but do not invent changes."
+        )
+    listed = "\n".join(f"- `{path}`" for path in target.changed_paths[:200])
+    more = ""
+    if len(target.changed_paths) > 200:
+        more = f"\n... and {len(target.changed_paths) - 200} more changed paths."
+    return (
+        "## Changed files (diff scope)\n"
+        f"Focus this review on the paths changed relative to `{target.diff_ref or 'the supplied list'}`, "
+        "and on the code that calls them. The rest of the repository is context: "
+        "read it to understand the change, but report issues in unchanged files only "
+        "when they are directly relevant to the change.\n"
+        f"{listed}{more}\n"
+        "In each Detailed Findings entry, add a line `Scope: changed` when the "
+        "finding is in one of these paths, or `Scope: context` when it is in an "
+        "unchanged path. This lets CI apply `--fail-scope changed` without "
+        "hiding the finding."
+    )
 
 
 def _target_section(target: TargetContext) -> str:
@@ -935,6 +966,9 @@ def render_prompt(
         _target_section(target),
         _exclude_section(exclude_paths),
     ]
+    diff_section = _diff_section(target)
+    if diff_section:
+        sections.append(diff_section)
     additional_context = _additional_context_section(target)
     if additional_context:
         sections.append(additional_context)

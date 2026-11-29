@@ -286,6 +286,14 @@ Open rows keyed with the legacy fingerprint are **rekeyed** automatically
 on the first rescan that computes a region hash. There is no post-hoc
 embedding similarity on finding text.
 
+A **diff-scoped run** (`--changed-since` / `--changed-files`, below) keeps
+this identity: the code-region hash is computed from the checkout exactly as
+in a full scan. A rename contributes both the old and the new path to the
+changed set, so a finding in a moved file is still recognised. Crucially,
+stale-finding closure is limited to the scanned paths — a finding in a file
+the run did not look at keeps its `open` state instead of being closed. Each
+finding also carries a `scope` (`changed` or `context`) for the CI gate.
+
 ### Structured findings (SAST, SCA, secret scanning)
 
 SCA and secret-scanning runs get the same open/closed lifecycle as SAST,
@@ -300,6 +308,13 @@ records:
   code-free description of the vulnerable construct ("YAML loader without
   a safe loader applied to an uploaded config file"). Because it has no
   paths or identifiers, findings can be compared across repos.
+- **`scope`** (#109): `changed` in a full scan, or `changed`/`context` in a
+  diff-scoped run. A `context` finding is still stored and exported but can
+  be excluded from `--fail-on` with `--fail-scope changed`.
+- **`baseline_accepted`** (#109): JSON `{"reason", "expires"}` when a run
+  with `--baseline` saw the finding as an active baseline entry. The SAST
+  dashboard shows an **Accepted in baseline** badge; it never hides the
+  finding. Expired entries clear the badge on the next such run.
 - **`locations`** (SAST and secret scanning): every site the report's
   Location cell names, as a list of `{"path", "start_line", "end_line"}`.
   The cell may hold `path:line`, `path:start-end`, `path:line,line`,
@@ -324,6 +339,7 @@ stored, even when a report includes more.
 secfoo findings export                       # open findings, every skill, JSON Lines to stdout
 secfoo findings export -s sast --status all  # one skill, open and closed
 secfoo findings export --no-locations -o findings.jsonl   # drop paths/lines/region hashes
+secfoo findings export --baseline .secfoo/baseline.json -o findings.jsonl  # annotate baseline state
 ```
 
 
@@ -380,6 +396,42 @@ not calculated CVSS scores. Unknown severities use `warning` without a security
 score. CWE tags use `external/cwe/cwe-N`. Findings without a CWE still get a rule.
 `--no-locations` removes the same structured location fields as JSONL and omits
 SARIF locations; free-text finding titles and descriptions are not redacted.
+
+With `--baseline <file>`, every exported finding is annotated without being
+hidden: SARIF results get a `baselineState` of `"unchanged"` for an active
+entry and `"new"` otherwise; JSON Lines records get the same `baselineState`
+plus `baseline: {reason, expires}` (with `null` values when the entry has
+none). Expired entries read as `"new"`. The GitLab report formats ignore
+baseline annotations. See [CI.md](CI.md#adopting-secfoo-in-an-existing-repo)
+for the workflow that writes and maintains the file.
+
+### Findings baseline
+
+```bash
+secfoo findings baseline write .secfoo/baseline.json --reason "issue #42" --expires 2026-12-31
+secfoo findings baseline check .secfoo/baseline.json
+secfoo run --baseline .secfoo/baseline.json --fail-on high
+```
+
+`baseline write` records the fingerprint, skill, severity and title of every
+**open** finding in a small JSON file. `--reason` and `--expires` are applied
+to all entries when given; the file is plain JSON and meant to be edited by
+hand afterwards. Re-running `write` without those flags preserves an
+existing entry's edited reason and expiry. Only `--skill` and `--project`
+limit which findings are written.
+
+`baseline check` lists entries whose finding is now closed or no longer in
+the store, plus entries whose expiry has passed, so the file can be pruned.
+It never changes the file itself.
+
+`secfoo run --baseline <file>` excludes active entries from the `--fail-on`
+count. It does not suppress the run, the stored finding, or any export.
+Expired entries are reported in the run output and count toward the gate
+again; an invalid file (bad JSON, missing `entries`, or a non-`YYYY-MM-DD`
+expiry) fails with exit code `2` before any agent starts. In `--json` mode
+the summary adds `gates.findings.expired_entries` and a `baseline` object
+with the path and active/expired entry counts. Combine with
+`--fail-scope changed` to gate only on findings in files the PR touched.
 
 ### Runtime evidence
 
@@ -799,7 +851,11 @@ secfoo run --skill sast --skill secret-scanning --agent api --target . \
 
 | Flag | Effect |
 |---|---|
-| `--fail-on critical\|high\|medium\|low` | Exit `2` if any run reports a finding at that severity or worse. Counts come from the report contract's `### [SEVERITY] Fn:` headings, not from prose. |
+| `--fail-on critical\|high\|medium\|low` | Exit `2` if any run reports a finding at that severity or worse. Counts come from the report contract's `### [SEVERITY] Fn:` headings, not from prose. Active baseline entries and (with `--fail-scope changed`) `context` findings are excluded from the count. |
+| `--fail-scope all\|changed` | With `--fail-on`, `changed` counts only findings in files the PR touched; `all` (default) counts them all. Findings in unchanged files stay stored and exported as `scope: context` — only the gate ignores them. Requires `--changed-since` or `--changed-files` to have any effect. |
+| `--changed-since <ref>` | Diff-aware run: review the paths changed between `ref` and HEAD, using git's **merge base**. The brief names the changed files and asks the agent to review those paths and their callers. Needs a local git checkout with that ref available; a missing ref or non-git target fails with exit code `2` before runs start. Mutually exclusive with `--changed-files`. |
+| `--changed-files <paths>` | Diff-aware run from a newline-separated list of paths supplied by CI. Same scope behaviour as `--changed-since`; needs a local git target because structured findings are scoped by path. |
+| `--baseline <file>` | Exclude findings whose fingerprint has an active entry in this baseline from `--fail-on` (see [Findings baseline](#findings-baseline)). Expired entries are listed and count again. |
 | `--max-cost <usd>` | Exit `3` if the summed agent-reported spend for this invocation exceeds the cap. Evaluated after the runs complete. |
 | `--max-input-tokens <n>` | `api` agent only. Checked **before** the model is called: if the assembled prompt (brief + target source) is larger than `n` input tokens, the run fails without sending anything, and the error says how large the prompt was and which limit applied. Token counts come from LiteLLM's tokenizer for the model, or ~4 characters per token when it has none. Falls back to `[agents.api].max_input_tokens`. Other agents read the target themselves, so they warn and ignore it. |
 | `--json` | Write one JSON document to stdout (per-skill status, severity counts, tokens, USD, gate verdicts, resolved exit code); progress and notes go to stderr. Also suppresses the interactive project-name prompt. |

@@ -134,6 +134,11 @@ def findings_to_sarif(records: list[dict], *, runtime_priority: bool = False) ->
         }
         if runtime:
             result["properties"] = {"secfoo": {"runtime": runtime}}
+        # #109: only when an export was made against a baseline. SARIF 2.1.0
+        # allows new/unchanged/updated/absent; secfoo emits the first two.
+        baseline_state = record.get("baselineState")
+        if baseline_state in {"new", "unchanged", "updated", "absent"}:
+            result["baselineState"] = baseline_state
         locations = _locations(record)
         if locations:
             result["locations"] = locations

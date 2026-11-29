@@ -244,6 +244,13 @@ CREATE TABLE IF NOT EXISTS sast_findings (
     description       TEXT,   -- the report's own Detailed Findings narrative, refreshed each run
     recommendation    TEXT,
     status            TEXT NOT NULL CHECK (status IN ('open','closed')),
+    -- #109: 'changed' (the PR touched this file) or 'context' (included for
+    -- context by a diff-aware run). Full scans mark every finding 'changed'.
+    scope             TEXT NOT NULL DEFAULT 'changed',
+    -- #109: JSON {"reason", "expires"} when a run with --baseline saw this
+    -- finding as accepted; NULL otherwise. The dashboard shows a badge
+    -- rather than hiding it. Expired entries are not stored as accepted.
+    baseline_accepted TEXT,
     first_seen_run_id INTEGER NOT NULL REFERENCES runs(id),
     first_seen_at     TEXT NOT NULL,
     last_seen_run_id  INTEGER NOT NULL REFERENCES runs(id),
@@ -282,6 +289,8 @@ CREATE TABLE IF NOT EXISTS sca_findings (
     framework             TEXT,
     construct             TEXT,
     status                TEXT NOT NULL CHECK (status IN ('open','closed')),
+    scope                 TEXT NOT NULL DEFAULT 'changed',  -- #109; SCA has no file path, so always 'changed'.
+    baseline_accepted     TEXT,  -- #109; JSON {"reason", "expires"} when baselined
     first_seen_run_id     INTEGER NOT NULL REFERENCES runs(id),
     first_seen_at         TEXT NOT NULL,
     last_seen_run_id      INTEGER NOT NULL REFERENCES runs(id),
@@ -317,6 +326,13 @@ CREATE TABLE IF NOT EXISTS secret_findings (
     framework         TEXT,
     construct         TEXT,
     status            TEXT NOT NULL CHECK (status IN ('open','closed')),
+    -- #109: 'changed' (the PR touched this file) or 'context' (included for
+    -- context by a diff-aware run). Full scans mark every finding 'changed'.
+    scope             TEXT NOT NULL DEFAULT 'changed',
+    -- #109: JSON {"reason", "expires"} when a run with --baseline saw this
+    -- finding as accepted; NULL otherwise. The dashboard shows a badge
+    -- rather than hiding it. Expired entries are not stored as accepted.
+    baseline_accepted TEXT,
     first_seen_run_id INTEGER NOT NULL REFERENCES runs(id),
     first_seen_at     TEXT NOT NULL,
     last_seen_run_id  INTEGER NOT NULL REFERENCES runs(id),

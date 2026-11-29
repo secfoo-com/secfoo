@@ -15,8 +15,55 @@ pipeline can gate on.
 Flags that matter in CI: `--json` (one JSON document on stdout, progress on
 stderr, no interactive prompts), `--rescan` (never ask "scan this commit
 again?"), `--project-name` (so the dashboard shows a repo name rather than a
-runner path), `--fail-on`, `--max-cost`, `--exclude`, `--timeout`. The full
-list is in [REFERENCE.md](REFERENCE.md#ci-gates-and-machine-readable-output).
+runner path), `--fail-on`, `--max-cost`, `--exclude`, `--timeout`, and, for
+pull requests, `--changed-since`, `--fail-scope` and `--baseline` (below).
+The full list is in
+[REFERENCE.md](REFERENCE.md#ci-gates-and-machine-readable-output).
+
+## Adopting secfoo in an existing repo
+
+A first full audit of a mature codebase usually finds dozens of issues. If
+you turn on `--fail-on high` immediately, every PR goes red and the check
+gets disabled. The baseline workflow avoids that without throwing the
+findings away:
+
+1. Run once over the whole repository and write a baseline:
+
+   ```bash
+   secfoo run --skill sast --skill secret-scanning --agent api --target . --rescan
+   secfoo findings baseline write .secfoo/baseline.json --reason "initial triage"
+   ```
+
+   Commit `.secfoo/baseline.json`. It is plain JSON — edit an entry's
+   `reason` or give it an `expires` date (`YYYY-MM-DD`) when you know when
+   the exception should be revisited. `baseline write` keeps those edits on
+   a later rewrite when you omit `--reason`/`--expires`.
+
+2. On subsequent PRs, review only what changed and gate on the diff:
+
+   ```bash
+   secfoo run --changed-since origin/main --fail-scope changed \
+     --fail-on high --baseline .secfoo/baseline.json
+   ```
+
+   Known findings stop failing the build; expired baseline entries start
+   failing again and are listed in the run output. Nothing is hidden: the
+   findings remain in the store, in the SARIF/JSONL exports, and the SAST
+   dashboard marks them **Accepted in baseline**.
+
+3. As you fix the known findings, run `secfoo findings baseline check` to
+   list entries that are now closed or missing, and prune them from the
+   JSON. Then tighten `--fail-on` (or drop `--fail-scope`) once the baseline
+   is small enough.
+
+`--changed-since` uses git's merge base, so a long-lived branch does not
+pick up unrelated commits from `main`. It requires a local git checkout
+with the base ref available: use `fetch-depth: 0` on GitHub Actions (the
+Action's `changed-only` input wires `github.event.pull_request.base.sha`
+automatically) and `GIT_DEPTH: "0"` on GitLab. If your CI already knows the
+diff, pass it with `--changed-files` instead (newline-separated paths).
+The two flags are mutually exclusive, and a missing ref or a non-git target
+is an error before any agent is started.
 
 ## Which agent in CI
 
@@ -78,6 +125,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # needed for changed-only / --changed-since on PRs
       - uses: secfoo-com/secfoo@main
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}   # or ANTHROPIC_API_KEY / GEMINI_API_KEY
@@ -85,6 +134,9 @@ jobs:
           skills: sast,secret-scanning
           fail-on: high
           max-cost: "2.00"
+          changed-only: true                  # PR runs review the diff
+          baseline: .secfoo/baseline.json     # commit this file after the first run
+          extra-args: "--fail-scope changed"  # findings in unchanged files stay visible, not gating
 ```
 
 Pin to a release tag (`secfoo-com/secfoo@v0.3.1`) once you are happy with
@@ -104,6 +156,8 @@ and, without the Action, [examples/ci/github-actions-manual.yml](../examples/ci/
 | `max-cost` | | USD cap on agent-reported spend. |
 | `timeout` | | Per-skill timeout in seconds. |
 | `exclude` | | Comma-separated paths to skip. |
+| `changed-only` | `false` | On `pull_request` events, review only the paths changed since the PR base (via git merge-base). Passes `github.event.pull_request.base.sha` automatically; other events stay full scans. Needs `fetch-depth: 0`. Pair with `extra-args: "--fail-scope changed"` to gate on changed findings only. |
+| `baseline` | | Path to a committed findings baseline JSON. Matching findings are excluded from `fail-on` but still exported; expired entries count again. |
 | `extra-args` | | Appended to `secfoo run` verbatim. |
 | `version` | latest | secfoo version from PyPI. |
 | `python-version` | `3.12` | Python used to install secfoo. |
@@ -177,18 +231,26 @@ Full example: [examples/ci/pre-commit-config.yaml](../examples/ci/pre-commit-con
 secfoo:
   stage: test
   image: python:3.12-slim
+  variables:
+    GIT_DEPTH: "0"   # merge-base needs full history on merge requests
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null
     - pip install --quiet secfoo
   script:
     - |
+      # On merge requests, review only what changed; branch pipelines are full scans.
+      extra=()
+      if [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+        extra+=(--changed-since "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --fail-scope changed)
+      fi
       secfoo run --agent api --target . --depth quick --json --rescan \
         --project-name "$CI_PROJECT_PATH" \
         --skill sast --skill secret-scanning \
-        --fail-on high --max-cost 2.00 > secfoo-result.json || code=$?
-    - secfoo findings export --format gitlab-sast -o gl-sast-report.json
-    - secfoo findings export --format gitlab-secret-detection -o gl-secret-detection-report.json
-    - secfoo findings export --format sarif -o secfoo.sarif
+        --fail-on high --max-cost 2.00 \
+        --baseline .secfoo/baseline.json "${extra[@]}" > secfoo-result.json || code=$?
+    - secfoo findings export --format gitlab-sast -o gl-sast-report.json --baseline .secfoo/baseline.json
+    - secfoo findings export --format gitlab-secret-detection -o gl-secret-detection-report.json --baseline .secfoo/baseline.json
+    - secfoo findings export --format sarif -o secfoo.sarif --baseline .secfoo/baseline.json
     - exit ${code:-0}
   artifacts:
     when: always

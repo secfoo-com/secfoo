@@ -9,6 +9,7 @@ waiting on an external agent CLI, not local CPU work.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
@@ -23,9 +24,17 @@ from typing import Literal
 
 from secfoo import cloud, cvss, memory, osv
 from secfoo.agents.registry import get_adapter
+from secfoo.baseline import Baseline
 from secfoo.config import ensure_store_dirs, run_dir
 from secfoo.context_brief import build_context_brief
 from secfoo.context_sources import ContextSource
+from secfoo.diff_scope import (
+    SCOPE_CHANGED,
+    path_in_scope,
+    resolved_changed_paths,
+    scope_markers,
+    validate_diff_scope,
+)
 from secfoo.report import sca as sca_report
 from secfoo.report import secret_scanning as secret_report
 from secfoo.report.context_coverage import CoverageRecord, coverage_for_run
@@ -109,6 +118,16 @@ def already_scanned_skills(
             repo.close()
 
 
+@dataclass(frozen=True)
+class GateFinding:
+    """One finding with the metadata the #109 CI gates need."""
+
+    severity: str
+    title: str = ""
+    fingerprint: str | None = None
+    scope: str = SCOPE_CHANGED
+
+
 @dataclass
 class RunOutcome:
     run_uuid: str
@@ -134,6 +153,47 @@ class RunOutcome:
     failure_reason: str | None = None
     # Documentation sources provided or discovered, reconciled against the report (#125).
     context_sources: tuple[CoverageRecord, ...] = ()
+    # #109: per-finding scope + fingerprint for --fail-scope / --baseline.
+    # Empty for full scans and for callers that construct an outcome directly;
+    # the CLI falls back to the aggregate counts in that case.
+    gate_findings: tuple[GateFinding, ...] = ()
+
+
+def _gate_findings_from_report(report_text, changed_paths: list[str] | None) -> tuple[GateFinding, ...]:
+    """Fallback for skills without a structured findings table: derive one
+    gate record per `### [SEVERITY]` finding heading, using an explicit
+    `Scope:` line when present and the changed-path list otherwise."""
+    from secfoo.report.markdown import FINDING, MalformedReportError, headings
+
+    try:
+        items = headings(report_text)
+        markers = scope_markers(report_text)
+    except MalformedReportError:
+        # The malformed report was already marked failed above; a gate built
+        # from a half-parsed report would be worse than no gate at all.
+        return ()
+    findings = []
+    for position, heading in enumerate(items):
+        if heading.level != 3 or FINDING.match(heading.text) is None:
+            continue
+        match = re.match(r"^###\s*\[([A-Za-z]+)\]", heading.text)
+        if match is None:
+            continue
+        end = next((item.start for item in items[position + 1:] if item.start >= heading.end), len(report_text))
+        body = report_text[heading.end:end]
+        title = re.sub(r"^#{1,6}\s*", "", heading.text)
+        title = re.sub(r"^\[[A-Za-z]+\]\s*", "", title).strip()
+        lowered = title.lower()
+        marker = markers.get(lowered) or next(
+            (value for key, value in markers.items() if key in lowered), None
+        )
+        scope = marker or (
+            SCOPE_CHANGED
+            if any(path in body or path.rsplit("/", 1)[-1] in body for path in changed_paths or [])
+            else path_in_scope(None, changed_paths)
+        )
+        findings.append(GateFinding(severity=match.group(1).lower(), title=title, scope=scope))
+    return tuple(findings)
 
 
 def _project_display_name(resolved: ResolvedTarget) -> str:
@@ -452,6 +512,8 @@ def _run_single_skill(
     stack: Stack | None = None,
     model: str | None = None,
     max_input_tokens: int | None = None,
+    changed_paths: list[str] | None = None,
+    baseline: Baseline | None = None,
 ) -> RunOutcome:
     skill = load_skill(skill_id)
     memory_enabled = memory.is_active_for_agent(agent_id)
@@ -501,6 +563,17 @@ def _run_single_skill(
             # Memory Bank: capture HEAD SHA so future runs can diff against this baseline.
             target_commit = _git_head_commit(target_ctx.local_path)
 
+            # #109: a diff-aware run only closes findings in the paths it
+            # actually looked at. If the adapter also computed its own
+            # incremental scope, intersect the two instead of widening one.
+            effective_scope = changed_paths
+            if result.scan_scope is not None:
+                effective_scope = (
+                    sorted(set(changed_paths) & set(result.scan_scope))
+                    if changed_paths is not None
+                    else result.scan_scope
+                )
+
             (report_dir / "stdout.log").write_text(result.stdout, encoding="utf-8")
             (report_dir / "stderr.log").write_text(result.stderr, encoding="utf-8")
             report_path = report_dir / "report.md"
@@ -538,7 +611,7 @@ def _run_single_skill(
                 cost_usd=result.cost_usd,
                 target_commit=target_commit,  # Memory Bank: persisted for incremental diff rescans.
                 memory_enabled=memory_enabled,
-                scan_scope=result.scan_scope,
+                scan_scope=effective_scope,
             )
         except BaseException:
             # BaseException so Ctrl+C mid-run is recorded too; re-raised
@@ -557,6 +630,7 @@ def _run_single_skill(
             except Exception:
                 logger.exception("Failed to record documentation coverage for run %s", run_uuid)
 
+        gate_findings: tuple[GateFinding, ...] = ()
         if result.status == "success":
             _try_cloud_sync(repo, run_uuid)
             output_type = skill.output_type  # #79: a custom skill may reuse a built-in's lifecycle
@@ -573,11 +647,49 @@ def _run_single_skill(
                         report_text=report_text,
                         workdir=target_ctx.local_path,
                         stack=stack,
-                        scan_scope=result.scan_scope,
+                        scan_scope=effective_scope,
                         close_stale=skill.is_builtin,
+                    )
+                    markers = scope_markers(report_text)
+                    scopes: dict[str, str] = {}
+                    rows = [
+                        row for _skill_id, row in repo.list_structured_findings(
+                            skill_ids=[output_type], project_id=project_id, status=None
+                        )
+                        if row.get("last_seen_run_id") == completed_run.id
+                    ]
+                    for row in rows:
+                        fingerprint = str(row["fingerprint"])
+                        title = str(row.get("title") or row.get("issue") or row.get("secret_type") or "").lower()
+                        marker = markers.get(title) or markers.get(str(row.get("current_ref") or "").lower())
+                        scopes[fingerprint] = marker or path_in_scope(row.get("location_file"), changed_paths)
+                    repo.set_finding_scopes(
+                        skill_id=output_type, project_id=project_id, run_id=completed_run.id, scopes=scopes
+                    )
+                    if baseline is not None:
+                        accepted = {}
+                        for fingerprint in scopes:
+                            entry = baseline.matches(fingerprint)
+                            if entry is not None:
+                                accepted[fingerprint] = json.dumps(
+                                    {"reason": entry.reason, "expires": entry.expires}
+                                )
+                        repo.set_finding_baselines(
+                            skill_id=output_type, project_id=project_id, accepted=accepted
+                        )
+                    gate_findings = tuple(
+                        GateFinding(
+                            severity=str(row.get("severity") or "").lower(),
+                            title=str(row.get("title") or row.get("issue") or row.get("secret_type") or ""),
+                            fingerprint=str(row["fingerprint"]),
+                            scope=scopes[str(row["fingerprint"])],
+                        )
+                        for row in rows
                     )
                 except Exception:
                     logger.exception("Failed to update %s finding lifecycle for run %s", skill.id, run_uuid)
+        if not gate_findings:
+            gate_findings = _gate_findings_from_report(report_text, changed_paths)
 
         return RunOutcome(
             run_uuid=run_uuid,
@@ -598,6 +710,7 @@ def _run_single_skill(
             info_count=severity.info,
             failure_reason=failure_reason,
             context_sources=context_records,
+            gate_findings=gate_findings,
         )
     finally:
         repo.close()
@@ -623,6 +736,9 @@ def execute_runs(
     project_id: int | None = None,
     project_display_name: str | None = None,
     assessment_application_id: str | None = None,
+    changed_since: str | None = None,
+    changed_files: str | None = None,
+    baseline: Baseline | None = None,
 ) -> list[RunOutcome]:
     """Run each skill in `skill_ids` concurrently against `agent_id`.
 
@@ -675,6 +791,16 @@ def execute_runs(
     repo = repo or RunRepository()
     try:
         resolved = resolve_target(target)
+        # #109: fail before creating a project/assessment or calling any
+        # agent when a local diff scope can't be resolved. A remote target
+        # can only supply a CI-computed path list, not a ref.
+        if changed_since or changed_files:
+            validate_diff_scope(
+                target=target,
+                changed_since=changed_since,
+                changed_files=changed_files,
+                workdir=resolved.path if resolved.kind is TargetKind.LOCAL else None,
+            )
         if project_id is None:
             project_id = repo.upsert_project(
                 identifier=resolved.display_name,
@@ -702,12 +828,17 @@ def execute_runs(
 
         context_brief = build_context_brief(context_sources, mcp_servers) if context_sources else None
         with _target_workdir(resolved) as workdir:
+            changed_paths = resolved_changed_paths(
+                workdir=workdir, changed_since=changed_since, changed_files=changed_files
+            )
             target_ctx = TargetContext(
                 kind=resolved.kind.value,  # type: ignore[arg-type]
                 local_path=workdir,
                 display_source=resolved.display_name,
                 confluence_urls=confluence_urls,
                 context_brief=context_brief,
+                changed_paths=tuple(changed_paths) if changed_paths is not None else None,
+                diff_ref=changed_since,
             )
             # Once per target, not per skill: every skill scans the same tree.
             stack = detect_stack(workdir)
@@ -730,6 +861,8 @@ def execute_runs(
                         assessment_id=assessment_id,
                         exclude_paths=exclude_paths,
                         stack=stack,
+                        changed_paths=changed_paths,
+                        baseline=baseline,
                     )
                     for skill_id in skill_ids
                 ]

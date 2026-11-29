@@ -61,6 +61,7 @@
           {% endif %}
         </td>
         <td>
+          {% if f.baseline_accepted %}<span class="badge badge--neutral" title="{{ f.baseline_accepted }}">Accepted in baseline</span> {% endif %}
           {% if f.review_status == 'confirmed' %}<span class="badge badge--error">Confirmed</span>
           {% elif f.review_status == 'false_positive' %}<span class="badge badge--neutral">False positive</span>
           {% elif f.review_status == 'accepted_risk' %}<span class="badge badge--warning">Risk accepted</span>

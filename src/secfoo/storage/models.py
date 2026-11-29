@@ -186,6 +186,8 @@ class SastFindingRecord:
     reviewed_by: str | None = None
     reviewed_at: str | None = None
     locations: str | None = None
+    scope: str = "changed"  # #109: 'changed' or 'context' for a diff-aware run
+    baseline_accepted: str | None = None  # #109: JSON {"reason", "expires"}
     project_display_name: str | None = None
 
     def sites(self) -> list[dict]:
@@ -220,6 +222,8 @@ class ScaFindingRecord:
     last_seen_at: str
     closed_in_run_id: int | None
     closed_at: str | None
+    scope: str = "changed"  # #109: SCA has no file path, so always 'changed'
+    baseline_accepted: str | None = None  # #109: JSON {"reason", "expires"}
     project_display_name: str | None = None
 
 
@@ -250,6 +254,8 @@ class SecretFindingRecord:
     closed_in_run_id: int | None
     closed_at: str | None
     locations: str | None = None
+    scope: str = "changed"  # #109: 'changed' or 'context' for a diff-aware run
+    baseline_accepted: str | None = None  # #109: JSON {"reason", "expires"}
     project_display_name: str | None = None
 
 
