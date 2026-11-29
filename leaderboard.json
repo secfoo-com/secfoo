@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-11-29T07:22:00Z",
+  "generated_at": "2026-11-29T09:48:29Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -292,7 +292,7 @@
         "medium": 2,
         "low": 2
       },
-      "merged_prs": 4,
+      "merged_prs": 5,
       "awards": [
         {
           "pr": 198,
