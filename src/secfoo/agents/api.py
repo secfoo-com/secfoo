@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from secfoo.agents.base import AgentAdapter, AgentResult, Status, Usage
+from secfoo.agents.models import ModelInfo
 from secfoo.report.markdown import MalformedReportError
 from secfoo.report.severity import extract_overall_risk_rating
 from secfoo.settings import ConfigError, MCPServerConfig
@@ -545,6 +546,48 @@ class ApiAdapter(AgentAdapter):
 
     supports_model = True
     supports_max_input_tokens = True
+
+    def list_models(self) -> list[ModelInfo]:
+        """Filter LiteLLM's model_cost map by the provider API keys currently set."""
+        active_providers: set[str] = set()
+        if (os.environ.get("OPENAI_API_KEY") or "").strip():
+            active_providers.add("openai")
+        if (os.environ.get("ANTHROPIC_API_KEY") or "").strip():
+            active_providers.add("anthropic")
+        if (os.environ.get("GEMINI_API_KEY") or "").strip():
+            active_providers.add("gemini")
+        if not active_providers:
+            return []
+
+        os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+        try:
+            import litellm
+        except ImportError:
+            return []
+
+        model_cost = getattr(litellm, "model_cost", None)
+        if not isinstance(model_cost, dict):
+            return []
+
+        seen: set[str] = set()
+        items: list[ModelInfo] = []
+        for raw_id, meta in model_cost.items():
+            if not isinstance(raw_id, str) or not isinstance(meta, dict):
+                continue
+            provider = meta.get("litellm_provider")
+            if provider not in active_providers:
+                continue
+            mode = meta.get("mode")
+            if mode is not None and mode != "chat":
+                continue
+            if raw_id.startswith("ft:") or raw_id == "sample_spec":
+                continue
+            model_id = raw_id if "/" in raw_id else f"{provider}/{raw_id}"
+            if model_id in seen:
+                continue
+            seen.add(model_id)
+            items.append(ModelInfo(id=model_id, display_name=model_id, source="litellm"))
+        return sorted(items, key=lambda m: m.id)
 
     def run(self, prompt: str, *, workdir: Path, timeout: int | None = None, prev_commit: str | None = None) -> AgentResult:  # Memory Bank: prev_commit triggers incremental diff scan.
         started = time.monotonic()
