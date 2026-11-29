@@ -23,6 +23,7 @@ from secfoo.report.architecture import (
     extract_model_depth,
     extract_threat_register_rows,
 )
+from secfoo.runtime.correlation import correlate_project_traffic
 from secfoo.storage.repository import RunRepository
 from secfoo.web.dashboard_common import (
     append_boundary_changed_projects,
@@ -95,6 +96,7 @@ class ThreatModelingDashboard:
     post_build_recent: list = field(default_factory=list)
     falsified_assumptions: list[dict] = field(default_factory=list)
     falsified_preview: list[dict] = field(default_factory=list)
+    gap_threats: list[dict] = field(default_factory=list)
     # Stored reports that could not be parsed (shown as a warning: not a clean scan).
     unparsable_reports: list[str] = field(default_factory=list)
 
@@ -312,5 +314,34 @@ def build(repo: RunRepository) -> ThreatModelingDashboard:
     }
     needs_rework.sort(key=lambda r: -findings_by_project.get(r["project_id"], 0))
     dash.needs_rework = needs_rework
+
+    # Correlate Gap threats across latest models with live boundary traffic (#70):
+    # live internet-facing / production-hit Gaps sort strictly ahead of unvisited Gaps.
+    gap_threats: list[dict] = []
+    severity_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
+    for project in projects:
+        text = _read(project.get("latest_success_report_path"), errors=dash.unparsable_reports)
+        if not text:
+            continue
+        corr = correlate_project_traffic(repo, project["project_id"], report_markdown=text)
+        for item in corr.prioritized_threats:
+            if str(item.get("disposition", "")).strip().lower() != "gap":
+                continue
+            gap_threats.append(
+                {
+                    **item,
+                    "project_id": project["project_id"],
+                    "project_display_name": project["project_display_name"],
+                    "run_uuid": project.get("latest_success_run_uuid"),
+                }
+            )
+    gap_threats.sort(
+        key=lambda t: (
+            1 if t.get("seen_in_production") else 0,
+            severity_rank.get(str(t.get("severity", "")).strip().lower(), -1),
+        ),
+        reverse=True,
+    )
+    dash.gap_threats = gap_threats
 
     return dash

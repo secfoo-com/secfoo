@@ -358,3 +358,27 @@
 </div>
 
 <div class="u-border-b-border u-mt-4"></div>
+
+{% if tm_dash.gap_threats %}
+<div class="card u-mt-8" id="tm-gap-threats">
+  <h4 class="card__title">Unmitigated threats (Gap)</h4>
+  <p class="card__body u-color-text-muted">Sorted with live boundaries seen in production first.</p>
+  <div class="table-wrap u-mt-3">
+    <table class="table">
+      <thead><tr><th>Project</th><th>ID</th><th>Threat</th><th>Boundary</th><th>Severity</th><th>Traffic</th></tr></thead>
+      <tbody>
+        {% for t in tm_dash.gap_threats %}
+        <tr class="run-row" data-href="{% if t.run_uuid %}/runs/{{ t.run_uuid }}{% else %}/projects/{{ t.project_id }}{% endif %}" tabindex="0">
+          <td>{{ t.project_display_name }}</td>
+          <td><code>{{ t.id }}</code></td>
+          <td>{{ t.threat }}</td>
+          <td><code>{{ t.boundary }}</code></td>
+          <td><span class="badge {{ t.severity | severity_badge }}">{{ t.severity }}</span></td>
+          <td>{% if t.seen_in_production %}<span class="badge badge--error">Seen in production</span>{% else %}<span class="ds-caption u-color-text-muted">Unobserved</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
