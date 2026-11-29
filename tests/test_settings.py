@@ -147,6 +147,27 @@ def test_invalid_max_input_tokens_is_rejected(tmp_path, value):
         load_config(path)
 
 
+@pytest.mark.parametrize("value", [0, 5, 40])
+def test_per_agent_tool_call_budget(tmp_path, value):
+    path = tmp_path / "config.toml"
+    path.write_text(f"[agents.api]\ntool_call_budget = {value}\n")
+    assert load_config(path).agent_tool_call_budget == {"api": value}
+
+
+def test_tool_call_budget_is_unset_by_default(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text("[agents.api]\nmax_input_tokens = 150000\n")
+    assert load_config(path).agent_tool_call_budget == {}
+
+
+@pytest.mark.parametrize("value", ["-1", "1.5", '"20"', "true"])
+def test_invalid_tool_call_budget_is_rejected(tmp_path, value):
+    path = tmp_path / "config.toml"
+    path.write_text(f"[agents.api]\ntool_call_budget = {value}\n")
+    with pytest.raises(ConfigError, match=r"agents\.api\.tool_call_budget must be a non-negative integer"):
+        load_config(path)
+
+
 @pytest.mark.parametrize("value", ['""', '"   "', '42', 'false', '[]'])
 def test_invalid_agent_model_is_rejected(tmp_path, value):
     path = tmp_path / "config.toml"
@@ -210,6 +231,21 @@ command = "npx"
     )
     cfg = load_config(path)
     assert cfg.mcp_servers[0].hosts == []
+    assert cfg.mcp_servers[0].tools == []
+
+
+def test_load_config_parses_mcp_server_tools_allowlist(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('[[mcp_servers]]\nname = "atlassian"\ncommand = "npx"\ntools = [" getConfluencePage ", "search"]\n')
+    assert load_config(path).mcp_servers[0].tools == ["getConfluencePage", "search"]
+
+
+@pytest.mark.parametrize("value", ['"search"', "[1]", '[""]', "{ a = 1 }"])
+def test_load_config_rejects_an_invalid_mcp_server_tools_allowlist(tmp_path, value):
+    path = tmp_path / "config.toml"
+    path.write_text(f'[[mcp_servers]]\nname = "atlassian"\ncommand = "npx"\ntools = {value}\n')
+    with pytest.raises(ConfigError, match=r"mcp_servers\.atlassian\.tools"):
+        load_config(path)
 
 
 @pytest.mark.parametrize("value", ['"wiki.example.com"', "42", "true", "{ key = 'val' }"])
