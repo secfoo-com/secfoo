@@ -56,6 +56,19 @@ _CCM_ROW_RE = re.compile(
     r"^\|[^|]*\|\s*(?P<code>[A-Z&]{2,4})\s*\|(?P<conformance>[^|]*)\|", re.MULTILINE
 )
 
+# Threat Modeling's Scope & Assets Entry Points table: | ID | Entry point | Interface | Route / pattern | Boundary |
+_ENTRY_POINT_ROW_RE = re.compile(
+    r"^\|\s*(?P<id>E\d+)\s*\|(?P<entry_point>[^|]*)\|(?P<interface>[^|]*)\|"
+    r"(?P<route>[^|]*)\|(?P<boundary>[^|]*)\|\s*$",
+    re.MULTILINE,
+)
+
+# Threat Modeling's Trust Boundaries table: | ID | Boundary | What crosses it |
+_TRUST_BOUNDARY_ROW_RE = re.compile(
+    r"^\|\s*(?P<id>B\d+)\s*\|(?P<boundary>[^|]*)\|(?P<what_crosses>[^|]*)\|\s*$",
+    re.MULTILINE,
+)
+
 # Threat Modeling's Threat Register: | ID | Threat | Archetype | Asset
 # Class | Boundary | STRIDE | Severity | Disposition | Test Reference |
 _THREAT_REGISTER_ROW_RE = re.compile(
@@ -191,6 +204,33 @@ def extract_threat_register_rows(report_markdown: str) -> list[dict[str, str]]:
     for match in _THREAT_REGISTER_ROW_RE.finditer(section):
         rows.append({key: value.strip() for key, value in match.groupdict().items()})
     return rows
+
+
+def extract_entry_points(report_markdown: str) -> list[dict[str, str]]:
+    """Parse `En` entry points from Threat Modeling `## 2. Scope & Assets` (#70).
+
+    Reports predating the Entry Points table simply yield `[]`.
+    """
+    section = _extract_section(report_markdown, "Scope & Assets")
+    if not section:
+        return []
+    rows: list[dict[str, str]] = []
+    for match in _ENTRY_POINT_ROW_RE.finditer(section):
+        d = {key: value.strip().strip("`").strip() for key, value in match.groupdict().items()}
+        rows.append(d)
+    return rows
+
+
+def extract_trust_boundaries(report_markdown: str) -> dict[str, dict[str, str]]:
+    """Map `Bn` boundary IDs from Trust Boundaries & Data Flow to `{id, boundary, what_crosses}`."""
+    section = _extract_section(report_markdown, "Trust Boundaries & Data Flow")
+    if not section:
+        return {}
+    result: dict[str, dict[str, str]] = {}
+    for match in _TRUST_BOUNDARY_ROW_RE.finditer(section):
+        d = {key: value.strip().strip("`").strip() for key, value in match.groupdict().items()}
+        result[d["id"]] = d
+    return result
 
 
 def extract_model_depth(report_markdown: str) -> str | None:

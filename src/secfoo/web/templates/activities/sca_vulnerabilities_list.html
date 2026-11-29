@@ -40,6 +40,7 @@
         <td>{{ v.reachability }}</td>
         <td data-runtime-state="{{ v.runtime.state }}">
           <span class="badge {{ v.runtime.badge }}">{{ v.runtime.label }}</span>
+          {% for cite in v.boundary_citations %}<span class="badge badge--primary u-d-block u-mt-1">{{ cite }}</span>{% endfor %}
           {% if v.runtime.state != "none" %}<span class="ds-caption u-d-block">{{ v.runtime.summary }}</span>{% endif %}
           {% if v.runtime_conflict %}<span class="badge badge--error u-d-block u-mt-1" title="Static scan said Not reachable, but this code ran">Conflicts with static verdict</span>{% endif %}
         </td>
