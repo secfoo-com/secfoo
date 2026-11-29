@@ -122,6 +122,7 @@ class RunOutcome:
     exit_code: int | None
     duration_seconds: float | None
     report_path: str | None
+    model: str | None = None
     cost_usd: float | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
@@ -633,6 +634,7 @@ def _run_single_skill(
             exit_code=result.exit_code,
             duration_seconds=result.duration_seconds,
             report_path=str(report_path),
+            model=model,
             cost_usd=result.cost_usd,
             input_tokens=result.input_tokens,
             output_tokens=result.output_tokens,
@@ -657,6 +659,7 @@ def execute_runs(
     mcp_servers: list[MCPServerConfig] | None = None,
     agent_id: str,
     model: str | None = None,
+    models_by_skill: dict[str, str | None] | None = None,
     max_input_tokens: int | None = None,
     depth: Literal["quick", "standard"] = "quick",
     timeout: int | None = None,
@@ -770,7 +773,7 @@ def execute_runs(
                         skill_id=skill_id,
                         project_id=project_id,
                         agent_id=agent_id,
-                        model=model,
+                        model=(models_by_skill[skill_id] if models_by_skill and skill_id in models_by_skill else model),
                         max_input_tokens=max_input_tokens,
                         target_ctx=target_ctx,
                         confluence_urls=confluence_urls,
