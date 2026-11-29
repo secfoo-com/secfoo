@@ -1,0 +1,47 @@
+# Merge into your .circleci/config.yml
+#
+# AI security review as a CircleCI job. Set OPENAI_API_KEY (or
+# ANTHROPIC_API_KEY / GEMINI_API_KEY) as a project environment variable
+# under Project Settings -> Environment Variables, or in a context under
+# Organization Settings -> Contexts (then use the `context:` variant at
+# the bottom).
+version: 2.1
+
+jobs:
+  secfoo:
+    docker:
+      - image: cimg/python:3.12
+    steps:
+      - checkout
+      - run:
+          name: Install secfoo
+          command: pip install --quiet secfoo
+      - run:
+          name: secfoo security review
+          # Exit codes: 0 clean, 1 a run failed, 2 the --fail-on gate tripped, 3 the --max-cost gate tripped.
+          # The code is saved and applied in the last step, so the artifacts are stored even when a gate trips.
+          command: |
+            mkdir -p secfoo-out
+            code=0
+            secfoo run --agent api --target . --depth quick --json --rescan \
+              --project-name "${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}" \
+              --exclude secfoo-out/ \
+              --skill sast --skill secret-scanning \
+              --fail-on high --max-cost 2.00 > secfoo-out/secfoo-result.json || code=$?
+            secfoo findings export --format sarif -o secfoo-out/secfoo.sarif
+            secfoo findings export -o secfoo-out/secfoo-findings.jsonl
+            echo "$code" > secfoo-exit-code
+      - store_artifacts:
+          path: secfoo-out
+          destination: secfoo
+      - run:
+          name: Apply the secfoo gate
+          command: exit "$(cat secfoo-exit-code)"
+
+workflows:
+  security-review:
+    jobs:
+      - secfoo
+      # With the API key in a context named "secfoo", use this instead:
+      # - secfoo:
+      #     context: secfoo

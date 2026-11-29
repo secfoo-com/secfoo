@@ -241,6 +241,7 @@ steps:
 - **GitHub Action** with SARIF upload, job summary and severity outputs: [docs/CI.md](https://github.com/secfoo-com/secfoo/blob/main/docs/CI.md#github-actions)
 - **pre-commit**: `repo: https://github.com/secfoo-com/secfoo`, hooks `secfoo-secrets` and `secfoo` ([example](https://github.com/secfoo-com/secfoo/blob/main/examples/ci/pre-commit-config.yaml))
 - **GitLab CI** job with SARIF artifact: [examples/ci/gitlab-ci.yml](https://github.com/secfoo-com/secfoo/blob/main/examples/ci/gitlab-ci.yml)
+- **CircleCI** job with SARIF artifact: [examples/ci/circleci-config.yml](https://github.com/secfoo-com/secfoo/blob/main/examples/ci/circleci-config.yml)
 - **Docker**: `docker run --rm ghcr.io/secfoo-com/secfoo --help`
 - **Anywhere else**: `secfoo run ... --json --fail-on high`, then `secfoo findings export --format sarif`. Exit codes `0` clean, `1` run failed, `2` findings gate, `3` cost gate.
 
