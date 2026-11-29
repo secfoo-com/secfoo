@@ -117,11 +117,11 @@ def test_list_models_provider_apis(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "gem-test")
 
     def fake_http_get(url, headers):
-        if "anthropic.com" in url:
+        if url.startswith("https://api.anthropic.com/"):
             return {"data": [{"id": "claude-sonnet-4-6", "display_name": "Claude Sonnet 4.6"}]}
-        if "openai.com" in url:
+        if url.startswith("https://api.openai.com/"):
             return {"data": [{"id": "gpt-5.4"}, {"id": "o3"}]}
-        if "generativelanguage.googleapis.com" in url:
+        if url.startswith("https://generativelanguage.googleapis.com/"):
             return {
                 "models": [
                     {"name": "models/gemini-2.5-pro", "displayName": "Gemini 2.5 Pro", "supportedGenerationMethods": ["generateContent"]},

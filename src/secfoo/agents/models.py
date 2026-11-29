@@ -112,7 +112,7 @@ def discover_models(adapter: AgentAdapter, *, refresh: bool = False) -> list[Mod
     try:
         _write_cache(cache)
     except OSError:
-        pass
+        pass  # an unwritable store only means no cache; the models are still returned
     return models
 
 
