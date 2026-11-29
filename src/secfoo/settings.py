@@ -39,6 +39,9 @@ class MCPServerConfig:
     headers: dict[str, str] = field(default_factory=dict)
     # Documentation hostnames this server can read, e.g. a self-hosted Confluence or Jira; not the server's own `url`
     hosts: list[str] = field(default_factory=list)
+    # Tools the `api` agent may call on this server (#123). Empty = only the
+    # tools the server annotates `readOnlyHint: true`; set = exactly these.
+    tools: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if bool(self.command) == bool(self.url):
@@ -81,6 +84,9 @@ class SecfooConfig:
     agent_skill_models: dict[tuple[str, str], str] = field(default_factory=dict)
     # [agents.<id>].max_input_tokens -- pre-flight prompt-size cap (#32).
     agent_max_input_tokens: dict[str, int] = field(default_factory=dict)
+    # [agents.<id>].tool_call_budget -- MCP tool calls per run; only the
+    # `api` agent runs its own tool loop and reads it (#123). 0 = no tools.
+    agent_tool_call_budget: dict[str, int] = field(default_factory=dict)
     # [skills] paths -- extra folders of custom skill definitions (#79).
     skill_paths: list[str] = field(default_factory=list)
 
@@ -152,6 +158,10 @@ def _parse_mcp_server(name: str, raw: dict) -> MCPServerConfig:
             seen_hosts.add(cleaned)
             hosts.append(cleaned)
 
+    tools_raw = raw.get("tools", [])
+    if not isinstance(tools_raw, list) or not all(isinstance(t, str) and t.strip() for t in tools_raw):
+        raise ConfigError(f"mcp_servers.{name}.tools must be an array of tool names")
+
     try:
         return MCPServerConfig(
             name=name,
@@ -162,6 +172,7 @@ def _parse_mcp_server(name: str, raw: dict) -> MCPServerConfig:
             env=dict(raw.get("env", {})),
             headers=dict(raw.get("headers", {})),
             hosts=hosts,
+            tools=[t.strip() for t in tools_raw],
         )
     except ConfigError:
         raise
@@ -227,6 +238,7 @@ def load_config(path: Path | None = None) -> SecfooConfig:
     agent_models = {}
     agent_skill_models: dict[tuple[str, str], str] = {}
     agent_max_input_tokens = {}
+    agent_tool_call_budget = {}
     for agent_id, options in agents_raw.items():
         if not isinstance(options, dict):
             raise ConfigError(f"agents.{agent_id} must be a table")
@@ -252,6 +264,11 @@ def load_config(path: Path | None = None) -> SecfooConfig:
                     if not isinstance(s_model, str) or not s_model.strip():
                         raise ConfigError(f"agents.{agent_id}.skills.{skill_id}.model must be a non-empty string")
                     agent_skill_models[(agent_id, skill_id)] = s_model
+        tool_call_budget = options.get("tool_call_budget")
+        if tool_call_budget is not None:
+            if isinstance(tool_call_budget, bool) or not isinstance(tool_call_budget, int) or tool_call_budget < 0:
+                raise ConfigError(f"agents.{agent_id}.tool_call_budget must be a non-negative integer")
+            agent_tool_call_budget[agent_id] = tool_call_budget
 
     servers = []
     seen_names: set[str] = set()
@@ -302,6 +319,7 @@ def load_config(path: Path | None = None) -> SecfooConfig:
         skill_models=skill_models,
         agent_skill_models=agent_skill_models,
         agent_max_input_tokens=agent_max_input_tokens,
+        agent_tool_call_budget=agent_tool_call_budget,
         skill_paths=list(skill_paths),
     )
 

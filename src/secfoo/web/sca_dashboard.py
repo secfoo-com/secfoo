@@ -25,6 +25,7 @@ from secfoo.report.sca import (
     inventory_lookup,
     resolve_ecosystem,
 )
+from secfoo.runtime.correlation import TrafficCorrelation, correlate_project_traffic
 from secfoo.storage.repository import RunRepository
 from secfoo.web import sca_runtime
 from secfoo.web.dashboard_common import read_report
@@ -72,6 +73,7 @@ class ScaVulnerability:
     # own state is on its affected_projects entry as "runtime").
     runtime: sca_runtime.RuntimeStatus = field(default_factory=sca_runtime.RuntimeStatus)
     runtime_conflict: bool = False
+    boundary_citations: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -173,6 +175,8 @@ def build(repo: RunRepository) -> ScaDashboard:
     # vulnerability rows.
     vulnerabilities: dict[str, ScaVulnerability] = {}
 
+    correlations: dict[int, TrafficCorrelation] = {}
+
     for finding in raw_findings:
         cached = None
         if finding["ecosystem_osv"]:
@@ -235,9 +239,18 @@ def build(repo: RunRepository) -> ScaDashboard:
                 ecosystem=finding["ecosystem_osv"],
                 scanned_version=finding["version"],
             )
+            pid = finding["project_id"]
+            if pid not in correlations:
+                correlations[pid] = correlate_project_traffic(repo, pid)
+            corr = correlations[pid]
+            citations: list[str] = []
+            for r in runtime.routes:
+                cite = corr.citation_for_route(r.get("route", ""))
+                if cite and cite not in citations:
+                    citations.append(cite)
             vuln.affected_projects.append(
                 {
-                    "project_id": finding["project_id"],
+                    "project_id": pid,
                     "project_display_name": finding["project_display_name"],
                     "dependency_id": finding["dependency_id"],
                     "severity": finding["severity"],
@@ -245,12 +258,19 @@ def build(repo: RunRepository) -> ScaDashboard:
                     "fixed_in": finding["fixed_in"],
                     "runtime": runtime,
                     "runtime_conflict": sca_runtime.is_conflict(finding["reachability"], runtime),
+                    "boundary_citations": citations,
                 }
             )
 
     for vuln in vulnerabilities.values():
         vuln.runtime = sca_runtime.strongest([p["runtime"] for p in vuln.affected_projects])
         vuln.runtime_conflict = any(p["runtime_conflict"] for p in vuln.affected_projects)
+        seen_cites: list[str] = []
+        for p in vuln.affected_projects:
+            for c in p["boundary_citations"]:
+                if c not in seen_cites:
+                    seen_cites.append(c)
+        vuln.boundary_citations = seen_cites
 
     dash.vulnerabilities = sorted(
         vulnerabilities.values(),

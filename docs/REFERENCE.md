@@ -254,6 +254,52 @@ text on every request — there is no persistent per-finding lifecycle.
 Findings link to a detail page keyed by `(project, finding ID, type,
 location)` so duplicate rows in a report remain addressable.
 
+### Responsible AI program dashboard
+
+The Responsible AI Compliance activity page
+(`/activities/responsible-ai-compliance`) is **not** the generic SAST-shaped
+findings bar. Its own output contract asks the report for an **AI System
+Profile** (models, providers, what the system decides, who is affected, and
+the stakes tier), a **Findings Register** with `Dimension` and optional
+`Framework` columns instead of `CWE`, a `## Detailed Findings` section whose
+headings are `### [Severity] Fn:`, and a **Dimension Coverage** table with a
+row for each of the seven safeguards — Documentation, Bias & fairness,
+Human oversight, Transparency to end users, Data provenance & consent,
+Framework alignment, and Auditability & recourse. A safeguard with no
+finding is still reported as `adequate` with concrete evidence, never left
+blank.
+
+![Responsible AI program dashboard with the dimension coverage matrix, stakes tiers and AI-BOM cross-check](assets/responsible-ai-dashboard.png)
+
+At run completion secfoo parses that report once and writes the rating and
+the structured dimension/finding rows in the **same transaction** as the run
+row. The dashboard reads the newest successful run per project, so a re-run
+replaces that system's view rather than adding to a historical total. It
+answers four questions the old flat report could not:
+
+- **Which safeguard is failing?** A dimension × project coverage matrix,
+  with missing/partial/adequate cells and a clickable full view at
+  `/activities/responsible-ai-compliance/dimensions` carrying the report's
+  evidence and full finding text.
+- **Which system, and at what stakes?** A per-system list with the report's
+  own stakes tier, models found in code, and overall rating.
+- **Under which framework?** Framework tags (NIST AI RMF function, EU AI Act
+  article/risk class, internal policy ID) are counted and shown on every
+  finding; unmapped findings stay in their dimension.
+- **Does the inventory agree?** When an assessment has an attached AI-BOM,
+  the run brief includes it as reference data and both the assessment page
+  and the dashboard show models found in code but absent from the BOM, and
+  models declared in the BOM that the code does not use. The BOM is a claim,
+  not truth — the panel is a review prompt.
+
+The `/responsible-ai` page keeps the risk-tier mix (high, moderate, low and
+provisional counts) and links to the dimension dashboard. Reports written
+before this contract still produce a rating and finding counts, but their
+CWE column is never relabelled as a dimension; until a contract-shaped run
+exists, the activity page keeps its generic stat cards instead of showing
+an empty matrix. Deleting an assessment keeps the per-run RAI evidence but
+detaches it from the deleted case file.
+
 ### SAST Open/Closed finding identity
 
 The SAST activity dashboard (`/activities/sast`) is the one program view
@@ -924,7 +970,8 @@ secfoo assessment delete 1
 
 Responsible AI risk badges in the dashboard are derived automatically from
 an assessment's attached Responsible AI Compliance run (its `Overall risk
-rating` line) rather than set manually, and stay "provisional" until the
+rating` line, stored on the run at completion rather than re-read from the
+Markdown file) rather than set manually, and stay "provisional" until the
 assessment's own status is marked Completed.
 
 ## Configuration (`~/.secfoo/config.toml`)
@@ -964,6 +1011,9 @@ model = "claude-opus-4-6"
 [agents.api]
 # Refuse to send a prompt larger than this (see --max-input-tokens).
 max_input_tokens = 150000
+# MCP tool calls per run (default 20; 0 = never offer MCP tools). See the
+# `api` row of the MCP table below.
+tool_call_budget = 20
 
 [[mcp_servers]]
 name = "Atlassian-Rovo-MCP"
@@ -971,6 +1021,8 @@ command = "npx"
 args = ["-y", "mcp-remote@latest", "https://mcp.atlassian.com/v1/mcp/authv2"]
 hosts = ["wiki.internal.example", "*.atlassian.net"]
 ```
+
+The optional `tools` array (e.g. `["confluence_get_page", "jira_get_issue"]`) lists the tools the `api` agent may call on this server. Without it, only tools the server annotates `readOnlyHint: true` are offered. Other agents ignore it.
 
 The optional `hosts` array specifies hostnames or domain patterns served by this MCP server (e.g. `["wiki.internal.example", "*.atlassian.net"]`). A `*.` pattern matches subdomains only; list the bare domain too if needed. secfoo uses `hosts` to route URL context sources to their likely MCP readers and classify internal enterprise Confluence / Jira URLs.
 
@@ -1007,6 +1059,7 @@ How MCP servers reach each agent varies by what its CLI actually supports:
 | Agent | Mechanism |
 |---|---|
 | `claude` | Automatic on every `secfoo run` (`--mcp-config`, scoped to that invocation only — your global Claude config is never touched). These are the only MCP servers loaded during a scan (`--strict-mcp-config`): servers from your global Claude config or from the target's `.mcp.json` are not started |
+| `api` | Automatic on every `secfoo run`: secfoo connects to each server itself (stdio, HTTP or SSE) and offers its tools to the model as function tools. Only tools the server annotates `readOnlyHint: true` are offered, unless the server's entry lists tools by name in `tools = [...]`, which then offers exactly those. At most 20 tool calls per run (`[agents.api].tool_call_budget`; `0` turns tools off) and 5 minutes of tool use, counted from the first tool call. Because every model turn resends the whole conversation, target source included, the tool phase also ends once the input tokens sent so far reach 4× those of the first call, and the model is asked to batch independent lookups into one turn. When any of these limits is reached the model is told the budget is spent and asked to finish the report. `stderr.log` records the number of tool rounds, the input tokens sent in total and which limit ended the tool phase. Results count toward `--max-input-tokens`, and a result over 40,000 characters is cut with a visible marker. Every call (server, tool, arguments, bytes returned) is logged to the run's `stderr.log`, and the log is shown to the model, so the coverage section can only claim pages a tool actually returned |
 | `gemini`, `agent` (Cursor) | Run `secfoo mcp sync --agent <agent>` once to register persistently in that tool's own config |
 | `codex` | Not wired up yet — Codex reads MCP servers from its own `~/.codex/config.toml` |
 | `agy` (Antigravity) | Not supported yet — its CLI has no MCP configuration mechanism as of this writing |
@@ -1033,9 +1086,8 @@ secfoo memory logout
 
 Once a key is saved, secfoo registers `secfoo-memory` as a default MCP
 server. `secfoo mcp list` shows it next to your own servers. `claude` picks
-it up on every run. For `gemini` or Cursor (`agent`), run
-`secfoo mcp sync --agent <agent>` once. The `api` agent has no tool loop,
-so memory doesn't apply to it. When memory is on, the prompt tells the
+it up on every run, and so does the `api` agent. For `gemini` or Cursor
+(`agent`), run `secfoo mcp sync --agent <agent>` once. When memory is on, the prompt tells the
 agent when to use the three tools (`lookup_patterns`, `get_remediation`,
 `check_false_positive`) and how to phrase a query.
 
