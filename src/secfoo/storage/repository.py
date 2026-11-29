@@ -717,12 +717,13 @@ class RunRepository:
         return SeverityCounts(critical=row["c"], high=row["h"], medium=row["m"], low=row["l"], info=row["i"])
 
     def cost_summary(self, *, group_by: str, project_id: int | None = None, since: str | None = None) -> list[CostRow]:
-        """AI spend grouped by agent, skill, or project. Runs whose agent
+        """AI spend grouped by agent, skill, project, or model. Runs whose agent
         doesn't report cost are counted in `unpriced_runs`, not as $0."""
         group_sql = {
             "agent": "runs.agent_id",
             "skill": "runs.skill_name",
             "project": "projects.display_name",
+            "model": "COALESCE(NULLIF(runs.model, ''), '(default)')",
         }[group_by]
         query = (
             f"SELECT {group_sql} AS label, COUNT(*) AS runs, "  # nosec B608 -- group_sql comes from the fixed dict above

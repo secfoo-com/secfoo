@@ -200,12 +200,40 @@
   </div>
 
   <div class="card card--wide has-info">
-    {% call info_tip("AI spend by agent") %}
-    <p>Cost and token use reported per agent.</p>
+    {% call info_tip("AI spend by model" if spend_by == "model" else "AI spend by agent") %}
+    <p>Cost and token use reported per {{ 'model' if spend_by == 'model' else 'agent' }}.</p>
     <p><strong>Metered</strong> agents send a price. <strong>Subscription</strong> agents run on your own plan and show no cost here.</p>
     {% endcall %}
-    <h4 class="card__title">AI spend by agent</h4>
-    {% if cost_by_agent %}
+    <div class="u-d-flex u-justify-space-between u-items-center u-gap-3 u-flex-wrap u-mb-3">
+      <h4 class="card__title u-m-0">{{ 'AI spend by model' if spend_by == 'model' else 'AI spend by agent' }}</h4>
+      <nav class="segmented" aria-label="Group AI spend">
+        <a class="segmented__option" href="/?spend=agent" aria-selected="{{ 'true' if spend_by == 'agent' else 'false' }}">By agent</a>
+        <a class="segmented__option" href="/?spend=model" aria-selected="{{ 'true' if spend_by == 'model' else 'false' }}">By model</a>
+      </nav>
+    </div>
+    {% if spend_by == 'model' %}
+    {% if cost_by_model %}
+    <div class="widget-scroll" data-scroll-rows="10">
+    <table class="table">
+      <thead><tr><th>Model</th><th>Runs</th><th>Tokens</th><th>Cost</th></tr></thead>
+      <tbody>
+        {% for row in cost_by_model %}
+        {% set priced = row.unpriced_runs < row.runs %}
+        {% set tokens_known = row.input_tokens is not none or row.output_tokens is not none %}
+        <tr>
+          <td>{{ row.label }}</td>
+          <td>{{ row.runs }}</td>
+          <td>{{ (((row.input_tokens or 0) + (row.output_tokens or 0)) | fmt_tokens) if tokens_known else '-' }}</td>
+          <td>{{ (row.cost_usd | fmt_cost) if priced else '-' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="card__body">No runs yet.</p>
+    {% endif %}
+    {% elif cost_by_agent %}
     <div class="widget-scroll" data-scroll-rows="10">
     <table class="table">
       <thead><tr><th>Agent</th><th>Runs</th><th>Tokens</th><th>Cost</th></tr></thead>
@@ -243,7 +271,7 @@
           <span class="feed__dot feed__dot--{{ 'blocked' if blocked else r.status }}"></span>
           <span class="feed__body">
             <span class="feed__title">{{ r.skill_name }}</span>
-            <span class="feed__meta">{{ r.project_display_name }} &middot; {{ r.agent_id }} &middot; <time datetime="{{ r.started_at }}" title="{{ r.started_at | fmt_time }}">{{ r.started_at | fmt_ago }}</time></span>
+            <span class="feed__meta">{{ r.project_display_name }} &middot; {{ r.agent_id }}{% if r.model %} ({{ r.model }}){% endif %} &middot; <time datetime="{{ r.started_at }}" title="{{ r.started_at | fmt_time }}">{{ r.started_at | fmt_ago }}</time></span>
           </span>
           {% if blocked %}<span class="badge badge--error">Blocked</span>
           {% else %}<span class="badge {{ r.status | status_badge }}">{{ r.status }}</span>{% endif %}

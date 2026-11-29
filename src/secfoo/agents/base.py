@@ -19,7 +19,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Literal
 
+from secfoo.agents.models import ModelInfo
+
 Status = Literal["success", "failed", "timeout", "binary_not_found", "not_configured"]
+
+
+class UnsupportedModelError(ValueError):
+    """Raised when a model is configured for an agent that cannot select models."""
 
 
 def _kill_process_tree(pid: int, *, posix: bool = os.name == "posix") -> None:
@@ -100,14 +106,22 @@ class AgentAdapter(ABC):
     model: str | None = None
     model_flag: ClassVar[str | None] = None
     supports_model: ClassVar[bool] = False
+    curated_models: ClassVar[tuple[ModelInfo, ...]] = ()
+
+    @classmethod
+    def accepts_model(cls) -> bool:
+        return bool(cls.model_flag or cls.supports_model)
 
     def configure_model(self, model: str | None) -> None:
         if model is not None and (not isinstance(model, str) or not model.strip()):
             raise ValueError("model must be a non-empty string")
-        if model is not None and not (self.model_flag or self.supports_model):
-            warnings.warn(f"Agent {self.name!r} does not support model selection; ignoring model", stacklevel=2)
-            model = None
+        if model is not None and not self.accepts_model():
+            raise UnsupportedModelError(f"Agent {self.name!r} does not support model selection")
         self.model = model
+
+    def list_models(self) -> list[ModelInfo]:
+        """Return available models for this adapter (CLI -> provider API -> curated)."""
+        return list(self.curated_models)
 
     # Pre-flight cap on prompt size (#32). Only an adapter that builds the
     # full prompt itself (the api agent) can measure it before sending; CLI

@@ -21,6 +21,7 @@ from secfoo import cloud as cloud_module
 from secfoo import mcp as mcp_module
 from secfoo import memory as memory_module
 from secfoo.__about__ import __version__
+from secfoo.agents.models import discover_models, validate_model_selection
 from secfoo.agents.registry import ADAPTERS, get_adapter
 from secfoo.aibom import AIBOMParseError, parse_ai_bom
 from secfoo.attachments import infer_attachment_kind
@@ -34,7 +35,14 @@ from secfoo.report.gitlab import findings_to_gitlab
 from secfoo.report.jsonl import findings_to_jsonl
 from secfoo.report.sarif import findings_to_sarif
 from secfoo.runner import _project_display_name, already_scanned_skills, execute_runs
-from secfoo.settings import CONFIG_PATH, ConfigError, load_config
+from secfoo.settings import (
+    CONFIG_PATH,
+    ConfigError,
+    get_config_value,
+    load_config,
+    resolve_model,
+    set_config_value,
+)
 from secfoo.skills.loader import (
     SkillLoadError,
     load_all_skills,
@@ -315,7 +323,10 @@ def run(
         help="Which agent CLI runs the assessment. Falls back to [defaults].agent in "
         "~/.secfoo/config.toml, then to claude.",
     ),
-    model: str | None = typer.Option(None, "--model", help="Model for this run; overrides [agents.<agent>].model."),
+    model: str | None = typer.Option(None, "--model", help="Model for this run; overrides configured defaults."),
+    model_unchecked: bool = typer.Option(
+        False, "--model-unchecked", help="Skip pre-run model validation against the agent's discovered model list."
+    ),
     depth: DepthId | None = typer.Option(
         None,
         "--depth",
@@ -480,8 +491,44 @@ def run(
     if model is not None and not model.strip():
         err_console.print("[red]Error:[/] --model must be a non-empty string")
         raise typer.Exit(code=1)
-    if model is None:
-        model = file_config.agent_models.get(agent.value)
+
+    adapter_instance = get_adapter(agent.value)
+    resolved_models: dict[str, str | None] = {}
+    cached_available_models = None
+    for s_id in skill_ids:
+        chosen_model, model_source = resolve_model(
+            file_config, agent_id=agent.value, skill_id=s_id, cli_model=model
+        )
+        if chosen_model is not None:
+            if not adapter_instance.accepts_model():
+                if model_source in {"cli", "agent", "agent_skill"}:
+                    err_console.print(
+                        f"[red]Error:[/] Agent {agent.value!r} does not support model selection."
+                    )
+                    raise typer.Exit(code=1)
+                (err_console if json_output else console).print(
+                    f"[yellow]Warning:[/] Agent {agent.value!r} does not support model selection; "
+                    f"ignoring skill default {chosen_model!r}."
+                )
+                chosen_model = None
+            elif not model_unchecked:
+                if cached_available_models is None:
+                    cached_available_models = discover_models(adapter_instance)
+                validation = validate_model_selection(
+                    agent.value,
+                    chosen_model,
+                    models=cached_available_models,
+                    supports_model=adapter_instance.accepts_model(),
+                )
+                if not validation.ok:
+                    err_console.print(f"[red]Error:[/] {validation.message}")
+                    raise typer.Exit(code=1)
+                if validation.is_warning and validation.message:
+                    (err_console if json_output else console).print(f"[yellow]Warning:[/] {validation.message}")
+        resolved_models[s_id] = chosen_model
+
+    unique_models = set(resolved_models.values())
+    uniform_model = next(iter(unique_models)) if len(unique_models) == 1 else model
     if max_input_tokens is None:
         max_input_tokens = file_config.agent_max_input_tokens.get(agent.value)
     if depth is None:
@@ -568,24 +615,27 @@ def run(
 
     with progress:
         try:
-            outcomes = execute_runs(
-                skill_ids=skill_ids,
-                target=target,
-                confluence_urls=run_context.confluence_urls,
-                context_sources=run_context.sources,
-                mcp_servers=file_config.mcp_servers,
-                agent_id=agent.value,
-                model=model,
-                max_input_tokens=max_input_tokens,
-                depth=depth.value,
-                timeout=timeout,
-                on_skill_start=handle_start,
-                on_skill_complete=handle_complete,
-                assessment_id=assessment,
-                exclude_paths=exclude_paths,
-                project_display_name=project_name,
-                assessment_application_id=app_id,
-            )
+            run_kwargs: dict = {
+                "skill_ids": skill_ids,
+                "target": target,
+                "confluence_urls": run_context.confluence_urls,
+                "context_sources": run_context.sources,
+                "mcp_servers": file_config.mcp_servers,
+                "agent_id": agent.value,
+                "model": uniform_model,
+                "max_input_tokens": max_input_tokens,
+                "depth": depth.value,
+                "timeout": timeout,
+                "on_skill_start": handle_start,
+                "on_skill_complete": handle_complete,
+                "assessment_id": assessment,
+                "exclude_paths": exclude_paths,
+                "project_display_name": project_name,
+                "assessment_application_id": app_id,
+            }
+            if len(unique_models) > 1:
+                run_kwargs["models_by_skill"] = resolved_models
+            outcomes = execute_runs(**run_kwargs)
         except TargetResolutionError as exc:
             err_console.print(f"[red]Error:[/] {exc}")
             raise typer.Exit(code=1) from None
@@ -633,6 +683,7 @@ def run(
                     "run_uuid": o.run_uuid,
                     "skill_id": o.skill_id,
                     "skill_name": o.skill_name,
+                    "model": o.model,
                     "status": o.status,
                     "failure_reason": o.failure_reason,
                     "exit_code": o.exit_code,
@@ -772,6 +823,7 @@ def list_runs(
     table.add_column("Project")
     table.add_column("Skill")
     table.add_column("Agent")
+    table.add_column("Model")
     table.add_column("Status")
     table.add_column("Cost", justify="right")
     table.add_column("Run ID")
@@ -783,6 +835,7 @@ def list_runs(
             r.project_display_name or "",
             r.skill_name,
             r.agent_id,
+            r.model or "-",
             f"[{style}]{r.status}[/]",
             format_cost(r.cost_usd),
             r.run_uuid,
@@ -807,7 +860,8 @@ def show(
         console.print_json(json.dumps(record.__dict__))
         return
 
-    console.print(f"[bold]{record.skill_name}[/] via {record.agent_id} — status: {record.status}")
+    model_part = f" ({record.model})" if record.model else ""
+    console.print(f"[bold]{record.skill_name}[/] via {record.agent_id}{model_part} — status: {record.status}")
     if record.report_path and Path(record.report_path).exists():
         console.print(Path(record.report_path).read_text(encoding="utf-8", errors="replace"))
     else:
@@ -993,15 +1047,83 @@ def agents() -> None:
     console.print(table)
 
 
+@app.command()
+def models(
+    agent: AgentId | None = typer.Option(None, "--agent", "-a", help="Show models for a specific agent."),
+    refresh: bool = typer.Option(False, "--refresh", help="Bypass the 24h cache and query live sources."),
+    json_output: bool = typer.Option(False, "--json", help="Print available models as JSON."),
+) -> None:
+    """List models available for each installed agent (or for --agent)."""
+    if agent is not None:
+        target_ids = [agent.value]
+    else:
+        target_ids = [aid for aid in ADAPTERS if get_adapter(aid).is_available()]
+
+    payload = []
+    for agent_id in target_ids:
+        adapter_inst = get_adapter(agent_id)
+        supports = adapter_inst.accepts_model()
+        found = discover_models(adapter_inst, refresh=refresh) if supports else []
+        payload.append(
+            {
+                "agent": agent_id,
+                "available": adapter_inst.is_available(),
+                "supports_model": supports,
+                "models": [
+                    {
+                        "id": m.id,
+                        "display_name": m.display_name,
+                        "source": m.source,
+                        "verified_at": m.verified_at,
+                    }
+                    for m in found
+                ],
+            }
+        )
+
+    if json_output:
+        print(json.dumps({"agents": payload}, indent=2))
+        return
+
+    if not payload:
+        console.print(
+            "No agents found on PATH and no API keys set. Pass [bold]--agent <id>[/] to inspect a specific adapter."
+        )
+        return
+
+    table = Table(title="Available models")
+    table.add_column("Agent")
+    table.add_column("Model ID")
+    table.add_column("Display name")
+    table.add_column("Source")
+    for entry in payload:
+        if not entry["supports_model"]:
+            table.add_row(entry["agent"], "-", "Model selection not supported", "none")
+            continue
+        if not entry["models"]:
+            table.add_row(entry["agent"], "-", "No models discovered (set a provider API key or check CLI)", "-")
+            continue
+        for m in entry["models"]:
+            src = m["source"]
+            if src == "curated":
+                ver = f", verified {m['verified_at']}" if m["verified_at"] else ""
+                src_label = f"[yellow]curated (unverified{ver})[/]"
+            else:
+                src_label = f"[green]{src}[/]"
+            table.add_row(entry["agent"], m["id"], m["display_name"] or m["id"], src_label)
+    console.print(table)
+
+
 class CostGroup(str, Enum):
     AGENT = "agent"
     SKILL = "skill"
     PROJECT = "project"
+    MODEL = "model"
 
 
 @app.command()
 def cost(
-    by: CostGroup = typer.Option(CostGroup.AGENT, "--by", help="Group spend by agent, skill, or project."),
+    by: CostGroup = typer.Option(CostGroup.AGENT, "--by", help="Group spend by agent, skill, project, or model."),
     since: str | None = typer.Option(
         None, "--since", help="Only count runs started on or after this date, YYYY-MM-DD.", callback=_validate_date
     ),
@@ -2654,6 +2776,36 @@ def config_init(
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_PATH.write_text(CONFIG_EXAMPLE_PATH.read_text(encoding="utf-8"), encoding="utf-8")
     console.print(f"Wrote {CONFIG_PATH}. Edit it, then run [bold]secfoo mcp list[/] to confirm.")
+
+
+@config_app.command(name="set")
+def config_set(
+    key: str = typer.Argument(..., help="Dotted key path, e.g. agents.claude.model or skills.sast.model."),
+    value: str = typer.Argument(..., help="Value to set."),
+) -> None:
+    """Set a single value in ~/.secfoo/config.toml without overwriting other settings."""
+    try:
+        path = set_config_value(key, value)
+    except ConfigError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=1) from None
+    console.print(f"Set [bold]{key}[/] = {value!r} in {path}.")
+
+
+@config_app.command(name="get")
+def config_get(
+    key: str = typer.Argument(..., help="Dotted key path, e.g. agents.claude.model."),
+) -> None:
+    """Read a single value from ~/.secfoo/config.toml."""
+    try:
+        value = get_config_value(key)
+    except ConfigError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=1) from None
+    if value is None:
+        err_console.print(f"[yellow]{key} is not set in {CONFIG_PATH}.[/]")
+        raise typer.Exit(code=1)
+    console.print(str(value))
 
 
 @mcp_app.command(name="list")

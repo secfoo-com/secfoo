@@ -15,6 +15,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from secfoo.agents.base import AgentAdapter
+from secfoo.agents.models import (
+    ModelInfo,
+    parse_plain_model_lines,
+    run_cli_models_command,
+)
 
 
 class CursorAdapter(AgentAdapter):
@@ -22,6 +27,21 @@ class CursorAdapter(AgentAdapter):
     binary = "agent"
     default_timeout_seconds = 900
     model_flag = "--model"
+    curated_models = (
+        ModelInfo(id="auto", display_name="Auto", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="claude-4.5-sonnet", display_name="Claude 4.5 Sonnet", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="gpt-5", display_name="GPT-5", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="gemini-2.5-pro", display_name="Gemini 2.5 Pro", source="curated", verified_at="2026-11-29"),
+    )
+
+    def list_models(self) -> list[ModelInfo]:
+        for args in (["models"], ["--list-models"]):
+            stdout = run_cli_models_command(self.binary, args)
+            if stdout:
+                parsed = parse_plain_model_lines(stdout, source="cli")
+                if parsed:
+                    return parsed
+        return list(self.curated_models)
 
     def build_command(self, prompt: str, *, workdir: Path) -> list[str]:
         return [self.binary, *self.model_arguments(), "-p", prompt]

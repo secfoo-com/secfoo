@@ -8,7 +8,7 @@
   {% else %}<span class="badge {{ run.status | status_badge }}">{{ run.status }}</span>{% endif %}
 </div>
 <p class="ds-body u-color-text-muted u-mb-6">
-  {{ run.project_display_name or 'Project' }} &middot; {{ run.agent_id }} &middot; started {{ run.started_at | fmt_time }}
+  {{ run.project_display_name or 'Project' }} &middot; {{ run.agent_id }}{% if run.model %} ({{ run.model }}){% endif %} &middot; started {{ run.started_at | fmt_time }}
 </p>
 
 <div class="run-top">
@@ -37,6 +37,7 @@
     <h4 class="card__title">Run receipt</h4>
     <div class="receipt">
       <div class="receipt__line"><span>agent</span><span>{{ run.agent_id }}</span></div>
+      <div class="receipt__line"><span>model</span><span>{{ run.model or 'CLI default' }}</span></div>
       <div class="receipt__line"><span>skill</span><span>{{ run.skill_id }}</span></div>
       {% if run.skill_source %}
       <div class="receipt__line">
