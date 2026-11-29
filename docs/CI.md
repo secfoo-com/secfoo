@@ -112,6 +112,8 @@ and, without the Action, [examples/ci/github-actions-manual.yml](../examples/ci/
 | `upload-sarif` | `true` | Upload to code scanning. |
 | `sarif-category` | `secfoo` | Code scanning category, so other tools' results are kept. |
 | `result-file` | `secfoo-result.json` | Where the `--json` document is written. |
+| `changed-only` | `false` | On `pull_request` events, review only files changed since `github.event.pull_request.base.sha` (`--changed-since` + `--fail-scope changed`). Requires `fetch-depth: 0` on checkout. |
+| `baseline` | | Baseline JSON file (e.g. `.secfoo/baseline.json`) to exclude known findings from `--fail-on` and set SARIF `baselineState`. |
 
 **Outputs**: `exit-code`, `critical`, `high`, `medium`, `low`, `cost-usd`,
 `result-file`, `sarif-file`. For example, to comment on a PR only when
@@ -142,6 +144,29 @@ GitHub Advanced Security on private ones). Without it, set
           skills: sast,secret-scanning,sca-reachability
           fail-on: high
 ```
+
+## Adopting secfoo in an existing repo
+
+Two features keep CI green without turning off the gate on legacy codebases:
+
+1. **Record a baseline once** after an initial full scan, commit it, and tighten later:
+
+```bash
+secfoo run --skill sast --skill secret-scanning --target .
+secfoo findings baseline write .secfoo/baseline.json \
+  --reason "Pre-adoption backlog" --expires 2026-12-31
+```
+
+On later runs, pass `--baseline .secfoo/baseline.json` (or `baseline: .secfoo/baseline.json` in the Action). Active entries are excluded from `--fail-on`, expired entries start counting again and are listed in the run summary, SARIF exports mark baselined results `baselineState: "unchanged"` (and new findings `"new"`), JSONL exports include `"baseline": {reason, expires}`, and the dashboard marks them **Accepted in baseline**. Periodically run `secfoo findings baseline check .secfoo/baseline.json` to spot closed findings that can be pruned.
+
+2. **Focus PRs on the diff** with `--changed-since <ref>` (or `--changed-files <path>` for precomputed lists) and `--fail-scope changed`:
+
+```bash
+secfoo run --agent api --target . --changed-since origin/main \
+  --fail-on high --fail-scope changed --baseline .secfoo/baseline.json
+```
+
+Only changed paths (via `git diff --name-only --merge-base`) are targeted for review, out-of-scope findings keep their open/closed state, and any context finding in an unchanged file (`scope: context`) is ignored by `--fail-scope changed`. On GitHub Actions, set `changed-only: "true"` with `fetch-depth: 0`; on GitLab merge requests, use `CI_MERGE_REQUEST_DIFF_BASE_SHA`.
 
 ## Pre-commit
 
@@ -182,13 +207,21 @@ secfoo:
     - pip install --quiet secfoo
   script:
     - |
+      diff_args=""
+      if [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+        diff_args="--changed-since $CI_MERGE_REQUEST_DIFF_BASE_SHA --fail-scope changed"
+      fi
+      baseline_args=""
+      if [ -f .secfoo/baseline.json ]; then
+        baseline_args="--baseline .secfoo/baseline.json"
+      fi
       secfoo run --agent api --target . --depth quick --json --rescan \
         --project-name "$CI_PROJECT_PATH" \
         --skill sast --skill secret-scanning \
-        --fail-on high --max-cost 2.00 > secfoo-result.json || code=$?
+        --fail-on high --max-cost 2.00 $diff_args $baseline_args > secfoo-result.json || code=$?
     - secfoo findings export --format gitlab-sast -o gl-sast-report.json
     - secfoo findings export --format gitlab-secret-detection -o gl-secret-detection-report.json
-    - secfoo findings export --format sarif -o secfoo.sarif
+    - secfoo findings export --format sarif ${baseline_args:-} -o secfoo.sarif
     - exit ${code:-0}
   artifacts:
     when: always

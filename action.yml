@@ -86,6 +86,17 @@ inputs:
   result-file:
     description: "Where to write the machine-readable run summary (the `--json` document)."
     default: "secfoo-result.json"
+  changed-only:
+    description: >-
+      On pull_request events, review only files changed since the PR base SHA
+      (--changed-since) and scope the fail gate to changed files (--fail-scope changed).
+      Requires checking out full history (fetch-depth: 0).
+    default: "false"
+  baseline:
+    description: >-
+      Path to a JSON baseline file (e.g. .secfoo/baseline.json). Active entries
+      are excluded from --fail-on and tagged baselineState: unchanged in SARIF.
+    default: ""
 
 outputs:
   exit-code:
@@ -160,6 +171,9 @@ runs:
         IN_EXCLUDE: ${{ inputs.exclude }}
         IN_EXTRA_ARGS: ${{ inputs.extra-args }}
         IN_RESULT_FILE: ${{ inputs.result-file }}
+        IN_CHANGED_ONLY: ${{ inputs.changed-only }}
+        IN_BASELINE: ${{ inputs.baseline }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         # Non-interactive: no project-name prompt, no "scan again?" prompt.
         SECFOO_PROJECT_NAME: ${{ github.repository }}
       run: |
@@ -172,6 +186,10 @@ runs:
         [ -n "$IN_FAIL_ON" ]  && args+=(--fail-on "$IN_FAIL_ON")
         [ -n "$IN_MAX_COST" ] && args+=(--max-cost "$IN_MAX_COST")
         [ -n "$IN_TIMEOUT" ]  && args+=(--timeout "$IN_TIMEOUT")
+        if [ "$IN_CHANGED_ONLY" = "true" ] && [ -n "$PR_BASE_SHA" ]; then
+          args+=(--changed-since "$PR_BASE_SHA" --fail-scope changed)
+        fi
+        [ -n "$IN_BASELINE" ] && args+=(--baseline "$IN_BASELINE")
         if [ -n "$IN_EXCLUDE" ]; then
           IFS=',' read -ra excludes <<< "$IN_EXCLUDE"
           for x in "${excludes[@]}"; do x="${x## }"; x="${x%% }"; [ -n "$x" ] && args+=(--exclude "$x"); done
@@ -240,11 +258,14 @@ runs:
       shell: bash
       env:
         SARIF_FILE: ${{ inputs.sarif-file }}
+        IN_BASELINE: ${{ inputs.baseline }}
       run: |
         set -euo pipefail
         # The runner's store only holds this job's scan, so no --project filter
         # is needed: every exported finding belongs to the checked-out repo.
-        secfoo findings export --format sarif --output "$SARIF_FILE"
+        export_args=(findings export --format sarif --output "$SARIF_FILE")
+        [ -n "$IN_BASELINE" ] && export_args+=(--baseline "$IN_BASELINE")
+        secfoo "${export_args[@]}"
         echo "sarif-file=$SARIF_FILE" >> "$GITHUB_OUTPUT"
 
     - name: Upload SARIF to code scanning

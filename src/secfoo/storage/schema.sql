@@ -265,6 +265,20 @@ CREATE TABLE IF NOT EXISTS sast_findings (
 CREATE INDEX IF NOT EXISTS idx_sast_findings_project_status ON sast_findings(project_id, status);
 
 
+-- #109: baseline acceptance state recorded when `secfoo run --baseline` runs,
+-- allowing the dashboard to label acknowledged findings "Accepted in baseline"
+-- while keeping them open and visible.
+CREATE TABLE IF NOT EXISTS finding_baselines (
+    project_id  INTEGER NOT NULL REFERENCES projects(id),
+    fingerprint TEXT NOT NULL,
+    skill_id    TEXT NOT NULL DEFAULT '',
+    reason      TEXT,
+    expires     TEXT,
+    updated_at  TEXT NOT NULL,
+    PRIMARY KEY (project_id, fingerprint)
+);
+
+
 -- SCA (sca-reachability) per-finding lifecycle -- same open/closed model
 -- as sast_findings, keyed by report/sca.py:fingerprint_for_row (ecosystem
 -- + package [+ advisory ID]), never by the model's issue prose.

@@ -30,6 +30,12 @@ from secfoo.config import CLOUD_CONFIG_PATH, STORE_DIR, attachment_dir
 from secfoo.context_run import resolve_run_context
 from secfoo.context_sources import ContextSourceError
 from secfoo.cost import format_cost, format_tokens, sum_optional
+from secfoo.report.baseline import (
+    BaselineError,
+    check_baseline,
+    load_baseline,
+    write_baseline,
+)
 from secfoo.report.gitlab import REPORT_TYPES as GITLAB_REPORT_TYPES
 from secfoo.report.gitlab import findings_to_gitlab
 from secfoo.report.jsonl import findings_to_jsonl
@@ -51,6 +57,7 @@ from secfoo.skills.loader import (
 )
 from secfoo.skills.renderer import merge_excludes as _merge_excludes
 from secfoo.storage.repository import RunRepository
+from secfoo.targets.diff import ChangedScopeError, load_changed_files
 from secfoo.targets.resolver import TargetResolutionError, resolve_target
 
 app = typer.Typer(name="secfoo", help="AI security review CLI: SAST, secret scanning, SCA, threat modeling and architecture review.")
@@ -64,8 +71,10 @@ cloud_app = typer.Typer(name="cloud", help="Connect to the secfoo enterprise por
 vendor_app = typer.Typer(name="vendor", help="Fetch optional local assets for the dashboard.")
 memory_app = typer.Typer(name="memory", help="Connect to secfoo-memory, the vulnerability pattern service.")
 findings_app = typer.Typer(name="findings", help="Query the structured findings recorded by past runs.")
+baseline_app = typer.Typer(name="baseline", help="Manage accepted findings baselines for CI gates and exports.")
 app.add_typer(mcp_app, name="mcp")
 app.add_typer(memory_app, name="memory")
+findings_app.add_typer(baseline_app, name="baseline")
 app.add_typer(findings_app, name="findings")
 runtime_app = typer.Typer(name="runtime", help="Runtime evidence for SCA findings (opt-in; see docs/REFERENCE.md).")
 app.add_typer(runtime_app, name="runtime")
@@ -191,14 +200,37 @@ EXIT_COST_EXCEEDED = 3
 _SEVERITY_ORDER = ("critical", "high", "medium", "low")
 
 
-def _findings_at_or_above(outcome, threshold: str) -> int:
-    """Count of findings in `outcome` at `threshold` severity or worse."""
-    total = 0
-    for level in _SEVERITY_ORDER:
-        total += getattr(outcome, f"{level}_count", 0)
-        if level == threshold:
-            break
-    return total
+class FailScope(str, Enum):
+    ALL = "all"
+    CHANGED = "changed"
+
+
+def _findings_at_or_above(
+    outcome,
+    threshold: str,
+    *,
+    fail_scope: str = "all",
+    baselined_fingerprints: set[str] | None = None,
+) -> tuple[int, int]:
+    """Return `(counted, excluded_by_baseline)` for findings at `threshold` or worse."""
+    levels = _SEVERITY_ORDER[: _SEVERITY_ORDER.index(threshold) + 1]
+    run_findings = getattr(outcome, "findings", ()) or ()
+    if run_findings and (fail_scope != "all" or baselined_fingerprints is not None):
+        counted = 0
+        excluded = 0
+        for item in run_findings:
+            if item.get("severity") not in levels:
+                continue
+            if fail_scope == "changed" and item.get("scope") == "context":
+                continue
+            fp = item.get("fingerprint") or ""
+            if baselined_fingerprints and fp and fp in baselined_fingerprints:
+                excluded += 1
+                continue
+            counted += 1
+        return counted, excluded
+    total = sum(getattr(outcome, f"{level}_count", 0) for level in levels)
+    return total, 0
 
 
 class AssessmentTypeId(str, Enum):
@@ -377,6 +409,25 @@ def run(
         "(critical|high|medium|low). Falls back to [defaults].fail_on in "
         "~/.secfoo/config.toml; unset means findings never fail the command.",
     ),
+    fail_scope: FailScope = typer.Option(
+        FailScope.ALL,
+        "--fail-scope",
+        help="Which findings count toward --fail-on when scanning a diff: "
+        "all (default) or changed (ignore findings tagged scope: context).",
+    ),
+    changed_since: Annotated[str | None, typer.Option(
+        "--changed-since",
+        help="Focus review on paths changed since git ref <ref> (via git diff --merge-base), "
+        "leaving out-of-scope findings open.",
+    )] = None,
+    changed_files: Annotated[Path | None, typer.Option(
+        "--changed-files",
+        help="File containing newline-separated changed paths (for CI runners with precomputed diffs).",
+    )] = None,
+    baseline: Annotated[Path | None, typer.Option(
+        "--baseline",
+        help="JSON baseline file (.secfoo/baseline.json); matching active fingerprints do not trip --fail-on.",
+    )] = None,
     max_cost: float | None = typer.Option(
         None,
         "--max-cost",
@@ -438,6 +489,27 @@ def run(
     if not skill_ids:
         err_console.print("[red]Error:[/] pass at least one --skill or --skill-file.")
         raise typer.Exit(code=2)
+
+    if changed_since is not None and changed_files is not None:
+        err_console.print("[red]Error:[/] pass either --changed-since or --changed-files, not both.")
+        raise typer.Exit(code=2)
+
+    changed_file_list: list[str] | None = None
+    if changed_files is not None:
+        try:
+            changed_file_list = load_changed_files(changed_files)
+        except ChangedScopeError as exc:
+            err_console.print(f"[red]Error:[/] {exc}")
+            raise typer.Exit(code=2) from None
+
+    active_baseline: dict = {}
+    expired_baseline: list = []
+    if baseline is not None:
+        try:
+            _, active_baseline, expired_baseline = load_baseline(baseline)
+        except BaselineError as exc:
+            err_console.print(f"[red]Error:[/] {exc}")
+            raise typer.Exit(code=2) from None
 
     _confirm_untrusted_skills(skill_ids, yes=yes, json_output=json_output)
 
@@ -630,6 +702,8 @@ def run(
                 "on_skill_complete": handle_complete,
                 "assessment_id": assessment,
                 "exclude_paths": exclude_paths,
+                "changed_since": changed_since,
+                "changed_files": changed_file_list,
                 "project_display_name": project_name,
                 "assessment_application_id": app_id,
             }
@@ -645,16 +719,40 @@ def run(
     total_cost = sum(priced) if priced else None
     unpriced_runs = len(outcomes) - len(priced)
 
+    baselined_fps = set(active_baseline) if baseline is not None else None
+    if baseline is not None:
+        project_ids = {getattr(o, "project_id", None) for o in outcomes if getattr(o, "project_id", None) is not None}
+        if project_ids:
+            with RunRepository() as repo:
+                serialized = [entry.as_dict() for entry in active_baseline.values()]
+                for pid in project_ids:
+                    repo.replace_project_baseline(project_id=pid, entries=serialized)
+
     # Policy gates. Both are evaluated even when a run failed, so the JSON
     # document is complete, but a failed run always wins on exit code (1):
     # a gate verdict computed from a partial scan isn't trustworthy.
     gate_findings = None
     if fail_on is not None:
+        counts_and_excluded = [
+            _findings_at_or_above(
+                o,
+                fail_on.value,
+                fail_scope=fail_scope.value,
+                baselined_fingerprints=baselined_fps,
+            )
+            for o in outcomes
+        ]
+        gate_count = sum(c for c, _ in counts_and_excluded)
+        excluded_count = sum(ex for _, ex in counts_and_excluded)
         gate_findings = {
             "threshold": fail_on.value,
-            "count": sum(_findings_at_or_above(o, fail_on.value) for o in outcomes),
+            "count": gate_count,
+            "passed": gate_count == 0,
         }
-        gate_findings["passed"] = gate_findings["count"] == 0
+        if fail_scope is not FailScope.ALL:
+            gate_findings["scope"] = fail_scope.value
+        if baseline is not None:
+            gate_findings["baselined_excluded"] = excluded_count
     gate_cost = None
     if max_cost is not None:
         gate_cost = {
@@ -709,6 +807,15 @@ def run(
             "total_cost_usd": total_cost,
             "unpriced_runs": unpriced_runs,
             "gates": {"findings": gate_findings, "cost": gate_cost},
+            "baseline": (
+                {
+                    "path": str(baseline),
+                    "active_entries": len(active_baseline),
+                    "expired_entries": [e.as_dict() for e in expired_baseline],
+                }
+                if baseline is not None
+                else None
+            ),
             "any_run_failed": any_failed,
             "exit_code": exit_code,
         }
@@ -743,10 +850,25 @@ def run(
             console.print(f"AI spend for this run: [bold]{format_cost(total_cost)}[/]")
         if gate_findings is not None:
             verdict = "[green]passed[/]" if gate_findings["passed"] else "[red]FAILED[/]"
-            console.print(
-                f"Findings gate (--fail-on {gate_findings['threshold']}): {verdict} "
-                f"-- {gate_findings['count']} finding(s) at or above threshold"
+            extra = (
+                f" ({gate_findings['baselined_excluded']} excluded by baseline)"
+                if gate_findings.get("baselined_excluded")
+                else ""
             )
+            scope_note = f", scope={gate_findings['scope']}" if "scope" in gate_findings else ""
+            console.print(
+                f"Findings gate (--fail-on {gate_findings['threshold']}{scope_note}): "
+                f"{verdict} -- {gate_findings['count']} finding(s) at or above threshold{extra}"
+            )
+        if expired_baseline:
+            console.print(
+                f"[yellow]Expired baseline entries ({len(expired_baseline)}, counted again):[/]"
+            )
+            for entry in expired_baseline:
+                console.print(
+                    f"  {entry.fingerprint[:12]}  {entry.skill}  {entry.severity}  "
+                    f"{entry.title} (expired {entry.expires})"
+                )
         if gate_cost is not None:
             verdict = "[green]passed[/]" if gate_cost["passed"] else "[red]FAILED[/]"
             console.print(
@@ -1033,17 +1155,31 @@ def serve_key_revoke(key_id: Annotated[int, typer.Argument(help="Key id from `se
 
 @app.command()
 def agents() -> None:
-    """List known agent adapters and whether their CLI is installed."""
+    """List known agent adapters, whether their CLI is installed, and their MCP support."""
     table = Table(title="Agent adapters")
     table.add_column("Agent ID")
     table.add_column("Binary")
     table.add_column("Available")
+    table.add_column("MCP")
 
     for agent_id in ADAPTERS:
         adapter = get_adapter(agent_id)
         available = adapter.is_available()
-        style = "green" if available else "red"
-        table.add_row(agent_id, adapter.binary, f"[{style}]{'yes' if available else 'no'}[/]")
+        avail_style = "green" if available else "red"
+        mcp_support = mcp_module.CANONICAL_MCP_SUPPORT.get(agent_id)
+        mechanism = mcp_support.mechanism if mcp_support else "none"
+        if mechanism == "per-run":
+            mcp_style = "green"
+        elif mechanism == "sync":
+            mcp_style = "cyan"
+        else:
+            mcp_style = "dim"
+        table.add_row(
+            agent_id,
+            adapter.binary,
+            f"[{avail_style}]{'yes' if available else 'no'}[/]",
+            f"[{mcp_style}]{mechanism}[/]",
+        )
     console.print(table)
 
 
@@ -2032,6 +2168,10 @@ def findings_export(
     runtime_priority: Annotated[bool, typer.Option(
         "--runtime-priority", help="SARIF: raise findings reached in production to level 'error'.",
     )] = False,
+    baseline: Annotated[Path | None, typer.Option(
+        "--baseline",
+        help="Optional baseline JSON file; matching active findings get SARIF baselineState='unchanged' and JSONL baseline metadata.",
+    )] = None,
 ) -> None:
     """Export structured findings (SAST, SCA, secret scanning) as JSONL, SARIF or a GitLab report.
 
@@ -2041,6 +2181,14 @@ def findings_export(
     evidence ("runtime"; in SARIF, properties.secfoo.runtime).
     """
     from secfoo.runtime.developer import RuntimeLookup
+
+    active_baseline: dict = {}
+    if baseline is not None:
+        try:
+            _, active_baseline, _ = load_baseline(baseline)
+        except BaselineError as exc:
+            err_console.print(f"[red]Error:[/] {exc}")
+            raise typer.Exit(code=2) from None
 
     records = []
     with RunRepository() as repo:
@@ -2061,12 +2209,27 @@ def findings_export(
                 record[column] = value
             if skill_id == "sca-reachability" and not no_runtime:
                 record["runtime"] = runtime.as_sarif()
+            fp = str(record.get("fingerprint") or "")
+            if baseline is not None and fp in active_baseline:
+                b_entry = active_baseline[fp]
+                record["baseline"] = {"reason": b_entry.reason or "", "expires": b_entry.expires}
             records.append(record)
     for note in lookup.notes:
         err_console.print(f"[yellow]Note:[/] {note}")
     written = len(records)
     if format is FindingsFormat.SARIF:
-        text = json.dumps(findings_to_sarif(records, runtime_priority=runtime_priority), indent=2, sort_keys=True) + "\n"
+        text = (
+            json.dumps(
+                findings_to_sarif(
+                    records,
+                    runtime_priority=runtime_priority,
+                    baseline_active=baseline is not None,
+                ),
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n"
+        )
     elif format in _GITLAB_REPORT_TYPES:
         report = findings_to_gitlab(
             records, report_type=_GITLAB_REPORT_TYPES[format], start_time=datetime.now(timezone.utc),
@@ -2202,6 +2365,64 @@ def findings_check(
         console.print(f"  {row['fingerprint'][:10]}  {row.get('severity')}  {_finding_title('sca-reachability', row)}"
                       f"  -- {runtime.summary}")
     raise typer.Exit(code=EXIT_RUNTIME_REACHED)
+
+
+@baseline_app.command(name="write")
+def findings_baseline_write(
+    path: Annotated[Path, typer.Argument(help="Destination baseline JSON path (e.g. .secfoo/baseline.json).")],
+    reason: Annotated[str | None, typer.Option("--reason", help="Optional reason applied to recorded entries.")] = None,
+    expires: Annotated[str | None, typer.Option("--expires", help="Optional expiry date (YYYY-MM-DD).")] = None,
+    skill: Annotated[list[FindingsSkill] | None, typer.Option("--skill", "-s", help="Limit to these skills.")] = None,
+    project: Annotated[int | None, typer.Option("--project", help="Limit to one project id.")] = None,
+) -> None:
+    """Write every currently open finding to a JSON baseline file."""
+    with RunRepository() as repo:
+        open_items = repo.list_findings_for_baseline(
+            skill_ids=[s.value for s in skill] or None if skill else None,
+            project_id=project,
+            status="open",
+        )
+    try:
+        baseline = write_baseline(path, open_items, reason=reason, expires=expires)
+    except BaselineError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+    console.print(f"Wrote {len(baseline.entries)} open finding(s) to {path}.")
+
+
+@baseline_app.command(name="check")
+def findings_baseline_check(
+    path: Annotated[Path, typer.Argument(help="Baseline JSON file to check against current finding status.")],
+    json_output: Annotated[bool, typer.Option("--json", help="Print JSON report.")] = False,
+) -> None:
+    """Report baseline entries whose finding is now closed or expired so the file can be pruned."""
+    try:
+        baseline, _, _ = load_baseline(path)
+    except BaselineError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+
+    with RunRepository() as repo:
+        all_items = repo.list_findings_for_baseline(status=None)
+    summary = check_baseline(baseline, all_items)
+    if json_output:
+        print(json.dumps(summary, indent=2))
+        return
+    console.print(
+        f"Baseline {path}: {summary['total']} total, {summary['active']} active, "
+        f"{len(summary['stale_closed'])} closed/missing (prunable), {len(summary['expired'])} expired."
+    )
+    if summary["stale_closed"]:
+        console.print("[yellow]Prunable (closed/missing findings):[/]")
+        for item in summary["stale_closed"]:
+            console.print(f"  {item['fingerprint'][:12]}  {item['skill']}  {item['severity']}  {item['title']}")
+    if summary["expired"]:
+        console.print("[yellow]Expired entries:[/]")
+        for item in summary["expired"]:
+            console.print(
+                f"  {item['fingerprint'][:12]}  {item['skill']}  {item['severity']}  "
+                f"{item['title']} (expired {item['expires']})"
+            )
 
 
 @runtime_app.command(name="ingest")
@@ -2834,19 +3055,27 @@ def mcp_list() -> None:
     console.print(table)
     console.print(
         "\n[bold]claude[/] picks these up automatically on every run (--mcp-config, "
-        "scoped to that run only).\nFor [bold]gemini[/] or [bold]agent[/] (Cursor), run "
+        "scoped to that run only).\nFor [bold]gemini[/], [bold]agent[/] (Cursor) or [bold]codex[/], run "
         "[bold]secfoo mcp sync --agent <agent>[/] once to register them persistently."
     )
 
 
 @mcp_app.command(name="sync")
 def mcp_sync(
-    agent: AgentId = typer.Option(..., "--agent", "-a", help="Which agent's MCP config to update."),
+    agent: AgentId | None = typer.Option(
+        None,
+        "--agent",
+        "-a",
+        help="Which agent's MCP config to update. If omitted, syncs all installed sync-supported agents.",
+    ),
 ) -> None:
-    """Register configured MCP servers persistently into gemini's or Cursor's own
-    config. claude doesn't need this -- it picks up ~/.secfoo/config.toml
-    automatically on every run. agy isn't supported (its CLI has no MCP
-    configuration mechanism yet).
+    """Register configured MCP servers persistently into gemini, Cursor or Codex config.
+    claude doesn't need this -- it picks up ~/.secfoo/config.toml automatically on every run.
+    Other agents are not yet supported for automated sync.
+
+    Existing same-named servers are preserved and skipped to prevent overwriting user edits.
+    To update credentials after rotating keys (e.g. secfoo-memory), remove the server entry
+    from the agent's config, then run sync again.
     """
     try:
         cfg = load_config()
@@ -2857,6 +3086,29 @@ def mcp_sync(
     servers = mcp_module.effective_servers(cfg.mcp_servers)
     if not servers:
         console.print(f"No MCP servers configured in {CONFIG_PATH} -- nothing to sync.")
+        return
+
+    if agent is None:
+        targets = [
+            aid for aid in sorted(mcp_module.SYNC_SUPPORTED_AGENTS)
+            if get_adapter(aid).is_available()
+        ]
+        if not targets:
+            console.print("[yellow]No sync-supported agent CLIs are installed on PATH.[/]")
+            return
+        any_failed = False
+        for aid in targets:
+            console.print(f"\n[bold]Syncing {aid}...[/]")
+            results = mcp_module.sync(aid, servers)
+            for result in results:
+                style = "green" if result.ok else "red"
+                console.print(
+                    f"  [{style}]{'ok' if result.ok else 'failed'}[/] {result.server_name}: {result.message}"
+                )
+                if not result.ok:
+                    any_failed = True
+        if any_failed:
+            raise typer.Exit(code=1)
         return
 
     if agent.value == "claude":
