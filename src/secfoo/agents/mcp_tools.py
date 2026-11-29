@@ -23,12 +23,19 @@ import asyncio
 import builtins
 import concurrent.futures
 import json
+import logging
 import re
 import threading
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from secfoo.settings import MCPServerConfig
+
+if TYPE_CHECKING:
+    from typing_extensions import Self
+
+logger = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT_SECONDS = 60
 CALL_TIMEOUT_SECONDS = 60
@@ -172,8 +179,8 @@ async def _list_tools(session) -> list:
 async def _close_quietly(stack: AsyncExitStack) -> None:
     try:
         await stack.aclose()
-    except Exception:  # noqa: BLE001 -- a server that dies on shutdown must not fail the run
-        pass
+    except Exception as exc:  # noqa: BLE001 -- a server that dies on shutdown must not fail the run
+        logger.debug("MCP session did not close cleanly: %s", _describe(exc))
 
 
 class McpToolbox:
@@ -209,7 +216,7 @@ class McpToolbox:
     def specs(self) -> list[dict]:
         return [tool.spec for tool in self.tools.values()]
 
-    def __enter__(self) -> McpToolbox:
+    def __enter__(self) -> Self:
         self.start()
         return self
 
