@@ -1149,7 +1149,7 @@ class RunRepository:
         """
         placeholders = ",".join("?" for _ in RESPONSIBLE_AI_RISK_BY_RATING)
         row = self._conn.execute(
-            "SELECT COUNT(DISTINCT assessment_id) c FROM runs WHERE assessment_id IS NOT NULL "
+            "SELECT COUNT(DISTINCT assessment_id) c FROM runs WHERE assessment_id IS NOT NULL "  # nosec B608 -- only ? placeholders are interpolated
             "AND skill_id = 'responsible-ai-compliance' AND status = 'success' "
             f"AND LOWER(overall_rating) IN ({placeholders})",
             tuple(RESPONSIBLE_AI_RISK_BY_RATING),
@@ -1275,7 +1275,7 @@ class RunRepository:
 
     def responsible_ai_dimensions(self, skill_id: str = "responsible-ai-compliance") -> list[dict]:
         rows = self._conn.execute(
-            "SELECT d.dimension, d.status, d.evidence, d.finding_ids, d.stakes_tier, d.profile_json, "
+            "SELECT d.dimension, d.status, d.evidence, d.finding_ids, d.stakes_tier, d.profile_json, "  # nosec B608 -- _LATEST_RAI_RUN is a constant
             "d.run_id, d.project_id, p.display_name AS project_display_name, r.assessment_id, "
             "r.run_uuid, r.overall_rating, r.report_path, r.finished_at AS latest_success_at "
             "FROM rai_dimensions d JOIN runs r ON r.id = d.run_id "
@@ -1288,7 +1288,7 @@ class RunRepository:
 
     def responsible_ai_findings(self, skill_id: str = "responsible-ai-compliance") -> list[dict]:
         rows = self._conn.execute(
-            "SELECT f.finding_ref, f.title, f.severity, f.dimension, f.framework, f.stakes, "
+            "SELECT f.finding_ref, f.title, f.severity, f.dimension, f.framework, f.stakes, "  # nosec B608 -- _LATEST_RAI_RUN is a constant
             "f.description, f.recommendation, f.run_id, f.project_id, "
             "p.display_name AS project_display_name, r.assessment_id, r.run_uuid, r.report_path "
             "FROM rai_findings f JOIN runs r ON r.id = f.run_id "
