@@ -3,13 +3,15 @@ from __future__ import annotations
 import json
 import subprocess
 
+from secfoo.agents.base import AgentAdapter, AgentResult
 from secfoo.agents.copilot import CopilotAdapter
 
 
 def test_build_command(tmp_path):
     adapter = CopilotAdapter()
     cmd = adapter.build_command("hi", workdir=tmp_path)
-    assert cmd == ["copilot", "--output-format", "json", "--allow-all-tools"]
+    assert cmd[:5] == ["copilot", "--output-format", "json", "--allow-all-tools", "--usage-output-file"]
+    assert cmd[5].endswith(".json")
 
 
 def test_prompt_goes_to_stdin_not_argv(fake_popen, tmp_path):
@@ -90,3 +92,64 @@ def test_run_timeout_does_not_raise(fake_popen, tmp_path):
     assert result.timed_out is True
     assert result.exit_code is None
     assert result.raw_report == ""
+
+
+def test_usage_from_payload_counts_cached_input_and_missing_fields_stay_unknown():
+    payload = {
+        "tokenDetails": {
+            "input": {"tokenCount": 100},
+            "cache_read": {"tokenCount": 20},
+            "cache_write": {"tokenCount": 3},
+            "output": {"tokenCount": 7},
+        }
+    }
+    assert CopilotAdapter.usage_from_payload(payload).input_tokens == 123
+    assert CopilotAdapter.usage_from_payload(payload).output_tokens == 7
+    # A missing field is unknown, not zero; a malformed value is unknown too.
+    assert CopilotAdapter.usage_from_payload({"tokenDetails": {"input": {"tokenCount": 4}}}).input_tokens is None
+    assert CopilotAdapter.usage_from_payload({"tokenDetails": "nope"}).output_tokens is None
+    assert CopilotAdapter.usage_from_payload(None) == CopilotAdapter.usage_from_payload({})
+
+
+def test_run_merges_usage_file_and_cleans_it_up(tmp_path, monkeypatch):
+    """1.0.117 reports output tokens only in --usage-output-file, so run()
+    has to read it after the process exits and remove the temp file."""
+    usage_path = tmp_path / "usage.json"
+    monkeypatch.setattr(CopilotAdapter, "_usage_path", lambda self: usage_path)
+
+    def fake_base_run(self, prompt, *, workdir, timeout=None, prev_commit=None):
+        # The real CLI writes the file while the child process runs, after
+        # CopilotAdapter.run() has cleared the previous run's file.
+        usage_path.write_text(
+            json.dumps(
+                {
+                    "tokenDetails": {
+                        "input": {"tokenCount": 10},
+                        "cache_read": {"tokenCount": 2},
+                        "cache_write": {"tokenCount": 0},
+                        "output": {"tokenCount": 4},
+                    },
+                    "totalPremiumRequestCost": 1,
+                }
+            ),
+            encoding="utf-8",
+        )
+        return AgentResult(
+            agent=self.name,
+            exit_code=0,
+            stdout="ok",
+            stderr="",
+            duration_seconds=0.0,
+            timed_out=False,
+            status="success",
+            raw_report="ok",
+        )
+
+    monkeypatch.setattr(AgentAdapter, "run", fake_base_run)
+
+    result = CopilotAdapter().run("hi", workdir=tmp_path)
+    assert result.status == "success"
+    assert result.input_tokens == 12
+    assert result.output_tokens == 4
+    assert result.cost_usd is None
+    assert not usage_path.exists()

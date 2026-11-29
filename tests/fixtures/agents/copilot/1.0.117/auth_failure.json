@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "agent": "copilot",
+  "scenario": "auth_failure",
+  "cli_version": "1.0.117",
+  "recorded_at": "2026-11-29T07:27:50.814905+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.14.10",
+  "skill": "secret-scanning",
+  "depth": "quick",
+  "workdir": "examples",
+  "argv": [
+    "copilot",
+    "--output-format",
+    "json",
+    "--allow-all-tools",
+    "--usage-output-file",
+    "C:\\Users\\shrut\\AppData\\Local\\Temp\\secfoo-copilot-usage-5148-3166705667104.json"
+  ],
+  "env_names_isolated": [
+    "COPILOT_GITHUB_TOKEN",
+    "COPILOT_HOME",
+    "GH_TOKEN",
+    "GITHUB_TOKEN"
+  ],
+  "prompt_sha256": "f9e09585d5fd5fc8ec0f7e1ae38f438dc24c9f7abbb6ed89abcddf7f3a9fc3f0",
+  "exit_code": 1,
+  "status": "failed",
+  "duration_seconds": 7.452,
+  "stdout": "{\"type\":\"result\",\"timestamp\":\"[REDACTED]\",\"sessionId\":\"[REDACTED]\",\"exitCode\":1,\"usage\":{\"premiumRequests\":0,\"totalApiDurationMs\":0,\"sessionDurationMs\":1181,\"codeChanges\":{\"linesAdded\":0,\"linesRemoved\":0,\"filesModified\":[]}}}\n",
+  "stderr": "Error: Authentication token found but could not be validated.\n\n  Failed to fetch GitHub CLI user login (401): GitHub returned: Bad credentials\n\nYour token may still be valid. Check your network connection and try again.\n\nTo authenticate, you can use any of the following methods:\n  • Start 'copilot' and run the '/login' command\n  • Set the COPILOT_GITHUB_TOKEN, GH_TOKEN, or GITHUB_TOKEN environment variable\n  • Run 'gh auth login' to authenticate with the GitHub CLI\n",
+  "raw_report": "",
+  "usage": {
+    "input_tokens": null,
+    "output_tokens": null,
+    "cost_usd": null
+  },
+  "usage_file": {
+    "totalPremiumRequestCost": 0,
+    "totalUserRequests": 0,
+    "totalNanoAiu": 0,
+    "totalApiDurationMs": 0,
+    "sessionStartTime": "2026-11-29T07:27:49.298Z",
+    "codeChanges": {
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "filesModifiedCount": 0,
+      "filesModified": []
+    },
+    "modelMetrics": {},
+    "agentMetrics": {},
+    "providerModelMetrics": [],
+    "lastCallInputTokens": 0,
+    "lastCallOutputTokens": 0
+  }
+}
