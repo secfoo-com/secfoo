@@ -1067,9 +1067,11 @@ How MCP servers reach each agent varies by what its CLI actually supports:
 |---|---|
 | `claude` | Automatic on every `secfoo run` (`--mcp-config`, scoped to that invocation only — your global Claude config is never touched). These are the only MCP servers loaded during a scan (`--strict-mcp-config`): servers from your global Claude config or from the target's `.mcp.json` are not started |
 | `api` | Automatic on every `secfoo run`: secfoo connects to each server itself (stdio, HTTP or SSE) and offers its tools to the model as function tools. Only tools the server annotates `readOnlyHint: true` are offered, unless the server's entry lists tools by name in `tools = [...]`, which then offers exactly those. At most 20 tool calls per run (`[agents.api].tool_call_budget`; `0` turns tools off) and 5 minutes of tool use, counted from the first tool call. Because every model turn resends the whole conversation, target source included, the tool phase also ends once the input tokens sent so far reach 4× those of the first call, and the model is asked to batch independent lookups into one turn. When any of these limits is reached the model is told the budget is spent and asked to finish the report. `stderr.log` records the number of tool rounds, the input tokens sent in total and which limit ended the tool phase. Results count toward `--max-input-tokens`, and a result over 40,000 characters is cut with a visible marker. Every call (server, tool, arguments, bytes returned) is logged to the run's `stderr.log`, and the log is shown to the model, so the coverage section can only claim pages a tool actually returned |
-| `gemini`, `agent` (Cursor) | Run `secfoo mcp sync --agent <agent>` once to register persistently in that tool's own config |
-| `codex` | Not wired up yet — Codex reads MCP servers from its own `~/.codex/config.toml` |
-| `agy` (Antigravity) | Not supported yet — its CLI has no MCP configuration mechanism as of this writing |
+| `gemini`, `agent` (Cursor), `codex` | Run `secfoo mcp sync --agent <agent>` (or `secfoo mcp sync` to sync all installed agents) once to register persistently in that tool's own config |
+| `agy` (Antigravity) | `agy 1.5.3` has an `agy mcp` subcommand, but secfoo does not yet automate syncing with agy's configuration |
+| `copilot`, `opencode`, `droid`, `devin` | Not yet automated in `secfoo mcp sync` (planned for follow-up) |
+
+Existing same-named servers are preserved and skipped to prevent overwriting user edits or credentials. When rotating API keys or tokens (such as `secfoo-memory`), remove the server entry from the agent's config, then run sync again.
 
 ```bash
 secfoo mcp list                    # show what's configured
@@ -1093,8 +1095,9 @@ secfoo memory logout
 
 Once a key is saved, secfoo registers `secfoo-memory` as a default MCP
 server. `secfoo mcp list` shows it next to your own servers. `claude` picks
-it up on every run, and so does the `api` agent. For `gemini` or Cursor
-(`agent`), run `secfoo mcp sync --agent <agent>` once. When memory is on, the prompt tells the
+it up on every run, and so does the `api` agent. For `gemini`, Cursor
+(`agent`) or `codex`, run `secfoo mcp sync --agent <agent>` (or `secfoo mcp sync`)
+once. When memory is on, the prompt tells the
 agent when to use the three tools (`lookup_patterns`, `get_remediation`,
 `check_false_positive`) and how to phrase a query.
 
