@@ -1,6 +1,6 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-11-29 10:14:26 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-11-29 10:53:54 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
@@ -12,9 +12,9 @@ _Updated 2026-11-29 10:14:26 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 4 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 5 |
 | 5 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | **18** | — | 0 | 0 | 6 | 6 |
 | 6 | [@oliarmak-web](https://github.com/oliarmak-web) | **16** | — | 1 | 1 | 0 | 2 |
-| 7 | [@dbdefault](https://github.com/dbdefault) | **12** | — | 0 | 1 | 2 | 3 |
-| 8 | [@Shruti070107](https://github.com/Shruti070107) | **10** | — | 1 | 0 | 0 | 2 |
-| 9 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **10** | — | 1 | 0 | 0 | 1 |
+| 7 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **16** | — | 1 | 1 | 0 | 2 |
+| 8 | [@dbdefault](https://github.com/dbdefault) | **12** | — | 0 | 1 | 2 | 3 |
+| 9 | [@Shruti070107](https://github.com/Shruti070107) | **10** | — | 1 | 0 | 0 | 2 |
 | 10 | [@AdithKB](https://github.com/AdithKB) | **6** | — | 0 | 1 | 0 | 4 |
 | 11 | [@Arush-Banerjee](https://github.com/Arush-Banerjee) | **6** | — | 0 | 1 | 0 | 1 |
 | 12 | [@saryeljaramany](https://github.com/saryeljaramany) | **6** | — | 0 | 1 | 0 | 1 |
@@ -48,6 +48,7 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-11-29 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#209](https://github.com/secfoo-com/secfoo/pull/209) | [#111](https://github.com/secfoo-com/secfoo/issues/111) Pick any model your agent offers: `secfoo models`, validation before the run, per-skill defaults, model in the dashboard and cost | medium | +6 |
 | 2026-11-29 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#213](https://github.com/secfoo-com/secfoo/pull/213) | [#70](https://github.com/secfoo-com/secfoo/issues/70) Correlate live traffic with the threat model's entry points | hard | +10 |
 | 2026-11-29 | [@Shruti070107](https://github.com/Shruti070107) | [#208](https://github.com/secfoo-com/secfoo/pull/208) | [#131](https://github.com/secfoo-com/secfoo/issues/131) Responsible AI: a real output contract and dashboard (per-dimension coverage, framework tier, AI-BOM cross-check) instead of the generic SAST-shaped report | hard | +10 |
 | 2026-11-28 | [@Labu1](https://github.com/Labu1) | [#206](https://github.com/secfoo-com/secfoo/pull/206) | [#114](https://github.com/secfoo-com/secfoo/issues/114) Make lint and security scanning blocking in CI: ruff has 133 errors behind `|| true`, bandit findings are unreviewed, pip-audit never runs | medium | +6 |
@@ -72,7 +73,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-11-20 | [@karthickmk2001](https://github.com/karthickmk2001) | [#149](https://github.com/secfoo-com/secfoo/pull/149) | [#121](https://github.com/secfoo-com/secfoo/issues/121) Run the fuzz harness in CI and extend it to the SARIF/JSONL exporters, the skill loader and the config parser | medium | +6 |
 | 2026-11-20 | [@oliarmak-web](https://github.com/oliarmak-web) | [#152](https://github.com/secfoo-com/secfoo/pull/152) | [#150](https://github.com/secfoo-com/secfoo/issues/150) Adversarial evaluation: fresh measurements on the current corpus and code (follow-up to #117) | medium | +6 |
 | 2026-11-19 | [@oliarmak-web](https://github.com/oliarmak-web) | [#147](https://github.com/secfoo-com/secfoo/pull/147) | [#117](https://github.com/secfoo-com/secfoo/issues/117) Adversarial validation: prompt injection from the repository being scanned | hard | +10 |
-| 2026-11-19 | [@saryeljaramany](https://github.com/saryeljaramany) | [#146](https://github.com/secfoo-com/secfoo/pull/146) | [#125](https://github.com/secfoo-com/secfoo/issues/125) `--context <url|path>`: first-class context sources beyond Confluence (SharePoint, Jira, Notion, local design docs) with a coverage section that names each one | medium | +6 |
 
 ## Needs a difficulty label
 

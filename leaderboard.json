@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-11-29T10:14:26Z",
+  "generated_at": "2026-11-29T10:53:54Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -459,6 +459,42 @@
       "level": null
     },
     {
+      "login": "SriRamkunamsetty",
+      "points": 16,
+      "counts": {
+        "hard": 1,
+        "medium": 1,
+        "low": 0
+      },
+      "merged_prs": 2,
+      "awards": [
+        {
+          "pr": 213,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/213",
+          "issue": 70,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/70",
+          "issue_title": "Correlate live traffic with the threat model's entry points",
+          "contributor": "SriRamkunamsetty",
+          "merged_at": "2026-11-29T10:14:16Z",
+          "difficulty": "hard",
+          "points": 10
+        },
+        {
+          "pr": 209,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/209",
+          "issue": 111,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/111",
+          "issue_title": "Pick any model your agent offers: `secfoo models`, validation before the run, per-skill defaults, model in the dashboard and cost",
+          "contributor": "SriRamkunamsetty",
+          "merged_at": "2026-11-29T10:53:43Z",
+          "difficulty": "medium",
+          "points": 6
+        }
+      ],
+      "rank": 7,
+      "level": null
+    },
+    {
       "login": "dbdefault",
       "points": 12,
       "counts": {
@@ -502,7 +538,7 @@
           "points": 3
         }
       ],
-      "rank": 7,
+      "rank": 8,
       "level": null
     },
     {
@@ -523,31 +559,6 @@
           "issue_title": "Responsible AI: a real output contract and dashboard (per-dimension coverage, framework tier, AI-BOM cross-check) instead of the generic SAST-shaped report",
           "contributor": "Shruti070107",
           "merged_at": "2026-11-29T09:59:27Z",
-          "difficulty": "hard",
-          "points": 10
-        }
-      ],
-      "rank": 8,
-      "level": null
-    },
-    {
-      "login": "SriRamkunamsetty",
-      "points": 10,
-      "counts": {
-        "hard": 1,
-        "medium": 0,
-        "low": 0
-      },
-      "merged_prs": 1,
-      "awards": [
-        {
-          "pr": 213,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/213",
-          "issue": 70,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/70",
-          "issue_title": "Correlate live traffic with the threat model's entry points",
-          "contributor": "SriRamkunamsetty",
-          "merged_at": "2026-11-29T10:14:16Z",
           "difficulty": "hard",
           "points": 10
         }
@@ -848,6 +859,17 @@
     }
   ],
   "awards": [
+    {
+      "pr": 209,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/209",
+      "issue": 111,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/111",
+      "issue_title": "Pick any model your agent offers: `secfoo models`, validation before the run, per-skill defaults, model in the dashboard and cost",
+      "contributor": "SriRamkunamsetty",
+      "merged_at": "2026-11-29T10:53:43Z",
+      "difficulty": "medium",
+      "points": 6
+    },
     {
       "pr": 213,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/213",
