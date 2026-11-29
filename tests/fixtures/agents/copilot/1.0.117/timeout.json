@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "agent": "copilot",
+  "scenario": "timeout",
+  "cli_version": "1.0.117",
+  "recorded_at": "2026-11-27T19:20:55.098965+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.14.10",
+  "skill": "secret-scanning",
+  "depth": "quick",
+  "workdir": "examples",
+  "argv": [
+    "copilot",
+    "--output-format",
+    "json",
+    "--allow-all-tools",
+    "--usage-output-file",
+    "C:\\Users\\shrut\\AppData\\Local\\Temp\\secfoo-copilot-usage-20212-2959706999840.json"
+  ],
+  "env_names_isolated": [],
+  "prompt_sha256": "f9e09585d5fd5fc8ec0f7e1ae38f438dc24c9f7abbb6ed89abcddf7f3a9fc3f0",
+  "exit_code": null,
+  "status": "timeout",
+  "duration_seconds": 1.274,
+  "stdout": "",
+  "stderr": "",
+  "raw_report": "",
+  "usage": {
+    "input_tokens": null,
+    "output_tokens": null,
+    "cost_usd": null
+  },
+  "usage_file": null
+}

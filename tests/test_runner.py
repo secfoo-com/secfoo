@@ -1136,3 +1136,49 @@ def test_execute_runs_without_context_sources(tmp_path, monkeypatch):
     assert outcome.context_sources == ()
     assert repo.list_context_sources(outcome.run_uuid) == []
     repo.close()
+
+
+def test_execute_runs_sends_the_ai_bom_only_to_the_responsible_ai_skill(tmp_path, monkeypatch):
+    """#131 review: the section lives on the shared TargetContext, so the
+    renderer must gate it by the skill's output type rather than letting
+    SAST, secret scanning and the rest pay for an irrelevant brief.
+    """
+    import secfoo.runner
+
+    _patch_runner(monkeypatch, tmp_path)
+    target_dir = tmp_path / "target"
+    target_dir.mkdir()
+    repo = RunRepository(db_path=tmp_path / "db.sqlite")
+    project_id = repo.upsert_project("/tmp/rai", "rai", "local")
+    assessment_id = repo.create_assessment(project_id=project_id, assessment_type="internal", status="ready")
+    bom = tmp_path / "ai-bom.json"
+    bom.write_text("{}", encoding="utf-8")
+    attachment_id = repo.add_attachment(
+        assessment_id=assessment_id, file_path=str(bom), original_name="ai-bom.json",
+        attachment_kind="ai_bom",
+    )
+    repo.add_ai_bom_items(attachment_id, [{"kind": "model", "name": "gpt-4o"}])
+
+    real_render = secfoo.runner.render_prompt
+    prompts: dict[str, str] = {}
+
+    def capture(skill, target, **kwargs):
+        prompt = real_render(skill, target, **kwargs)
+        prompts[skill.id] = prompt
+        return prompt
+
+    monkeypatch.setattr("secfoo.runner.render_prompt", capture)
+    execute_runs(
+        skill_ids=["sast", "responsible-ai-compliance"],
+        target=str(target_dir),
+        confluence_urls=[],
+        agent_id="claude",
+        repo=repo,
+        assessment_id=assessment_id,
+    )
+
+    assert "## Additional context (AI-BOM)" in prompts["responsible-ai-compliance"]
+    assert "gpt-4o" in prompts["responsible-ai-compliance"]
+    assert "## Additional context (AI-BOM)" not in prompts["sast"]
+    assert "gpt-4o" not in prompts["sast"]
+    repo.close()

@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import pytest
 
+from secfoo.aibom import ai_bom_brief_section
 from secfoo.context_brief import ContextBrief
-from secfoo.skills.loader import SkillLoadError, load_all_skills, load_skill
+from secfoo.skills.loader import Skill, SkillLoadError, load_all_skills, load_skill
 from secfoo.skills.renderer import SAFETY_PREAMBLE, TargetContext, render_prompt
 
 EXPECTED_SKILL_IDS = {
@@ -528,3 +529,50 @@ def test_render_prompt_with_context_brief_includes_sources_section(tmp_path):
 def test_safety_preamble_mentions_additional_context():
     assert "Additional context" in SAFETY_PREAMBLE
     assert "a Confluence URL" not in SAFETY_PREAMBLE
+
+
+# ---------------------------------------------------------------------------
+# AI-BOM brief (#131): reference data for the RAI output type only
+# ---------------------------------------------------------------------------
+
+
+def _bom_target(tmp_path) -> TargetContext:
+    return TargetContext(
+        kind="local",
+        local_path=tmp_path,
+        display_source=str(tmp_path),
+        confluence_urls=[],
+        ai_bom_section=ai_bom_brief_section([{"kind": "model", "name": "gpt-4o"}]),
+    )
+
+
+def test_ai_bom_section_is_rendered_only_for_responsible_ai(tmp_path):
+    ctx = _bom_target(tmp_path)
+
+    rai_prompt = render_prompt(load_skill("responsible-ai-compliance"), ctx)
+    assert "## Additional context (AI-BOM)" in rai_prompt
+    assert "gpt-4o" in rai_prompt
+    assert "In the AI System Profile" in rai_prompt
+
+    for skill_id in ("sast", "secret-scanning", "security-architecture-review"):
+        prompt = render_prompt(load_skill(skill_id), ctx)
+        assert "## Additional context (AI-BOM)" not in prompt
+        assert "In the AI System Profile" not in prompt
+        assert "gpt-4o" not in prompt
+
+
+def test_custom_skill_reusing_the_rai_output_type_gets_the_ai_bom(tmp_path):
+    skill = Skill(
+        id="my-rai-review",
+        name="My RAI Review",
+        description="Custom wrapper around the RAI contract",
+        version=1,
+        body="Review the system against our internal policy.",
+        output="responsible-ai-compliance",
+        source="user",
+    )
+
+    prompt = render_prompt(skill, _bom_target(tmp_path))
+
+    assert "## Additional context (AI-BOM)" in prompt
+    assert "Review the system against our internal policy." in prompt
