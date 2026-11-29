@@ -29,7 +29,8 @@ from secfoo.config import CLOUD_CONFIG_PATH, STORE_DIR, attachment_dir
 from secfoo.context_run import resolve_run_context
 from secfoo.context_sources import ContextSourceError
 from secfoo.cost import format_cost, format_tokens, sum_optional
-from secfoo.report.gitlab import REPORT_TYPES as GITLAB_REPORT_TYPES, findings_to_gitlab
+from secfoo.report.gitlab import REPORT_TYPES as GITLAB_REPORT_TYPES
+from secfoo.report.gitlab import findings_to_gitlab
 from secfoo.report.jsonl import findings_to_jsonl
 from secfoo.report.sarif import findings_to_sarif
 from secfoo.runner import _project_display_name, already_scanned_skills, execute_runs
@@ -1846,7 +1847,7 @@ def memory_status() -> None:
 class FindingsSkill(str, Enum):
     SAST = "sast"
     SCA = "sca-reachability"
-    SECRET = "secret-scanning"
+    SECRET = "secret-scanning"  # nosec B105 -- a skill id, not a password
 
 
 class FindingsStatus(str, Enum):
