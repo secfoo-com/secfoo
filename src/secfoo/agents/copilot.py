@@ -68,14 +68,31 @@ to suppress Copilot's native tool from firing in the first place (e.g.
 via `--deny-tool`) -- the tool/skill name isn't known and guessing at it
 without being able to verify the guess isn't worth the risk; cutting the
 resulting preamble downstream is the safer fix.
+
+VERIFIED against the real CLI 1.0.117 on 2026-11-28 (Windows): the flags
+below still exist, piped stdin still works, and `--output-format json` is
+still one JSON object per line with the final answer in an
+`assistant.message` event. 1.0.117 also supports `--usage-output-file`,
+which writes per-model token counts to a JSON file; the JSONL stream only
+reports `prompt_tokens` and premium requests, not output tokens, so the
+adapter reads that file to fill in `Usage`. The CLI bills Copilot plans in
+premium requests / AI credits, not dollars, so `cost_usd` stays None rather
+than pretending one premium request equals one dollar.
 """
 
 from __future__ import annotations
 
 import json
+import shutil
+import tempfile
 from pathlib import Path
 
-from secfoo.agents.base import AgentAdapter
+from secfoo.agents.base import AgentAdapter, AgentResult, Usage
+from secfoo.agents.models import (
+    ModelInfo,
+    parse_plain_model_lines,
+    run_cli_models_command,
+)
 
 
 class CopilotAdapter(AgentAdapter):
@@ -88,9 +105,97 @@ class CopilotAdapter(AgentAdapter):
     # (reproduced Sep 2026, CLI 1.0.89). With stdin piped and no `-p`, the
     # CLI still runs one non-interactive turn and exits.
     prompt_via_stdin = True
+    curated_models = (
+        ModelInfo(id="claude-sonnet-4.5", display_name="Claude Sonnet 4.5", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="gpt-5", display_name="GPT-5", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="gpt-4.1", display_name="GPT-4.1", source="curated", verified_at="2026-11-29"),
+        ModelInfo(id="o4-mini", display_name="o4-mini", source="curated", verified_at="2026-11-29"),
+    )
+
+    def list_models(self) -> list[ModelInfo]:
+        stdout = run_cli_models_command(self.binary, ["models"])
+        if stdout:
+            parsed = parse_plain_model_lines(stdout, source="cli")
+            if parsed:
+                return parsed
+        return list(self.curated_models)
+
+    # Kept so scripts/record_agent.py can store the exact usage payload the
+    # CLI wrote, alongside stdout/stderr, in the real-transcript fixture.
+    last_usage_payload: dict | None = None
+
+    _usage_dir: Path | None = None
+
+    def _usage_path(self) -> Path:
+        # A private directory (mkdtemp: 0700, unpredictable name) per run, not
+        # a guessable name in the shared temp dir: another local user could
+        # pre-create that name as a symlink and have the CLI overwrite the
+        # file it points to. One directory per adapter instance also keeps
+        # concurrent assessments from overwriting each other's token counts.
+        if self._usage_dir is None:
+            self._usage_dir = Path(tempfile.mkdtemp(prefix="secfoo-copilot-"))
+        return self._usage_dir / "usage.json"
 
     def build_command(self, prompt: str, *, workdir: Path) -> list[str]:
-        return [self.binary, *self.model_arguments(), "--output-format", "json", "--allow-all-tools"]
+        return [
+            self.binary,
+            *self.model_arguments(),
+            "--output-format",
+            "json",
+            "--allow-all-tools",
+            "--usage-output-file",
+            str(self._usage_path()),
+        ]
+
+    @staticmethod
+    def usage_from_payload(payload: object) -> Usage:
+        """Token counts from Copilot's `--usage-output-file` JSON (1.0.117).
+
+        `tokenDetails.input` excludes cached tokens; secfoo's `input_tokens`
+        column is the full prompt cost, so add cache read + write. A missing
+        or malformed field stays None (unknown), never 0.
+        """
+        if not isinstance(payload, dict):
+            return Usage()
+        details = payload.get("tokenDetails")
+        if not isinstance(details, dict):
+            return Usage()
+
+        def _count(key: str) -> int | None:
+            value = details.get(key)
+            count = value.get("tokenCount") if isinstance(value, dict) else None
+            return count if isinstance(count, int) and not isinstance(count, bool) else None
+
+        counts = [_count("input"), _count("cache_read"), _count("cache_write")]
+        input_tokens = sum(counts) if all(count is not None for count in counts) else None
+        return Usage(input_tokens=input_tokens, output_tokens=_count("output"))
+
+    def run(
+        self, prompt: str, *, workdir: Path, timeout: int | None = None, prev_commit: str | None = None
+    ) -> AgentResult:
+        usage_path = self._usage_path()
+        usage_path.unlink(missing_ok=True)
+        result = super().run(prompt, workdir=workdir, timeout=timeout, prev_commit=prev_commit)
+        payload: object = None
+        try:
+            if usage_path.is_file():
+                payload = json.loads(usage_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            payload = None
+        finally:
+            usage_path.unlink(missing_ok=True)
+            if self._usage_dir is not None:
+                shutil.rmtree(self._usage_dir, ignore_errors=True)
+                self._usage_dir = None
+
+        if isinstance(payload, dict):
+            self.last_usage_payload = payload
+            usage = self.usage_from_payload(payload)
+            if result.input_tokens is None:
+                result.input_tokens = usage.input_tokens
+            if result.output_tokens is None:
+                result.output_tokens = usage.output_tokens
+        return result
 
     def extract_report(self, stdout: str) -> str:
         report = None

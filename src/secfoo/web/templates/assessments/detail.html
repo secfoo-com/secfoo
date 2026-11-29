@@ -87,13 +87,14 @@
 {% if runs %}
 <div class="table-wrap widget-scroll u-mb-6" data-scroll-rows="10">
   <table class="table">
-    <thead><tr><th>Started</th><th>Skill</th><th>Agent</th><th>Status</th><th>Cost</th></tr></thead>
+    <thead><tr><th>Started</th><th>Skill</th><th>Agent</th><th>Model</th><th>Status</th><th>Cost</th></tr></thead>
     <tbody>
       {% for run in runs %}
       <tr class="run-row" data-href="/runs/{{ run.run_uuid }}" tabindex="0">
         <td>{{ run.started_at | fmt_time }}</td>
         <td>{{ run.skill_name }}</td>
         <td>{{ run.agent_id }}</td>
+        <td>{{ run.model or '-' }}</td>
         <td>{% if run.status in ('binary_not_found', 'failed', 'timeout') %}<span class="badge badge--error">Blocked</span> <span class="ds-caption">{{ run.status }}</span>{% else %}<span class="badge {{ run.status | status_badge }}">{{ run.status }}</span>{% endif %}</td>
         <td>{{ run.cost_usd | fmt_cost }}</td>
       </tr>
@@ -119,6 +120,34 @@
       {% endfor %}
     </tbody>
   </table>
+</div>
+{% endif %}
+
+{% if ai_bom_check %}
+<div class="card u-mt-6 has-info">
+  {% call info_tip("AI-BOM cross-check") %}
+  <p>Models named in the newest Responsible AI report beside the models declared in the attached AI-BOM.</p>
+  <p>The BOM is reference data, not proof: this panel is a review prompt. A name counts as the same model when case and punctuation differ.</p>
+  {% endcall %}
+  <h4 class="card__title">AI-BOM cross-check</h4>
+  <p class="ds-body u-color-text-muted">
+    Responsible AI rating: {{ rai_rating or "—" }} · stakes: {{ rai_profile.stakes_tier or "—" }}
+  </p>
+  <div class="table-wrap widget-scroll u-mt-4" data-scroll-rows="10">
+    <table class="table">
+      <thead><tr><th>Found in code, not in AI-BOM</th><th>In AI-BOM, not found in code</th><th>Agreed on both</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>{{ ai_bom_check.code_only|join(", ") or "—" }}</td>
+          <td>{{ ai_bom_check.bom_only|join(", ") or "—" }}</td>
+          <td>{{ ai_bom_check.shared|join(", ") or "—" }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  {% if not ai_bom_check.code_only and not ai_bom_check.bom_only %}
+  <p class="ds-body u-color-text-muted u-mt-4">No mismatches. The declared inventory agrees with the models in the report.</p>
+  {% endif %}
 </div>
 {% endif %}
 

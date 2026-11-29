@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 import time
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -16,6 +17,8 @@ from secfoo.report.markdown import read_stored_report
 
 if TYPE_CHECKING:
     from typing_extensions import Self
+
+logger = logging.getLogger(__name__)
 
 # Lets a host process that serves multiple SQLite files (the multi-tenant
 # portal, one file per tenant) select which file `RunRepository()` opens
@@ -93,6 +96,8 @@ _RUNS_MIGRATIONS = {
     "skill_version": "ALTER TABLE runs ADD COLUMN skill_version INTEGER",
     "skill_source": "ALTER TABLE runs ADD COLUMN skill_source TEXT",
     "skill_sha256": "ALTER TABLE runs ADD COLUMN skill_sha256 TEXT",
+    # #131: stored so the Responsible AI badge doesn't re-read report files.
+    "overall_rating": "ALTER TABLE runs ADD COLUMN overall_rating TEXT",
 }
 
 _ASSESSMENTS_MIGRATIONS = {
@@ -226,8 +231,32 @@ class RunRepository:
                 self._add_column(ddl)
         self._conn.commit()
         self._backfill_locations()
+        self._backfill_responsible_ai_ratings()
         self._migrate_attachment_kind_check()
         self._migrate_runs_status_check()
+
+    def _backfill_responsible_ai_ratings(self) -> None:
+        """One-time upgrade for Responsible AI runs from before #131: read
+        their stored report ONCE and copy the parsed rating into the new
+        column. Later reads never touch the file. Runs whose report is
+        missing or has no rating get an empty string ("checked, no rating")
+        rather than NULL, so a later open does not re-read that report.
+        """
+        rows = self._conn.execute(
+            "SELECT id, report_path FROM runs WHERE skill_id = 'responsible-ai-compliance' "
+            "AND status = 'success' AND overall_rating IS NULL AND report_path IS NOT NULL"
+        ).fetchall()
+        for row in rows:
+            text = read_stored_report(row["report_path"])
+            try:
+                rating = extract_overall_risk_rating(text) if text else None
+            except Exception:  # noqa: BLE001 -- a malformed stored report is not a migration failure
+                rating = None
+            self._conn.execute(
+                "UPDATE runs SET overall_rating = ? WHERE id = ? AND overall_rating IS NULL",
+                (rating or "", row["id"]),
+            )
+        self._conn.commit()
 
     def _backfill_locations(self) -> None:
         """Re-derives `locations` for rows stored before #112. Those rows
@@ -299,7 +328,7 @@ class RunRepository:
                              new_sql, count=1, flags=re.IGNORECASE)
             columns = ", ".join(f'"{row["name"]}"' for row in self._conn.execute("PRAGMA table_info(runs)"))
             self._conn.execute(new_sql)
-            self._conn.execute(f"INSERT INTO runs_new ({columns}) SELECT {columns} FROM runs")
+            self._conn.execute(f"INSERT INTO runs_new ({columns}) SELECT {columns} FROM runs")  # nosec B608 -- column names from PRAGMA table_info(runs), not user input
             self._conn.execute("DROP TABLE runs")
             # Every row keeps its id, so references from other tables stay valid.
             self._conn.execute("ALTER TABLE runs_new RENAME TO runs")
@@ -447,20 +476,22 @@ class RunRepository:
         output_tokens: int | None = None,
         cost_usd: float | None = None,
         scan_scope: list[str] | None = None,
+        overall_rating: str | None = None,
     ) -> None:
         """Insert a run that already completed in another process."""
         self._conn.execute(
             "INSERT INTO runs (run_uuid, project_id, skill_id, skill_name, agent_id, confluence_urls, "
             "status, exit_code, started_at, finished_at, duration_seconds, report_path, "
             "critical_count, high_count, medium_count, low_count, info_count, assessment_id, "
-            "input_tokens, output_tokens, cost_usd, scan_scope) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "input_tokens, output_tokens, cost_usd, scan_scope, overall_rating) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run_uuid, project_id, skill_id, skill_name, agent_id, json.dumps(confluence_urls),
                 status, exit_code, started_at, finished_at, duration_seconds, report_path,
                 critical_count, high_count, medium_count, low_count, info_count, assessment_id,
                 input_tokens, output_tokens, cost_usd,
                 None if scan_scope is None else json.dumps(scan_scope),
+                (overall_rating or "").strip().lower() or None,
             ),
         )
         self._conn.commit()
@@ -486,34 +517,108 @@ class RunRepository:
         target_commit: str | None = None,  # Memory Bank: HEAD SHA of the scanned repo.
         memory_enabled: bool | None = None,
         scan_scope: list[str] | None = None,  # Memory Bank: None = full scan.
+        overall_rating: str | None = None,  # #131: the report's own rating, normalized to lowercase.
+        rai_dimensions: list[dict] | None = None,  # #131: parsed Dimension Coverage rows.
+        rai_findings: list[dict] | None = None,  # #131: parsed Findings Register rows.
     ) -> None:
-        self._conn.execute(
-            "UPDATE runs SET status = ?, exit_code = ?, finished_at = ?, duration_seconds = ?, "
-            "report_path = ?, prompt_path = ?, stderr_excerpt = ?, critical_count = ?, high_count = ?, "
-            "medium_count = ?, low_count = ?, info_count = ?, input_tokens = ?, output_tokens = ?, "
-            "cost_usd = ?, target_commit = ?, memory_enabled = ?, scan_scope = ? WHERE run_uuid = ?",
-            (
-                status,
-                exit_code,
-                _now(),
-                duration_seconds,
-                report_path,
-                prompt_path,
-                stderr_excerpt,
-                critical_count,
-                high_count,
-                medium_count,
-                low_count,
-                info_count,
-                input_tokens,
-                output_tokens,
-                cost_usd,
-                target_commit,
-                None if memory_enabled is None else int(memory_enabled),
-                None if scan_scope is None else json.dumps(scan_scope),
-                run_uuid,
-            ),
-        )
+        rating = (overall_rating or "").strip().lower() or None
+        # Structured RAI rows mean the report was parsed at completion, so an
+        # absent rating is authoritative "checked, no rating". Store the ''
+        # sentinel rather than NULL: a later repository open must not re-read
+        # that report in the migration.
+        if rating is None and (rai_dimensions is not None or rai_findings is not None):
+            rating = ""
+        with self._conn:
+            self._conn.execute(
+                "UPDATE runs SET status = ?, exit_code = ?, finished_at = ?, duration_seconds = ?, "
+                "report_path = ?, prompt_path = ?, stderr_excerpt = ?, critical_count = ?, high_count = ?, "
+                "medium_count = ?, low_count = ?, info_count = ?, input_tokens = ?, output_tokens = ?, "
+                "cost_usd = ?, target_commit = ?, memory_enabled = ?, scan_scope = ?, overall_rating = ? "
+                "WHERE run_uuid = ?",
+                (
+                    status,
+                    exit_code,
+                    _now(),
+                    duration_seconds,
+                    report_path,
+                    prompt_path,
+                    stderr_excerpt,
+                    critical_count,
+                    high_count,
+                    medium_count,
+                    low_count,
+                    info_count,
+                    input_tokens,
+                    output_tokens,
+                    cost_usd,
+                    target_commit,
+                    None if memory_enabled is None else int(memory_enabled),
+                    None if scan_scope is None else json.dumps(scan_scope),
+                    rating,
+                    run_uuid,
+                ),
+            )
+            if rai_dimensions is not None or rai_findings is not None:
+                run = self._conn.execute(
+                    "SELECT id, project_id, assessment_id FROM runs WHERE run_uuid = ?", (run_uuid,)
+                ).fetchone()
+                if run is not None:
+                    # #131 review: RAI rows are supplementary evidence. A
+                    # repeated finding ID or a malformed row must never roll
+                    # back the run UPDATE above: that would turn a scan that
+                    # succeeded (and was paid for) into a crashed run. Keep
+                    # the rows in a savepoint and drop them on any error.
+                    self._conn.execute("SAVEPOINT responsible_ai_rows")
+                    try:
+                        if rai_dimensions is not None:
+                            self._conn.execute("DELETE FROM rai_dimensions WHERE run_id = ?", (run["id"],))
+                            self._conn.executemany(
+                                "INSERT OR IGNORE INTO rai_dimensions (run_id, project_id, assessment_id, "
+                                "dimension, status, evidence, finding_ids, stakes_tier, profile_json) "
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                [
+                                    (
+                                        run["id"],
+                                        run["project_id"],
+                                        run["assessment_id"],
+                                        row["dimension"],
+                                        row["status"],
+                                        row.get("evidence", ""),
+                                        json.dumps(row.get("finding_ids", [])),
+                                        row.get("stakes_tier", ""),
+                                        json.dumps(row.get("profile", {})),
+                                    )
+                                    for row in rai_dimensions
+                                ],
+                            )
+                        if rai_findings is not None:
+                            self._conn.execute("DELETE FROM rai_findings WHERE run_id = ?", (run["id"],))
+                            self._conn.executemany(
+                                "INSERT OR IGNORE INTO rai_findings (run_id, project_id, assessment_id, "
+                                "finding_ref, title, severity, dimension, framework, stakes, description, "
+                                "recommendation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                [
+                                    (
+                                        run["id"],
+                                        run["project_id"],
+                                        run["assessment_id"],
+                                        row["finding_ref"],
+                                        row["title"],
+                                        row["severity"],
+                                        row.get("dimension", ""),
+                                        row.get("framework", ""),
+                                        row.get("stakes", ""),
+                                        row.get("description", ""),
+                                        row.get("recommendation", ""),
+                                    )
+                                    for row in rai_findings
+                                ],
+                            )
+                    except Exception:
+                        self._conn.execute("ROLLBACK TO SAVEPOINT responsible_ai_rows")
+                        logger.exception("Failed to persist Responsible AI evidence for run %s", run_uuid)
+                    finally:
+                        self._conn.execute("RELEASE SAVEPOINT responsible_ai_rows")
         self._conn.commit()
 
     def resolve_project_ref(self, ref: str) -> int | None:
@@ -717,15 +822,16 @@ class RunRepository:
         return SeverityCounts(critical=row["c"], high=row["h"], medium=row["m"], low=row["l"], info=row["i"])
 
     def cost_summary(self, *, group_by: str, project_id: int | None = None, since: str | None = None) -> list[CostRow]:
-        """AI spend grouped by agent, skill, or project. Runs whose agent
+        """AI spend grouped by agent, skill, project, or model. Runs whose agent
         doesn't report cost are counted in `unpriced_runs`, not as $0."""
         group_sql = {
             "agent": "runs.agent_id",
             "skill": "runs.skill_name",
             "project": "projects.display_name",
+            "model": "COALESCE(NULLIF(runs.model, ''), '(default)')",
         }[group_by]
         query = (
-            f"SELECT {group_sql} AS label, COUNT(*) AS runs, "
+            f"SELECT {group_sql} AS label, COUNT(*) AS runs, "  # nosec B608 -- group_sql comes from the fixed dict above
             # No COALESCE here: SQLite's SUM() already returns NULL (not 0)
             # when every value in the group is NULL, and that distinction is
             # exactly "unknown" vs "zero" -- collapsing it to 0 is SECFOO-34.
@@ -869,26 +975,35 @@ class RunRepository:
     # ---------- assessments ----------
 
     def _responsible_ai_badges(self, assessment_id: int, status: str) -> tuple[str | None, str | None]:
-        """Derived from the most recent successful Responsible AI Compliance
-        run attached to this assessment, per the plan's decision: no
-        separate manually-set risk field. Returns (risk, provisional-status),
-        both None if no such run (or no parsable rating) exists yet.
+        """Badge pair derived from the most recent successful Responsible AI
+        Compliance run attached to this assessment.
+
+        #131 stores that run's rating on the run itself, so the common path
+        is one indexed SQL read and never opens a report file. Legacy runs
+        (or ones written without a rating, e.g. by older portal payloads)
+        still fall back to the stored report once per read; their rating is
+        backfilled into the column at repository open when possible.
         """
         row = self._conn.execute(
-            "SELECT report_path FROM runs WHERE assessment_id = ? AND skill_id = 'responsible-ai-compliance' "
-            "AND status = 'success' AND report_path IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT 1",
+            "SELECT overall_rating, report_path FROM runs WHERE assessment_id = ? "
+            "AND skill_id = 'responsible-ai-compliance' AND status = 'success' "
+            "ORDER BY started_at DESC, id DESC LIMIT 1",
             (assessment_id,),
         ).fetchone()
-        if row is None or not row["report_path"]:
+        if row is None:
             return None, None
-        path = Path(row["report_path"])
-        if not path.exists():
-            return None, None
-        text = read_stored_report(path)
-        if not text:
-            return None, None
-        rating = extract_overall_risk_rating(text)
-        risk = RESPONSIBLE_AI_RISK_BY_RATING.get(rating or "")
+        rating = (row["overall_rating"] or "").strip().lower()
+        # NULL means "not parsed yet" (a legacy run); '' is the "parsed,
+        # no rating" sentinel written at completion or by the migration.
+        # Only NULL falls back to the report file, so a page load never
+        # re-opens a report for a run we already checked.
+        if row["overall_rating"] is None and row["report_path"]:
+            try:
+                text = read_stored_report(Path(row["report_path"]))
+                rating = extract_overall_risk_rating(text) if text else ""
+            except Exception:  # noqa: BLE001 -- malformed stored report -> not rated
+                rating = ""
+        risk = RESPONSIBLE_AI_RISK_BY_RATING.get(rating)
         if risk is None:
             return None, None
         ra_status = "confirmed" if status == "completed" else "provisional"
@@ -1029,11 +1144,41 @@ class RunRepository:
         return self._conn.execute(query, params).fetchone()["c"]
 
     def count_assessments_with_responsible_ai_risk(self) -> int:
-        rows = self._conn.execute("SELECT id, status FROM assessments").fetchall()
-        return sum(1 for row in rows if self._responsible_ai_badges(row["id"], row["status"])[0] is not None)
+        """Count rated assessments from the stored ratings, not by opening
+        every assessment's report on each overview page load (#131). Only
+        legacy runs still need a report read to resolve their rating.
+        """
+        placeholders = ",".join("?" for _ in RESPONSIBLE_AI_RISK_BY_RATING)
+        row = self._conn.execute(
+            "SELECT COUNT(DISTINCT assessment_id) c FROM runs WHERE assessment_id IS NOT NULL "  # nosec B608 -- only ? placeholders are interpolated
+            "AND skill_id = 'responsible-ai-compliance' AND status = 'success' "
+            f"AND LOWER(overall_rating) IN ({placeholders})",
+            tuple(RESPONSIBLE_AI_RISK_BY_RATING),
+        ).fetchone()
+        count = row["c"]
+        legacy = self._conn.execute(
+            "SELECT DISTINCT assessment_id FROM runs WHERE assessment_id IS NOT NULL "
+            "AND skill_id = 'responsible-ai-compliance' AND status = 'success' "
+            "AND overall_rating IS NULL"
+        ).fetchall()
+        for item in legacy:
+            assessment = self._conn.execute(
+                "SELECT status FROM assessments WHERE id = ?", (item["assessment_id"],)
+            ).fetchone()
+            if assessment and self._responsible_ai_badges(item["assessment_id"], assessment["status"])[0]:
+                count += 1
+        return count
 
     def delete_assessment(self, assessment_id: int) -> None:
         self._conn.execute("UPDATE runs SET assessment_id = NULL WHERE assessment_id = ?", (assessment_id,))
+        # Per-run RAI snapshots keep their evidence after the assessment is
+        # deleted, but must drop the reference to it (#131).
+        self._conn.execute(
+            "UPDATE rai_dimensions SET assessment_id = NULL WHERE assessment_id = ?", (assessment_id,)
+        )
+        self._conn.execute(
+            "UPDATE rai_findings SET assessment_id = NULL WHERE assessment_id = ?", (assessment_id,)
+        )
         attachments = self._conn.execute(
             "SELECT id, file_path FROM assessment_attachments WHERE assessment_id = ?", (assessment_id,)
         ).fetchall()
@@ -1102,6 +1247,77 @@ class RunRepository:
             "SUM(CASE WHEN kind = 'tool' THEN 1 ELSE 0 END) tools FROM ai_bom_items"
         ).fetchone()
         return (row["models"] or 0, row["tools"] or 0)
+
+    def list_ai_bom_items(self, assessment_id: int) -> list[dict[str, str | None]]:
+        """Every parsed AI-BOM item attached to an assessment, newest upload
+        first. Needed for the assessment page's code-vs-BOM cross-check (#131).
+        """
+        rows = self._conn.execute(
+            "SELECT ai_bom_items.kind, ai_bom_items.name, ai_bom_items.provider_or_type, "
+            "ai_bom_items.version, ai_bom_items.purpose, "
+            "assessment_attachments.original_name AS source, assessment_attachments.uploaded_at "
+            "FROM ai_bom_items JOIN assessment_attachments "
+            "ON assessment_attachments.id = ai_bom_items.attachment_id "
+            "WHERE assessment_attachments.assessment_id = ? "
+            "ORDER BY assessment_attachments.uploaded_at DESC, ai_bom_items.id DESC",
+            (assessment_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    # ---------- Responsible AI structured reports (#131) ----------
+
+    # The newest successful run per project is the one whose view of a
+    # system matters; older runs stay in the table as history but never
+    # contribute to the heat map or finding list.
+    _LATEST_RAI_RUN = (
+        "AND r.id = (SELECT MAX(r2.id) FROM runs r2 WHERE r2.project_id = r.project_id "
+        "AND r2.skill_id = r.skill_id AND r2.status = 'success' AND r2.report_path IS NOT NULL)"
+    )
+
+    def responsible_ai_dimensions(self, skill_id: str = "responsible-ai-compliance") -> list[dict]:
+        rows = self._conn.execute(
+            "SELECT d.dimension, d.status, d.evidence, d.finding_ids, d.stakes_tier, d.profile_json, "  # nosec B608 -- _LATEST_RAI_RUN is a constant
+            "d.run_id, d.project_id, p.display_name AS project_display_name, r.assessment_id, "
+            "r.run_uuid, r.overall_rating, r.report_path, r.finished_at AS latest_success_at "
+            "FROM rai_dimensions d JOIN runs r ON r.id = d.run_id "
+            "JOIN projects p ON p.id = d.project_id "
+            "WHERE r.skill_id = ? AND r.status = 'success' " + self._LATEST_RAI_RUN +
+            " ORDER BY p.display_name, d.rowid",
+            (skill_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def responsible_ai_findings(self, skill_id: str = "responsible-ai-compliance") -> list[dict]:
+        rows = self._conn.execute(
+            "SELECT f.finding_ref, f.title, f.severity, f.dimension, f.framework, f.stakes, "  # nosec B608 -- _LATEST_RAI_RUN is a constant
+            "f.description, f.recommendation, f.run_id, f.project_id, "
+            "p.display_name AS project_display_name, r.assessment_id, r.run_uuid, r.report_path "
+            "FROM rai_findings f JOIN runs r ON r.id = f.run_id "
+            "JOIN projects p ON p.id = f.project_id "
+            "WHERE r.skill_id = ? AND r.status = 'success' " + self._LATEST_RAI_RUN +
+            " ORDER BY f.severity, p.display_name, f.id",
+            (skill_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def latest_responsible_ai_profile(self, assessment_id: int) -> tuple[dict, str | None]:
+        """(profile, overall_rating) from the newest successful RAI run on
+        an assessment, or ({}, None). Drives the AI-BOM cross-check panel.
+        """
+        row = self._conn.execute(
+            "SELECT d.profile_json, r.overall_rating FROM rai_dimensions d "
+            "JOIN runs r ON r.id = d.run_id "
+            "WHERE r.assessment_id = ? AND r.skill_id = 'responsible-ai-compliance' "
+            "AND r.status = 'success' ORDER BY r.started_at DESC, r.id DESC, d.id LIMIT 1",
+            (assessment_id,),
+        ).fetchone()
+        if row is None:
+            return {}, None
+        try:
+            profile = json.loads(row["profile_json"] or "{}")
+        except (TypeError, ValueError):
+            profile = {}
+        return profile if isinstance(profile, dict) else {}, row["overall_rating"]
 
     # ---------- exceptions ----------
 
@@ -1853,3 +2069,112 @@ class RunRepository:
         params.append(limit)
         rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_sast_finding(row) for row in rows]
+
+    # ---------- Findings baseline (#109) ----------
+
+    def replace_project_baseline(self, *, project_id: int, entries: list[dict]) -> None:
+        """Persist active baseline acknowledgments for `project_id` so dashboards
+        mark matching findings as Accepted in baseline."""
+        now = _now()
+        self._conn.execute("DELETE FROM finding_baselines WHERE project_id = ?", (project_id,))
+        for entry in entries:
+            fp = str(entry.get("fingerprint") or "").strip()
+            if not fp:
+                continue
+            self._conn.execute(
+                "INSERT INTO finding_baselines (project_id, fingerprint, skill_id, reason, expires, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(project_id, fingerprint) DO UPDATE SET skill_id = excluded.skill_id, "
+                "reason = excluded.reason, expires = excluded.expires, updated_at = excluded.updated_at",
+                (
+                    project_id,
+                    fp,
+                    str(entry.get("skill") or entry.get("skill_id") or ""),
+                    entry.get("reason"),
+                    entry.get("expires"),
+                    now,
+                ),
+            )
+        self._conn.commit()
+
+    def baseline_map(
+        self, *, project_id: int | None = None, today: date | None = None
+    ) -> dict[tuple[int, str], dict]:
+        """Map `(project_id, fingerprint)` -> active (unexpired) baseline metadata."""
+        ref_day = today or datetime.now(timezone.utc).date()
+        query = "SELECT project_id, fingerprint, skill_id, reason, expires FROM finding_baselines"
+        params: list[object] = []
+        if project_id is not None:
+            query += " WHERE project_id = ?"
+            params.append(project_id)
+        rows = self._conn.execute(query, params).fetchall()
+        result: dict[tuple[int, str], dict] = {}
+        for row in rows:
+            exp = row["expires"]
+            if exp:
+                try:
+                    if date.fromisoformat(exp) < ref_day:
+                        continue
+                except ValueError:
+                    continue
+            result[(row["project_id"], row["fingerprint"])] = {
+                "skill_id": row["skill_id"],
+                "reason": row["reason"],
+                "expires": exp,
+            }
+        return result
+
+    def list_findings_for_baseline(
+        self,
+        *,
+        skill_ids: list[str] | None = None,
+        project_id: int | None = None,
+        status: str | None = None,
+    ) -> list[dict]:
+        """Collect normalized finding dicts across structured findings tables (plus
+        generic_findings when present) for `baseline write/check`."""
+        items: list[dict] = []
+        for skill_id, row in self.list_structured_findings(
+            skill_ids=skill_ids, project_id=project_id, status=status
+        ):
+            if skill_id == "sca-reachability":
+                title = f"{row.get('package')}@{row.get('version') or '?'}: {row.get('issue') or row.get('cve') or ''}".strip()
+            else:
+                title = row.get("title") or row.get("secret_type") or skill_id
+            items.append(
+                {
+                    "fingerprint": row["fingerprint"],
+                    "skill": skill_id,
+                    "severity": str(row.get("severity") or "").lower(),
+                    "title": str(title),
+                    "status": row.get("status", "open"),
+                    "project_id": row.get("project_id"),
+                }
+            )
+        has_generic = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'generic_findings'"
+        ).fetchone()
+        if has_generic is not None:
+            query = "SELECT project_id, skill_id, fingerprint, title, severity, status FROM generic_findings WHERE 1=1"
+            params: list[object] = []
+            if project_id is not None:
+                query += " AND project_id = ?"
+                params.append(project_id)
+            if status is not None:
+                query += " AND status = ?"
+                params.append(status)
+            if skill_ids:
+                query += f" AND skill_id IN ({','.join('?' * len(skill_ids))})"  # nosec B608 -- fixed placeholders
+                params.extend(skill_ids)
+            for row in self._conn.execute(query, params).fetchall():
+                items.append(
+                    {
+                        "fingerprint": row["fingerprint"],
+                        "skill": row["skill_id"],
+                        "severity": str(row["severity"] or "").lower(),
+                        "title": str(row["title"] or ""),
+                        "status": row["status"],
+                        "project_id": row["project_id"],
+                    }
+                )
+        return items

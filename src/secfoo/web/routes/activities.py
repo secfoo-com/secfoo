@@ -36,6 +36,7 @@ from secfoo.web import (
     sca_dashboard,
     secret_scanning_dashboard,
 )
+from secfoo.web import responsible_ai_dashboard as rai_dashboard
 from secfoo.web import threat_modeling_dashboard as tm_dashboard
 from secfoo.web.templating import severity_rows, templates
 
@@ -145,6 +146,12 @@ def activity_detail(
         secret_dash = (
             secret_scanning_dashboard.build(repo) if skill_id == secret_scanning_dashboard.SKILL_ID else None
         )
+        rai_dash = rai_dashboard.build(repo) if skill_id == rai_dashboard.SKILL_ID else None
+        # A report written before the #131 contract has no structured
+        # dimensions. Keep the generic cards in that case rather than showing
+        # an empty program dashboard in place of useful run statistics.
+        if rai_dash is not None and not rai_dash.systems:
+            rai_dash = None
 
     diagrams_available = _attach_architecture_signals(projects)
     verdict_count = sum(1 for p in projects if p.get("design_verdict"))
@@ -194,6 +201,7 @@ def activity_detail(
         "sca_dash": sca_dash,
         "sast_dash": sast_dash,
         "secret_dash": secret_dash,
+        "rai_dash": rai_dash,
     }
     if dash is not None:
         context["gate_mix_gradient"] = _donut_gradient(dash.gate_mix, _GATE_MIX_COLORS)
@@ -214,6 +222,20 @@ def activity_detail(
         context["secret_severity_gradient"] = _donut_gradient(secret_dash.severity_counts, _SCA_SEVERITY_COLORS)
 
     return templates.TemplateResponse(request, "activities/detail.html", context)
+
+
+@router.get("/activities/responsible-ai-compliance/dimensions")
+def responsible_ai_dimensions(request: Request):
+    """Full dimension view: every finding grouped by the skill's seven
+    dimensions, with the per-system stakes and framework mapping beside it.
+    """
+    with RunRepository() as repo:
+        dash = rai_dashboard.build(repo)
+    return templates.TemplateResponse(
+        request,
+        "activities/responsible_ai_dimensions.html",
+        {"dash": dash, "skill_id": rai_dashboard.SKILL_ID},
+    )
 
 
 @router.get("/activities/security-architecture-review/standards")
@@ -304,6 +326,7 @@ def sast_findings_list(
         findings = by_status.get(status)
         if findings is None:
             findings = [f for f in repo.list_sast_findings(project_id=project_id, status=status, search=q or None) if keep(f)]
+        baseline_map = repo.baseline_map(project_id=project_id)
 
     filters = {
         "project_id": project_id,
@@ -318,6 +341,7 @@ def sast_findings_list(
         {
             "projects": projects,
             "findings": findings,
+            "baseline_map": baseline_map,
             "selected_status": status,
             "selected_project_id": project_id,
             "search": q or "",
@@ -338,12 +362,19 @@ def sast_findings_list(
 def sast_finding_detail(request: Request, fingerprint: str):
     with RunRepository() as repo:
         findings = repo.list_sast_findings()
-    finding = next((f for f in findings if f.fingerprint == fingerprint), None)
+        finding = next((f for f in findings if f.fingerprint == fingerprint), None)
+        baseline_entry = (
+            repo.baseline_map(project_id=finding.project_id).get((finding.project_id, finding.fingerprint))
+            if finding is not None
+            else None
+        )
     if finding is None:
         raise HTTPException(status_code=404, detail="Finding not found")
 
     return templates.TemplateResponse(
-        request, "activities/sast_finding_detail.html", {"finding": finding}
+        request,
+        "activities/sast_finding_detail.html",
+        {"finding": finding, "baseline_entry": baseline_entry},
     )
 
 

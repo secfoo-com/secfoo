@@ -110,7 +110,7 @@ def extract_text(path: Path) -> str:
             return _extract_docx(path)
         if suffix == ".pptx":
             return _extract_pptx(path)
-    except Exception:  # noqa: BLE001 -- broad on purpose: the parsers raise many types; a bad file means ""
+    except Exception:  # broad on purpose: the parsers raise many types; a bad file means ""
         # No file-derived value in the message: the traceback names the parser.
         logger.debug("text extraction failed", exc_info=True)
         return ""

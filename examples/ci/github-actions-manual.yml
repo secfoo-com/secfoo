@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
@@ -28,12 +30,24 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         # Keep going on exit 2 (gate tripped) so the SARIF still uploads.
         run: |
+          diff_args=()
+          if [ -n "${{ github.event.pull_request.base.sha }}" ]; then
+            diff_args+=(--changed-since "${{ github.event.pull_request.base.sha }}" --fail-scope changed)
+          fi
+          baseline_args=()
+          if [ -f .secfoo/baseline.json ]; then
+            baseline_args+=(--baseline .secfoo/baseline.json)
+          fi
           secfoo run --agent api --target . --depth quick --json --rescan \
             --project-name "$GITHUB_REPOSITORY" \
-            --skill sast --skill secret-scanning --fail-on high > secfoo-result.json || echo "code=$?" >> "$GITHUB_OUTPUT"
+            --skill sast --skill secret-scanning --fail-on high \
+            "${diff_args[@]}" "${baseline_args[@]}" > secfoo-result.json || echo "code=$?" >> "$GITHUB_OUTPUT"
 
       - name: Export SARIF
-        run: secfoo findings export --format sarif -o secfoo.sarif
+        run: |
+          export_args=(findings export --format sarif -o secfoo.sarif)
+          [ -f .secfoo/baseline.json ] && export_args+=(--baseline .secfoo/baseline.json)
+          secfoo "${export_args[@]}"
 
       - uses: github/codeql-action/upload-sarif@5895b2c9be147bc7f1c75ce72c5cb577febb1907 # v4
         with:

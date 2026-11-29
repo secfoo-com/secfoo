@@ -254,6 +254,52 @@ text on every request — there is no persistent per-finding lifecycle.
 Findings link to a detail page keyed by `(project, finding ID, type,
 location)` so duplicate rows in a report remain addressable.
 
+### Responsible AI program dashboard
+
+The Responsible AI Compliance activity page
+(`/activities/responsible-ai-compliance`) is **not** the generic SAST-shaped
+findings bar. Its own output contract asks the report for an **AI System
+Profile** (models, providers, what the system decides, who is affected, and
+the stakes tier), a **Findings Register** with `Dimension` and optional
+`Framework` columns instead of `CWE`, a `## Detailed Findings` section whose
+headings are `### [Severity] Fn:`, and a **Dimension Coverage** table with a
+row for each of the seven safeguards — Documentation, Bias & fairness,
+Human oversight, Transparency to end users, Data provenance & consent,
+Framework alignment, and Auditability & recourse. A safeguard with no
+finding is still reported as `adequate` with concrete evidence, never left
+blank.
+
+![Responsible AI program dashboard with the dimension coverage matrix, stakes tiers and AI-BOM cross-check](assets/responsible-ai-dashboard.png)
+
+At run completion secfoo parses that report once and writes the rating and
+the structured dimension/finding rows in the **same transaction** as the run
+row. The dashboard reads the newest successful run per project, so a re-run
+replaces that system's view rather than adding to a historical total. It
+answers four questions the old flat report could not:
+
+- **Which safeguard is failing?** A dimension × project coverage matrix,
+  with missing/partial/adequate cells and a clickable full view at
+  `/activities/responsible-ai-compliance/dimensions` carrying the report's
+  evidence and full finding text.
+- **Which system, and at what stakes?** A per-system list with the report's
+  own stakes tier, models found in code, and overall rating.
+- **Under which framework?** Framework tags (NIST AI RMF function, EU AI Act
+  article/risk class, internal policy ID) are counted and shown on every
+  finding; unmapped findings stay in their dimension.
+- **Does the inventory agree?** When an assessment has an attached AI-BOM,
+  the run brief includes it as reference data and both the assessment page
+  and the dashboard show models found in code but absent from the BOM, and
+  models declared in the BOM that the code does not use. The BOM is a claim,
+  not truth — the panel is a review prompt.
+
+The `/responsible-ai` page keeps the risk-tier mix (high, moderate, low and
+provisional counts) and links to the dimension dashboard. Reports written
+before this contract still produce a rating and finding counts, but their
+CWE column is never relabelled as a dimension; until a contract-shaped run
+exists, the activity page keeps its generic stat cards instead of showing
+an empty matrix. Deleting an assessment keeps the per-run RAI evidence but
+detaches it from the deleted case file.
+
 ### SAST Open/Closed finding identity
 
 The SAST activity dashboard (`/activities/sast`) is the one program view
@@ -324,6 +370,9 @@ stored, even when a report includes more.
 secfoo findings export                       # open findings, every skill, JSON Lines to stdout
 secfoo findings export -s sast --status all  # one skill, open and closed
 secfoo findings export --no-locations -o findings.jsonl   # drop paths/lines/region hashes
+secfoo findings export --format sarif --baseline .secfoo/baseline.json -o findings.sarif
+secfoo findings baseline write .secfoo/baseline.json --reason "Pre-adoption" --expires 2026-12-31
+secfoo findings baseline check .secfoo/baseline.json   # report closed/expired entries to prune
 ```
 
 
@@ -788,6 +837,11 @@ secfoo serve
 
 # AI spend across past runs
 secfoo cost --by skill --since 2026-09-01
+secfoo cost --by model
+
+# Discover models available for installed agents
+secfoo models
+secfoo models --agent claude --refresh
 ```
 
 ### CI gates and machine-readable output
@@ -800,6 +854,10 @@ secfoo run --skill sast --skill secret-scanning --agent api --target . \
 | Flag | Effect |
 |---|---|
 | `--fail-on critical\|high\|medium\|low` | Exit `2` if any run reports a finding at that severity or worse. Counts come from the report contract's `### [SEVERITY] Fn:` headings, not from prose. |
+| `--fail-scope all\|changed` | Controls `--fail-on` filtering for diff-scoped runs: `all` (default) or `changed` (excludes context findings tagged `scope: context`). |
+| `--changed-since <ref>` | Scope review to paths changed since git merge-base with `<ref>`, leaving out-of-scope findings open. Errors before runs if `<ref>` is missing or target is not a git repo. |
+| `--changed-files <path>` | Newline-separated list of changed paths (alternative to `--changed-since`). |
+| `--baseline <path>` | Baseline JSON file (`secfoo findings baseline write`); active matches do not trip `--fail-on`, expired entries are listed and counted again, and dashboard rows show **Accepted in baseline**. |
 | `--max-cost <usd>` | Exit `3` if the summed agent-reported spend for this invocation exceeds the cap. Evaluated after the runs complete. |
 | `--max-input-tokens <n>` | `api` agent only. Checked **before** the model is called: if the assembled prompt (brief + target source) is larger than `n` input tokens, the run fails without sending anything, and the error says how large the prompt was and which limit applied. Token counts come from LiteLLM's tokenizer for the model, or ~4 characters per token when it has none. Falls back to `[agents.api].max_input_tokens`. Other agents read the target themselves, so they warn and ignore it. |
 | `--json` | Write one JSON document to stdout (per-skill status, severity counts, tokens, USD, gate verdicts, resolved exit code); progress and notes go to stderr. Also suppresses the interactive project-name prompt. |
@@ -919,7 +977,8 @@ secfoo assessment delete 1
 
 Responsible AI risk badges in the dashboard are derived automatically from
 an assessment's attached Responsible AI Compliance run (its `Overall risk
-rating` line) rather than set manually, and stay "provisional" until the
+rating` line, stored on the run at completion rather than re-read from the
+Markdown file) rather than set manually, and stay "provisional" until the
 assessment's own status is marked Completed.
 
 ## Configuration (`~/.secfoo/config.toml`)
@@ -930,6 +989,8 @@ wiring each agent CLI separately.
 
 ```bash
 secfoo config init      # writes a starter ~/.secfoo/config.toml
+secfoo config set agents.claude.model claude-sonnet-4-6
+secfoo config get agents.claude.model
 ```
 
 ```toml
@@ -948,9 +1009,18 @@ max_cost_usd = 2.00
 [agents.claude]
 model = "claude-sonnet-4-6"
 
+[skills.secret-scanning]
+model = "claude-haiku-4-5"
+
+[agents.claude.skills.threat-modeling]
+model = "claude-opus-4-6"
+
 [agents.api]
 # Refuse to send a prompt larger than this (see --max-input-tokens).
 max_input_tokens = 150000
+# MCP tool calls per run (default 20; 0 = never offer MCP tools). See the
+# `api` row of the MCP table below.
+tool_call_budget = 20
 
 [[mcp_servers]]
 name = "Atlassian-Rovo-MCP"
@@ -959,39 +1029,49 @@ args = ["-y", "mcp-remote@latest", "https://mcp.atlassian.com/v1/mcp/authv2"]
 hosts = ["wiki.internal.example", "*.atlassian.net"]
 ```
 
+The optional `tools` array (e.g. `["confluence_get_page", "jira_get_issue"]`) lists the tools the `api` agent may call on this server. Without it, only tools the server annotates `readOnlyHint: true` are offered. Other agents ignore it.
+
 The optional `hosts` array specifies hostnames or domain patterns served by this MCP server (e.g. `["wiki.internal.example", "*.atlassian.net"]`). A `*.` pattern matches subdomains only; list the bare domain too if needed. secfoo uses `hosts` to route URL context sources to their likely MCP readers and classify internal enterprise Confluence / Jira URLs.
 
 CLI flags always override `[defaults]`. See
 [`src/secfoo/config.example.toml`](../src/secfoo/config.example.toml) for the
 full reference, including remote HTTP/SSE servers.
 
-`secfoo run --model <model-id>` overrides `[agents.<agent-id>].model` for
-that invocation without changing any CLI global settings. Use the registered
-agent ID (`agent` for Cursor, `agy` for Antigravity). Model IDs must be
-non-empty strings. Claude, Codex, Gemini, Copilot and Cursor receive `--model`;
-Droid and OpenCode receive `-m`. Antigravity and Devin currently warn and ignore model
-selection because no supported model flag is established for these adapters.
-The `api` agent uses the selected model ahead of `SECFOO_API_MODEL`, then its
-existing built-in default. With no selection, CLI commands remain unchanged.
+`secfoo run --model <model-id>` overrides configured defaults for that
+invocation without changing any CLI global settings. Precedence is:
 
-Each run stores the **requested** model (`runs.model`), not a provider-verified
-model identity. It is NULL when no model was selected (including older runs).
-A setting ignored by an unsupported adapter remains a requested label; its
-warning explains that the CLI default was used. Run records do not infer the
-CLI's global default or resolve provider aliases. Use model IDs supported by
-your installed CLI version; an invalid ID is reported by that CLI.
+1. `--model <model-id>`
+2. `[agents.<agent-id>.skills.<skill-id>].model`
+3. `[skills.<skill-id>].model`
+4. `[agents.<agent-id>].model`
+5. The agent CLI's own default (or `SECFOO_API_MODEL` / `openai/gpt-4.1-mini` for `api`)
+
+Use `secfoo models [--agent ID] [--refresh] [--json]` to list available models
+(cached in `~/.secfoo/models.json` for 24 hours). When live discovery is
+available, `secfoo run` validates the requested model up front and suggests
+the three closest IDs on mismatch (pass `--model-unchecked` to bypass; curated-only
+lists warn rather than blocking). Use the registered agent ID (`agent` for
+Cursor, `agy` for Antigravity). Model IDs must be non-empty strings. Claude,
+Codex, Gemini, Copilot and Cursor receive `--model`; Droid and OpenCode receive
+`-m`. Antigravity (`agy`) and Devin (`devin`) do not support model selection and
+fail fast on an explicit `--model`.
+
+Each run stores the **requested** model (`runs.model`), shown in `secfoo list`,
+`secfoo show`, `secfoo run --json`, `secfoo cost --by model`, and the dashboard.
+It is NULL when no model was selected (including older runs). Run records do not
+infer the CLI's global default or resolve provider aliases.
 
 How MCP servers reach each agent varies by what its CLI actually supports:
 
 | Agent | Mechanism |
 |---|---|
 | `claude` | Automatic on every `secfoo run` (`--mcp-config`, scoped to that invocation only — your global Claude config is never touched). These are the only MCP servers loaded during a scan (`--strict-mcp-config`): servers from your global Claude config or from the target's `.mcp.json` are not started |
+| `api` | Automatic on every `secfoo run`: secfoo connects to each server itself (stdio, HTTP or SSE) and offers its tools to the model as function tools. Only tools the server annotates `readOnlyHint: true` are offered, unless the server's entry lists tools by name in `tools = [...]`, which then offers exactly those. At most 20 tool calls per run (`[agents.api].tool_call_budget`; `0` turns tools off) and 5 minutes of tool use, counted from the first tool call. Because every model turn resends the whole conversation, target source included, the tool phase also ends once the input tokens sent so far reach 4× those of the first call, and the model is asked to batch independent lookups into one turn. When any of these limits is reached the model is told the budget is spent and asked to finish the report. `stderr.log` records the number of tool rounds, the input tokens sent in total and which limit ended the tool phase. Results count toward `--max-input-tokens`, and a result over 40,000 characters is cut with a visible marker. Every call (server, tool, arguments, bytes returned) is logged to the run's `stderr.log`, and the log is shown to the model, so the coverage section can only claim pages a tool actually returned |
 | `gemini`, `agent` (Cursor), `codex` | Run `secfoo mcp sync --agent <agent>` (or `secfoo mcp sync` to sync all installed agents) once to register persistently in that tool's own config |
 | `agy` (Antigravity) | `agy 1.5.3` has an `agy mcp` subcommand, but secfoo does not yet automate syncing with agy's configuration |
 | `copilot`, `opencode`, `droid`, `devin` | Not yet automated in `secfoo mcp sync` (planned for follow-up) |
-| `api` | Not supported — direct API adapter has no tool loop |
 
-Existing same-named servers are preserved and skipped to prevent overwriting user edits or credentials. When rotating API keys or tokens (such as `secfoo-memory`), remove the server entry from the agent's config or re-run sync after removing it.
+Existing same-named servers are preserved and skipped to prevent overwriting user edits or credentials. When rotating API keys or tokens (such as `secfoo-memory`), remove the server entry from the agent's config, then run sync again.
 
 ```bash
 secfoo mcp list                    # show what's configured
@@ -1015,9 +1095,9 @@ secfoo memory logout
 
 Once a key is saved, secfoo registers `secfoo-memory` as a default MCP
 server. `secfoo mcp list` shows it next to your own servers. `claude` picks
-it up on every run. For `gemini`, Cursor (`agent`) or `codex`, run
-`secfoo mcp sync --agent <agent>` (or `secfoo mcp sync`) once. The `api` agent has no tool loop,
-so memory doesn't apply to it. When memory is on, the prompt tells the
+it up on every run, and so does the `api` agent. For `gemini`, Cursor
+(`agent`) or `codex`, run `secfoo mcp sync --agent <agent>` (or `secfoo mcp sync`)
+once. When memory is on, the prompt tells the
 agent when to use the three tools (`lookup_patterns`, `get_remediation`,
 `check_false_positive`) and how to phrase a query.
 

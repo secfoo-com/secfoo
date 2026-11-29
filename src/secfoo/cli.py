@@ -21,6 +21,7 @@ from secfoo import cloud as cloud_module
 from secfoo import mcp as mcp_module
 from secfoo import memory as memory_module
 from secfoo.__about__ import __version__
+from secfoo.agents.models import discover_models, validate_model_selection
 from secfoo.agents.registry import ADAPTERS, get_adapter
 from secfoo.aibom import AIBOMParseError, parse_ai_bom
 from secfoo.attachments import infer_attachment_kind
@@ -29,11 +30,25 @@ from secfoo.config import CLOUD_CONFIG_PATH, STORE_DIR, attachment_dir
 from secfoo.context_run import resolve_run_context
 from secfoo.context_sources import ContextSourceError
 from secfoo.cost import format_cost, format_tokens, sum_optional
-from secfoo.report.gitlab import REPORT_TYPES as GITLAB_REPORT_TYPES, findings_to_gitlab
+from secfoo.report.baseline import (
+    BaselineError,
+    check_baseline,
+    load_baseline,
+    write_baseline,
+)
+from secfoo.report.gitlab import REPORT_TYPES as GITLAB_REPORT_TYPES
+from secfoo.report.gitlab import findings_to_gitlab
 from secfoo.report.jsonl import findings_to_jsonl
 from secfoo.report.sarif import findings_to_sarif
 from secfoo.runner import _project_display_name, already_scanned_skills, execute_runs
-from secfoo.settings import CONFIG_PATH, ConfigError, load_config
+from secfoo.settings import (
+    CONFIG_PATH,
+    ConfigError,
+    get_config_value,
+    load_config,
+    resolve_model,
+    set_config_value,
+)
 from secfoo.skills.loader import (
     SkillLoadError,
     load_all_skills,
@@ -42,6 +57,7 @@ from secfoo.skills.loader import (
 )
 from secfoo.skills.renderer import merge_excludes as _merge_excludes
 from secfoo.storage.repository import RunRepository
+from secfoo.targets.diff import ChangedScopeError, load_changed_files
 from secfoo.targets.resolver import TargetResolutionError, resolve_target
 
 app = typer.Typer(name="secfoo", help="AI security review CLI: SAST, secret scanning, SCA, threat modeling and architecture review.")
@@ -55,8 +71,10 @@ cloud_app = typer.Typer(name="cloud", help="Connect to the secfoo enterprise por
 vendor_app = typer.Typer(name="vendor", help="Fetch optional local assets for the dashboard.")
 memory_app = typer.Typer(name="memory", help="Connect to secfoo-memory, the vulnerability pattern service.")
 findings_app = typer.Typer(name="findings", help="Query the structured findings recorded by past runs.")
+baseline_app = typer.Typer(name="baseline", help="Manage accepted findings baselines for CI gates and exports.")
 app.add_typer(mcp_app, name="mcp")
 app.add_typer(memory_app, name="memory")
+findings_app.add_typer(baseline_app, name="baseline")
 app.add_typer(findings_app, name="findings")
 runtime_app = typer.Typer(name="runtime", help="Runtime evidence for SCA findings (opt-in; see docs/REFERENCE.md).")
 app.add_typer(runtime_app, name="runtime")
@@ -182,14 +200,37 @@ EXIT_COST_EXCEEDED = 3
 _SEVERITY_ORDER = ("critical", "high", "medium", "low")
 
 
-def _findings_at_or_above(outcome, threshold: str) -> int:
-    """Count of findings in `outcome` at `threshold` severity or worse."""
-    total = 0
-    for level in _SEVERITY_ORDER:
-        total += getattr(outcome, f"{level}_count", 0)
-        if level == threshold:
-            break
-    return total
+class FailScope(str, Enum):
+    ALL = "all"
+    CHANGED = "changed"
+
+
+def _findings_at_or_above(
+    outcome,
+    threshold: str,
+    *,
+    fail_scope: str = "all",
+    baselined_fingerprints: set[str] | None = None,
+) -> tuple[int, int]:
+    """Return `(counted, excluded_by_baseline)` for findings at `threshold` or worse."""
+    levels = _SEVERITY_ORDER[: _SEVERITY_ORDER.index(threshold) + 1]
+    run_findings = getattr(outcome, "findings", ()) or ()
+    if run_findings and (fail_scope != "all" or baselined_fingerprints is not None):
+        counted = 0
+        excluded = 0
+        for item in run_findings:
+            if item.get("severity") not in levels:
+                continue
+            if fail_scope == "changed" and item.get("scope") == "context":
+                continue
+            fp = item.get("fingerprint") or ""
+            if baselined_fingerprints and fp and fp in baselined_fingerprints:
+                excluded += 1
+                continue
+            counted += 1
+        return counted, excluded
+    total = sum(getattr(outcome, f"{level}_count", 0) for level in levels)
+    return total, 0
 
 
 class AssessmentTypeId(str, Enum):
@@ -314,7 +355,10 @@ def run(
         help="Which agent CLI runs the assessment. Falls back to [defaults].agent in "
         "~/.secfoo/config.toml, then to claude.",
     ),
-    model: str | None = typer.Option(None, "--model", help="Model for this run; overrides [agents.<agent>].model."),
+    model: str | None = typer.Option(None, "--model", help="Model for this run; overrides configured defaults."),
+    model_unchecked: bool = typer.Option(
+        False, "--model-unchecked", help="Skip pre-run model validation against the agent's discovered model list."
+    ),
     depth: DepthId | None = typer.Option(
         None,
         "--depth",
@@ -365,6 +409,25 @@ def run(
         "(critical|high|medium|low). Falls back to [defaults].fail_on in "
         "~/.secfoo/config.toml; unset means findings never fail the command.",
     ),
+    fail_scope: FailScope = typer.Option(
+        FailScope.ALL,
+        "--fail-scope",
+        help="Which findings count toward --fail-on when scanning a diff: "
+        "all (default) or changed (ignore findings tagged scope: context).",
+    ),
+    changed_since: Annotated[str | None, typer.Option(
+        "--changed-since",
+        help="Focus review on paths changed since git ref <ref> (via git diff --merge-base), "
+        "leaving out-of-scope findings open.",
+    )] = None,
+    changed_files: Annotated[Path | None, typer.Option(
+        "--changed-files",
+        help="File containing newline-separated changed paths (for CI runners with precomputed diffs).",
+    )] = None,
+    baseline: Annotated[Path | None, typer.Option(
+        "--baseline",
+        help="JSON baseline file (.secfoo/baseline.json); matching active fingerprints do not trip --fail-on.",
+    )] = None,
     max_cost: float | None = typer.Option(
         None,
         "--max-cost",
@@ -427,6 +490,27 @@ def run(
         err_console.print("[red]Error:[/] pass at least one --skill or --skill-file.")
         raise typer.Exit(code=2)
 
+    if changed_since is not None and changed_files is not None:
+        err_console.print("[red]Error:[/] pass either --changed-since or --changed-files, not both.")
+        raise typer.Exit(code=2)
+
+    changed_file_list: list[str] | None = None
+    if changed_files is not None:
+        try:
+            changed_file_list = load_changed_files(changed_files)
+        except ChangedScopeError as exc:
+            err_console.print(f"[red]Error:[/] {exc}")
+            raise typer.Exit(code=2) from None
+
+    active_baseline: dict = {}
+    expired_baseline: list = []
+    if baseline is not None:
+        try:
+            _, active_baseline, expired_baseline = load_baseline(baseline)
+        except BaselineError as exc:
+            err_console.print(f"[red]Error:[/] {exc}")
+            raise typer.Exit(code=2) from None
+
     _confirm_untrusted_skills(skill_ids, yes=yes, json_output=json_output)
 
     # No --assessment means execute_runs() will auto-create one for this run.
@@ -479,8 +563,44 @@ def run(
     if model is not None and not model.strip():
         err_console.print("[red]Error:[/] --model must be a non-empty string")
         raise typer.Exit(code=1)
-    if model is None:
-        model = file_config.agent_models.get(agent.value)
+
+    adapter_instance = get_adapter(agent.value)
+    resolved_models: dict[str, str | None] = {}
+    cached_available_models = None
+    for s_id in skill_ids:
+        chosen_model, model_source = resolve_model(
+            file_config, agent_id=agent.value, skill_id=s_id, cli_model=model
+        )
+        if chosen_model is not None:
+            if not adapter_instance.accepts_model():
+                if model_source in {"cli", "agent", "agent_skill"}:
+                    err_console.print(
+                        f"[red]Error:[/] Agent {agent.value!r} does not support model selection."
+                    )
+                    raise typer.Exit(code=1)
+                (err_console if json_output else console).print(
+                    f"[yellow]Warning:[/] Agent {agent.value!r} does not support model selection; "
+                    f"ignoring skill default {chosen_model!r}."
+                )
+                chosen_model = None
+            elif not model_unchecked:
+                if cached_available_models is None:
+                    cached_available_models = discover_models(adapter_instance)
+                validation = validate_model_selection(
+                    agent.value,
+                    chosen_model,
+                    models=cached_available_models,
+                    supports_model=adapter_instance.accepts_model(),
+                )
+                if not validation.ok:
+                    err_console.print(f"[red]Error:[/] {validation.message}")
+                    raise typer.Exit(code=1)
+                if validation.is_warning and validation.message:
+                    (err_console if json_output else console).print(f"[yellow]Warning:[/] {validation.message}")
+        resolved_models[s_id] = chosen_model
+
+    unique_models = set(resolved_models.values())
+    uniform_model = next(iter(unique_models)) if len(unique_models) == 1 else model
     if max_input_tokens is None:
         max_input_tokens = file_config.agent_max_input_tokens.get(agent.value)
     if depth is None:
@@ -567,24 +687,29 @@ def run(
 
     with progress:
         try:
-            outcomes = execute_runs(
-                skill_ids=skill_ids,
-                target=target,
-                confluence_urls=run_context.confluence_urls,
-                context_sources=run_context.sources,
-                mcp_servers=file_config.mcp_servers,
-                agent_id=agent.value,
-                model=model,
-                max_input_tokens=max_input_tokens,
-                depth=depth.value,
-                timeout=timeout,
-                on_skill_start=handle_start,
-                on_skill_complete=handle_complete,
-                assessment_id=assessment,
-                exclude_paths=exclude_paths,
-                project_display_name=project_name,
-                assessment_application_id=app_id,
-            )
+            run_kwargs: dict = {
+                "skill_ids": skill_ids,
+                "target": target,
+                "confluence_urls": run_context.confluence_urls,
+                "context_sources": run_context.sources,
+                "mcp_servers": file_config.mcp_servers,
+                "agent_id": agent.value,
+                "model": uniform_model,
+                "max_input_tokens": max_input_tokens,
+                "depth": depth.value,
+                "timeout": timeout,
+                "on_skill_start": handle_start,
+                "on_skill_complete": handle_complete,
+                "assessment_id": assessment,
+                "exclude_paths": exclude_paths,
+                "changed_since": changed_since,
+                "changed_files": changed_file_list,
+                "project_display_name": project_name,
+                "assessment_application_id": app_id,
+            }
+            if len(unique_models) > 1:
+                run_kwargs["models_by_skill"] = resolved_models
+            outcomes = execute_runs(**run_kwargs)
         except TargetResolutionError as exc:
             err_console.print(f"[red]Error:[/] {exc}")
             raise typer.Exit(code=1) from None
@@ -594,16 +719,40 @@ def run(
     total_cost = sum(priced) if priced else None
     unpriced_runs = len(outcomes) - len(priced)
 
+    baselined_fps = set(active_baseline) if baseline is not None else None
+    if baseline is not None:
+        project_ids = {getattr(o, "project_id", None) for o in outcomes if getattr(o, "project_id", None) is not None}
+        if project_ids:
+            with RunRepository() as repo:
+                serialized = [entry.as_dict() for entry in active_baseline.values()]
+                for pid in project_ids:
+                    repo.replace_project_baseline(project_id=pid, entries=serialized)
+
     # Policy gates. Both are evaluated even when a run failed, so the JSON
     # document is complete, but a failed run always wins on exit code (1):
     # a gate verdict computed from a partial scan isn't trustworthy.
     gate_findings = None
     if fail_on is not None:
+        counts_and_excluded = [
+            _findings_at_or_above(
+                o,
+                fail_on.value,
+                fail_scope=fail_scope.value,
+                baselined_fingerprints=baselined_fps,
+            )
+            for o in outcomes
+        ]
+        gate_count = sum(c for c, _ in counts_and_excluded)
+        excluded_count = sum(ex for _, ex in counts_and_excluded)
         gate_findings = {
             "threshold": fail_on.value,
-            "count": sum(_findings_at_or_above(o, fail_on.value) for o in outcomes),
+            "count": gate_count,
+            "passed": gate_count == 0,
         }
-        gate_findings["passed"] = gate_findings["count"] == 0
+        if fail_scope is not FailScope.ALL:
+            gate_findings["scope"] = fail_scope.value
+        if baseline is not None:
+            gate_findings["baselined_excluded"] = excluded_count
     gate_cost = None
     if max_cost is not None:
         gate_cost = {
@@ -632,6 +781,7 @@ def run(
                     "run_uuid": o.run_uuid,
                     "skill_id": o.skill_id,
                     "skill_name": o.skill_name,
+                    "model": o.model,
                     "status": o.status,
                     "failure_reason": o.failure_reason,
                     "exit_code": o.exit_code,
@@ -657,6 +807,15 @@ def run(
             "total_cost_usd": total_cost,
             "unpriced_runs": unpriced_runs,
             "gates": {"findings": gate_findings, "cost": gate_cost},
+            "baseline": (
+                {
+                    "path": str(baseline),
+                    "active_entries": len(active_baseline),
+                    "expired_entries": [e.as_dict() for e in expired_baseline],
+                }
+                if baseline is not None
+                else None
+            ),
             "any_run_failed": any_failed,
             "exit_code": exit_code,
         }
@@ -691,10 +850,25 @@ def run(
             console.print(f"AI spend for this run: [bold]{format_cost(total_cost)}[/]")
         if gate_findings is not None:
             verdict = "[green]passed[/]" if gate_findings["passed"] else "[red]FAILED[/]"
-            console.print(
-                f"Findings gate (--fail-on {gate_findings['threshold']}): {verdict} "
-                f"-- {gate_findings['count']} finding(s) at or above threshold"
+            extra = (
+                f" ({gate_findings['baselined_excluded']} excluded by baseline)"
+                if gate_findings.get("baselined_excluded")
+                else ""
             )
+            scope_note = f", scope={gate_findings['scope']}" if "scope" in gate_findings else ""
+            console.print(
+                f"Findings gate (--fail-on {gate_findings['threshold']}{scope_note}): "
+                f"{verdict} -- {gate_findings['count']} finding(s) at or above threshold{extra}"
+            )
+        if expired_baseline:
+            console.print(
+                f"[yellow]Expired baseline entries ({len(expired_baseline)}, counted again):[/]"
+            )
+            for entry in expired_baseline:
+                console.print(
+                    f"  {entry.fingerprint[:12]}  {entry.skill}  {entry.severity}  "
+                    f"{entry.title} (expired {entry.expires})"
+                )
         if gate_cost is not None:
             verdict = "[green]passed[/]" if gate_cost["passed"] else "[red]FAILED[/]"
             console.print(
@@ -771,6 +945,7 @@ def list_runs(
     table.add_column("Project")
     table.add_column("Skill")
     table.add_column("Agent")
+    table.add_column("Model")
     table.add_column("Status")
     table.add_column("Cost", justify="right")
     table.add_column("Run ID")
@@ -782,6 +957,7 @@ def list_runs(
             r.project_display_name or "",
             r.skill_name,
             r.agent_id,
+            r.model or "-",
             f"[{style}]{r.status}[/]",
             format_cost(r.cost_usd),
             r.run_uuid,
@@ -806,7 +982,8 @@ def show(
         console.print_json(json.dumps(record.__dict__))
         return
 
-    console.print(f"[bold]{record.skill_name}[/] via {record.agent_id} — status: {record.status}")
+    model_part = f" ({record.model})" if record.model else ""
+    console.print(f"[bold]{record.skill_name}[/] via {record.agent_id}{model_part} — status: {record.status}")
     if record.report_path and Path(record.report_path).exists():
         console.print(Path(record.report_path).read_text(encoding="utf-8", errors="replace"))
     else:
@@ -1006,15 +1183,83 @@ def agents() -> None:
     console.print(table)
 
 
+@app.command()
+def models(
+    agent: AgentId | None = typer.Option(None, "--agent", "-a", help="Show models for a specific agent."),
+    refresh: bool = typer.Option(False, "--refresh", help="Bypass the 24h cache and query live sources."),
+    json_output: bool = typer.Option(False, "--json", help="Print available models as JSON."),
+) -> None:
+    """List models available for each installed agent (or for --agent)."""
+    if agent is not None:
+        target_ids = [agent.value]
+    else:
+        target_ids = [aid for aid in ADAPTERS if get_adapter(aid).is_available()]
+
+    payload = []
+    for agent_id in target_ids:
+        adapter_inst = get_adapter(agent_id)
+        supports = adapter_inst.accepts_model()
+        found = discover_models(adapter_inst, refresh=refresh) if supports else []
+        payload.append(
+            {
+                "agent": agent_id,
+                "available": adapter_inst.is_available(),
+                "supports_model": supports,
+                "models": [
+                    {
+                        "id": m.id,
+                        "display_name": m.display_name,
+                        "source": m.source,
+                        "verified_at": m.verified_at,
+                    }
+                    for m in found
+                ],
+            }
+        )
+
+    if json_output:
+        print(json.dumps({"agents": payload}, indent=2))
+        return
+
+    if not payload:
+        console.print(
+            "No agents found on PATH and no API keys set. Pass [bold]--agent <id>[/] to inspect a specific adapter."
+        )
+        return
+
+    table = Table(title="Available models")
+    table.add_column("Agent")
+    table.add_column("Model ID")
+    table.add_column("Display name")
+    table.add_column("Source")
+    for entry in payload:
+        if not entry["supports_model"]:
+            table.add_row(entry["agent"], "-", "Model selection not supported", "none")
+            continue
+        if not entry["models"]:
+            table.add_row(entry["agent"], "-", "No models discovered (set a provider API key or check CLI)", "-")
+            continue
+        for m in entry["models"]:
+            src = m["source"]
+            if src == "curated":
+                ver = f", verified {m['verified_at']}" if m["verified_at"] else ""
+                src_label = f"[yellow]curated (unverified{ver})[/]"
+            else:
+                src_label = f"[green]{src}[/]"
+            table.add_row(entry["agent"], m["id"], m["display_name"] or m["id"], src_label)
+    console.print(table)
+
+
 class CostGroup(str, Enum):
     AGENT = "agent"
     SKILL = "skill"
     PROJECT = "project"
+    MODEL = "model"
 
 
 @app.command()
 def cost(
-    by: CostGroup = typer.Option(CostGroup.AGENT, "--by", help="Group spend by agent, skill, or project."),
+    by: CostGroup = typer.Option(CostGroup.AGENT, "--by", help="Group spend by agent, skill, project, or model."),
     since: str | None = typer.Option(
         None, "--since", help="Only count runs started on or after this date, YYYY-MM-DD.", callback=_validate_date
     ),
@@ -1800,7 +2045,7 @@ def memory_signup(
 
     memory_module.save_memory_config(memory_module.MemoryConfig(api_key=api_key, url=url))
     console.print(f"Saved your secfoo-memory key to {memory_module.MEMORY_CONFIG_PATH}.")
-    console.print("Pattern lookups are now on for claude runs. Opt out per run with [bold]--no-memory[/].")
+    console.print("Pattern lookups are now on for claude and api runs. Opt out per run with [bold]--no-memory[/].")
 
 
 @memory_app.command(name="login")
@@ -1848,7 +2093,7 @@ def memory_status() -> None:
     elif memory_module.memory_server(config) is None:
         console.print(f"[yellow]Disabled in {CONFIG_PATH}[/] ([memory] enabled = false).")
     else:
-        console.print("Pattern lookups: [green]on[/] for claude (gemini/Cursor after `secfoo mcp sync`).")
+        console.print("Pattern lookups: [green]on[/] for claude and api (gemini/Cursor after `secfoo mcp sync`).")
     try:
         info = memory_module.whoami(config)
     except memory_module.MemoryServiceError as exc:
@@ -1860,7 +2105,7 @@ def memory_status() -> None:
 class FindingsSkill(str, Enum):
     SAST = "sast"
     SCA = "sca-reachability"
-    SECRET = "secret-scanning"
+    SECRET = "secret-scanning"  # nosec B105 -- a skill id, not a password
 
 
 class FindingsStatus(str, Enum):
@@ -1923,6 +2168,10 @@ def findings_export(
     runtime_priority: Annotated[bool, typer.Option(
         "--runtime-priority", help="SARIF: raise findings reached in production to level 'error'.",
     )] = False,
+    baseline: Annotated[Path | None, typer.Option(
+        "--baseline",
+        help="Optional baseline JSON file; matching active findings get SARIF baselineState='unchanged' and JSONL baseline metadata.",
+    )] = None,
 ) -> None:
     """Export structured findings (SAST, SCA, secret scanning) as JSONL, SARIF or a GitLab report.
 
@@ -1932,6 +2181,14 @@ def findings_export(
     evidence ("runtime"; in SARIF, properties.secfoo.runtime).
     """
     from secfoo.runtime.developer import RuntimeLookup
+
+    active_baseline: dict = {}
+    if baseline is not None:
+        try:
+            _, active_baseline, _ = load_baseline(baseline)
+        except BaselineError as exc:
+            err_console.print(f"[red]Error:[/] {exc}")
+            raise typer.Exit(code=2) from None
 
     records = []
     with RunRepository() as repo:
@@ -1952,12 +2209,27 @@ def findings_export(
                 record[column] = value
             if skill_id == "sca-reachability" and not no_runtime:
                 record["runtime"] = runtime.as_sarif()
+            fp = str(record.get("fingerprint") or "")
+            if baseline is not None and fp in active_baseline:
+                b_entry = active_baseline[fp]
+                record["baseline"] = {"reason": b_entry.reason or "", "expires": b_entry.expires}
             records.append(record)
     for note in lookup.notes:
         err_console.print(f"[yellow]Note:[/] {note}")
     written = len(records)
     if format is FindingsFormat.SARIF:
-        text = json.dumps(findings_to_sarif(records, runtime_priority=runtime_priority), indent=2, sort_keys=True) + "\n"
+        text = (
+            json.dumps(
+                findings_to_sarif(
+                    records,
+                    runtime_priority=runtime_priority,
+                    baseline_active=baseline is not None,
+                ),
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n"
+        )
     elif format in _GITLAB_REPORT_TYPES:
         report = findings_to_gitlab(
             records, report_type=_GITLAB_REPORT_TYPES[format], start_time=datetime.now(timezone.utc),
@@ -2093,6 +2365,64 @@ def findings_check(
         console.print(f"  {row['fingerprint'][:10]}  {row.get('severity')}  {_finding_title('sca-reachability', row)}"
                       f"  -- {runtime.summary}")
     raise typer.Exit(code=EXIT_RUNTIME_REACHED)
+
+
+@baseline_app.command(name="write")
+def findings_baseline_write(
+    path: Annotated[Path, typer.Argument(help="Destination baseline JSON path (e.g. .secfoo/baseline.json).")],
+    reason: Annotated[str | None, typer.Option("--reason", help="Optional reason applied to recorded entries.")] = None,
+    expires: Annotated[str | None, typer.Option("--expires", help="Optional expiry date (YYYY-MM-DD).")] = None,
+    skill: Annotated[list[FindingsSkill] | None, typer.Option("--skill", "-s", help="Limit to these skills.")] = None,
+    project: Annotated[int | None, typer.Option("--project", help="Limit to one project id.")] = None,
+) -> None:
+    """Write every currently open finding to a JSON baseline file."""
+    with RunRepository() as repo:
+        open_items = repo.list_findings_for_baseline(
+            skill_ids=[s.value for s in skill] or None if skill else None,
+            project_id=project,
+            status="open",
+        )
+    try:
+        baseline = write_baseline(path, open_items, reason=reason, expires=expires)
+    except BaselineError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+    console.print(f"Wrote {len(baseline.entries)} open finding(s) to {path}.")
+
+
+@baseline_app.command(name="check")
+def findings_baseline_check(
+    path: Annotated[Path, typer.Argument(help="Baseline JSON file to check against current finding status.")],
+    json_output: Annotated[bool, typer.Option("--json", help="Print JSON report.")] = False,
+) -> None:
+    """Report baseline entries whose finding is now closed or expired so the file can be pruned."""
+    try:
+        baseline, _, _ = load_baseline(path)
+    except BaselineError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+
+    with RunRepository() as repo:
+        all_items = repo.list_findings_for_baseline(status=None)
+    summary = check_baseline(baseline, all_items)
+    if json_output:
+        print(json.dumps(summary, indent=2))
+        return
+    console.print(
+        f"Baseline {path}: {summary['total']} total, {summary['active']} active, "
+        f"{len(summary['stale_closed'])} closed/missing (prunable), {len(summary['expired'])} expired."
+    )
+    if summary["stale_closed"]:
+        console.print("[yellow]Prunable (closed/missing findings):[/]")
+        for item in summary["stale_closed"]:
+            console.print(f"  {item['fingerprint'][:12]}  {item['skill']}  {item['severity']}  {item['title']}")
+    if summary["expired"]:
+        console.print("[yellow]Expired entries:[/]")
+        for item in summary["expired"]:
+            console.print(
+                f"  {item['fingerprint'][:12]}  {item['skill']}  {item['severity']}  "
+                f"{item['title']} (expired {item['expires']})"
+            )
 
 
 @runtime_app.command(name="ingest")
@@ -2669,6 +2999,36 @@ def config_init(
     console.print(f"Wrote {CONFIG_PATH}. Edit it, then run [bold]secfoo mcp list[/] to confirm.")
 
 
+@config_app.command(name="set")
+def config_set(
+    key: str = typer.Argument(..., help="Dotted key path, e.g. agents.claude.model or skills.sast.model."),
+    value: str = typer.Argument(..., help="Value to set."),
+) -> None:
+    """Set a single value in ~/.secfoo/config.toml without overwriting other settings."""
+    try:
+        path = set_config_value(key, value)
+    except ConfigError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=1) from None
+    console.print(f"Set [bold]{key}[/] = {value!r} in {path}.")
+
+
+@config_app.command(name="get")
+def config_get(
+    key: str = typer.Argument(..., help="Dotted key path, e.g. agents.claude.model."),
+) -> None:
+    """Read a single value from ~/.secfoo/config.toml."""
+    try:
+        value = get_config_value(key)
+    except ConfigError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=1) from None
+    if value is None:
+        err_console.print(f"[yellow]{key} is not set in {CONFIG_PATH}.[/]")
+        raise typer.Exit(code=1)
+    console.print(str(value))
+
+
 @mcp_app.command(name="list")
 def mcp_list() -> None:
     """Show MCP servers configured in ~/.secfoo/config.toml."""
@@ -2715,7 +3075,7 @@ def mcp_sync(
 
     Existing same-named servers are preserved and skipped to prevent overwriting user edits.
     To update credentials after rotating keys (e.g. secfoo-memory), remove the server entry
-    from the agent's config or re-run sync after removing it.
+    from the agent's config, then run sync again.
     """
     try:
         cfg = load_config()
