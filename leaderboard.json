@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-11-29T09:48:29Z",
+  "generated_at": "2026-11-29T09:59:50Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -506,6 +506,31 @@
       "level": null
     },
     {
+      "login": "Shruti070107",
+      "points": 10,
+      "counts": {
+        "hard": 1,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 1,
+      "awards": [
+        {
+          "pr": 208,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/208",
+          "issue": 131,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/131",
+          "issue_title": "Responsible AI: a real output contract and dashboard (per-dimension coverage, framework tier, AI-BOM cross-check) instead of the generic SAST-shaped report",
+          "contributor": "Shruti070107",
+          "merged_at": "2026-11-29T09:59:27Z",
+          "difficulty": "hard",
+          "points": 10
+        }
+      ],
+      "rank": 8,
+      "level": null
+    },
+    {
       "login": "AdithKB",
       "points": 6,
       "counts": {
@@ -527,7 +552,7 @@
           "points": 6
         }
       ],
-      "rank": 8,
+      "rank": 9,
       "level": null
     },
     {
@@ -552,7 +577,7 @@
           "points": 6
         }
       ],
-      "rank": 9,
+      "rank": 10,
       "level": null
     },
     {
@@ -577,7 +602,7 @@
           "points": 6
         }
       ],
-      "rank": 10,
+      "rank": 11,
       "level": null
     },
     {
@@ -602,7 +627,7 @@
           "points": 3
         }
       ],
-      "rank": 11,
+      "rank": 12,
       "level": null
     },
     {
@@ -627,7 +652,7 @@
           "points": 3
         }
       ],
-      "rank": 12,
+      "rank": 13,
       "level": null
     },
     {
@@ -652,7 +677,7 @@
           "points": 3
         }
       ],
-      "rank": 13,
+      "rank": 14,
       "level": null
     },
     {
@@ -677,7 +702,7 @@
           "points": 3
         }
       ],
-      "rank": 14,
+      "rank": 15,
       "level": null
     },
     {
@@ -702,7 +727,7 @@
           "points": 3
         }
       ],
-      "rank": 15,
+      "rank": 16,
       "level": null
     },
     {
@@ -715,7 +740,7 @@
       },
       "merged_prs": 32,
       "awards": [],
-      "rank": 16,
+      "rank": 17,
       "level": null
     },
     {
@@ -728,7 +753,7 @@
       },
       "merged_prs": 9,
       "awards": [],
-      "rank": 17,
+      "rank": 18,
       "level": null
     },
     {
@@ -741,7 +766,7 @@
       },
       "merged_prs": 7,
       "awards": [],
-      "rank": 18,
+      "rank": 19,
       "level": null
     },
     {
@@ -754,7 +779,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 19,
+      "rank": 20,
       "level": null
     },
     {
@@ -767,7 +792,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 20,
+      "rank": 21,
       "level": null
     },
     {
@@ -780,7 +805,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 21,
+      "rank": 22,
       "level": null
     },
     {
@@ -793,11 +818,22 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 22,
+      "rank": 23,
       "level": null
     }
   ],
   "awards": [
+    {
+      "pr": 208,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/208",
+      "issue": 131,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/131",
+      "issue_title": "Responsible AI: a real output contract and dashboard (per-dimension coverage, framework tier, AI-BOM cross-check) instead of the generic SAST-shaped report",
+      "contributor": "Shruti070107",
+      "merged_at": "2026-11-29T09:59:27Z",
+      "difficulty": "hard",
+      "points": 10
+    },
     {
       "pr": 206,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/206",
