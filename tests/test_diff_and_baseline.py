@@ -368,3 +368,17 @@ def test_action_yml_exposes_changed_only_and_baseline_inputs():
     inputs = action["inputs"]
     assert "changed-only" in inputs
     assert "baseline" in inputs
+
+
+def test_model_scope_tag_cannot_downgrade_a_finding_in_a_changed_file():
+    from secfoo.targets.diff import classify_finding_scope
+
+    changed = ["app/a.py"]
+    # The path decides: a `Scope: context` tag on a changed file is ignored.
+    assert classify_finding_scope(["app/a.py"], changed, explicit_scope="context") == "changed"
+    assert classify_finding_scope(["app/b.py"], changed, explicit_scope="changed") == "context"
+    # Without a location the tag is all there is.
+    assert classify_finding_scope([], changed, explicit_scope="context") == "context"
+    assert classify_finding_scope([], changed) == "changed"
+    # A full scan has no context findings.
+    assert classify_finding_scope(["app/b.py"], None, explicit_scope="context") == "changed"

@@ -139,13 +139,18 @@ def classify_finding_scope(
     *,
     explicit_scope: str | None = None,
 ) -> str:
-    """Return `'changed'` or `'context'` for one finding under a scoped run."""
-    if explicit_scope in {"changed", "context"}:
-        return explicit_scope
+    """Return `'changed'` or `'context'` for one finding under a scoped run.
+
+    The finding's own paths decide whenever it has any. The model's
+    `Scope:` tag is used only for a finding without a location: the tag is
+    model output, and text in the scanned PR could otherwise talk it into
+    marking a finding in a changed file as `context`, taking it out of
+    `--fail-scope changed`.
+    """
     if changed_files is None:
         return "changed"
     normalized_paths = [normalize_scope_path(p) for p in paths if normalize_scope_path(p)]
     if not normalized_paths:
-        return "changed"
+        return explicit_scope if explicit_scope in {"changed", "context"} else "changed"
     changed_set = {normalize_scope_path(p) for p in changed_files if normalize_scope_path(p)}
     return "changed" if any(p in changed_set for p in normalized_paths) else "context"
