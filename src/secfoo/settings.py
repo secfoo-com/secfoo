@@ -19,7 +19,7 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib
 
-from secfoo.config import STORE_DIR
+from secfoo.config import STORE_DIR, write_private_text
 
 CONFIG_PATH = STORE_DIR / "config.toml"
 
@@ -329,6 +329,9 @@ def resolve_model(
 
 _KEY_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _TABLE_HEADER_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
+# `[[mcp_servers]]` starts an array-of-tables entry: a key after it belongs to
+# that entry, never to the [table] above it.
+_ARRAY_TABLE_HEADER_RE = re.compile(r"^\s*\[\[([^\[\]]+)\]\]\s*(?:#.*)?$")
 _KV_LINE_RE = re.compile(r"^\s*([A-Za-z0-9_-]+)\s*=")
 _STRING_LEAVES = frozenset({"model", "agent", "depth", "fail_on"})
 _INT_LEAVES = frozenset({"timeout", "max_input_tokens"})
@@ -397,12 +400,14 @@ def set_config_value(key: str, value: str, *, path: Path | None = None) -> Path:
     replaced = False
 
     for line in lines:
-        header_match = _TABLE_HEADER_RE.match(line)
+        array_match = _ARRAY_TABLE_HEADER_RE.match(line)
+        header_match = array_match or _TABLE_HEADER_RE.match(line)
         if header_match:
             if current_table == table_name and not replaced:
                 out.append(assignment)
                 replaced = True
-            current_table = header_match.group(1).strip()
+            name = header_match.group(1).strip()
+            current_table = f"[[{name}]]" if array_match else name
             if current_table == table_name:
                 found_table = True
             out.append(line)
@@ -429,11 +434,12 @@ def set_config_value(key: str, value: str, *, path: Path | None = None) -> Path:
     # Validate before touching the real config file.
     tmp_path = path.with_suffix(".toml.tmp")
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path.write_text(updated_text, encoding="utf-8")
+    # config.toml can hold MCP bearer tokens: write it (and the temp copy)
+    # 0600, atomically, and through a symlink without replacing it.
+    write_private_text(tmp_path, updated_text)
     try:
         load_config(tmp_path)
-    except Exception:
+    finally:
         tmp_path.unlink(missing_ok=True)
-        raise
-    tmp_path.replace(path)
+    write_private_text(path, updated_text)
     return path
