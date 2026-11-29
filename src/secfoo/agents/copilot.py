@@ -68,14 +68,26 @@ to suppress Copilot's native tool from firing in the first place (e.g.
 via `--deny-tool`) -- the tool/skill name isn't known and guessing at it
 without being able to verify the guess isn't worth the risk; cutting the
 resulting preamble downstream is the safer fix.
+
+VERIFIED against the real CLI 1.0.117 on 2026-11-28 (Windows): the flags
+below still exist, piped stdin still works, and `--output-format json` is
+still one JSON object per line with the final answer in an
+`assistant.message` event. 1.0.117 also supports `--usage-output-file`,
+which writes per-model token counts to a JSON file; the JSONL stream only
+reports `prompt_tokens` and premium requests, not output tokens, so the
+adapter reads that file to fill in `Usage`. The CLI bills Copilot plans in
+premium requests / AI credits, not dollars, so `cost_usd` stays None rather
+than pretending one premium request equals one dollar.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
 
-from secfoo.agents.base import AgentAdapter
+from secfoo.agents.base import AgentAdapter, AgentResult, Usage
 
 
 class CopilotAdapter(AgentAdapter):
@@ -89,8 +101,72 @@ class CopilotAdapter(AgentAdapter):
     # CLI still runs one non-interactive turn and exits.
     prompt_via_stdin = True
 
+    # Kept so scripts/record_agent.py can store the exact usage payload the
+    # CLI wrote, alongside stdout/stderr, in the real-transcript fixture.
+    last_usage_payload: dict | None = None
+
+    def _usage_path(self) -> Path:
+        # One file per adapter instance/process: concurrent assessments must
+        # not overwrite each other's token counts.
+        return Path(tempfile.gettempdir()) / f"secfoo-copilot-usage-{os.getpid()}-{id(self)}.json"
+
     def build_command(self, prompt: str, *, workdir: Path) -> list[str]:
-        return [self.binary, *self.model_arguments(), "--output-format", "json", "--allow-all-tools"]
+        return [
+            self.binary,
+            *self.model_arguments(),
+            "--output-format",
+            "json",
+            "--allow-all-tools",
+            "--usage-output-file",
+            str(self._usage_path()),
+        ]
+
+    @staticmethod
+    def usage_from_payload(payload: object) -> Usage:
+        """Token counts from Copilot's `--usage-output-file` JSON (1.0.117).
+
+        `tokenDetails.input` excludes cached tokens; secfoo's `input_tokens`
+        column is the full prompt cost, so add cache read + write. A missing
+        or malformed field stays None (unknown), never 0.
+        """
+        if not isinstance(payload, dict):
+            return Usage()
+        details = payload.get("tokenDetails")
+        if not isinstance(details, dict):
+            return Usage()
+
+        def _count(key: str) -> int | None:
+            value = details.get(key)
+            count = value.get("tokenCount") if isinstance(value, dict) else None
+            return count if isinstance(count, int) and not isinstance(count, bool) else None
+
+        counts = [_count("input"), _count("cache_read"), _count("cache_write")]
+        input_tokens = sum(counts) if all(count is not None for count in counts) else None
+        return Usage(input_tokens=input_tokens, output_tokens=_count("output"))
+
+    def run(
+        self, prompt: str, *, workdir: Path, timeout: int | None = None, prev_commit: str | None = None
+    ) -> AgentResult:
+        usage_path = self._usage_path()
+        usage_path.unlink(missing_ok=True)
+        result = super().run(prompt, workdir=workdir, timeout=timeout, prev_commit=prev_commit)
+        payload: object = None
+        try:
+            if usage_path.is_file():
+                payload = json.loads(usage_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            payload = None
+        finally:
+            usage_path.unlink(missing_ok=True)
+
+        if isinstance(payload, dict):
+            self.last_usage_payload = payload
+            usage = self.usage_from_payload(payload)
+            if result.input_tokens is None:
+                result.input_tokens = usage.input_tokens
+            if result.output_tokens is None:
+                result.output_tokens = usage.output_tokens
+        return result
 
     def extract_report(self, stdout: str) -> str:
         report = None
