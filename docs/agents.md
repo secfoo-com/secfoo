@@ -18,24 +18,28 @@ brackets indicate optional arguments. All CLI processes run in `WORKDIR`.
 | `copilot` | Install via `npm install -g @github/copilot` ([docs](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli)). Authenticate by running `copilot` and using its `/login` command, or set `GH_TOKEN` / `GITHUB_TOKEN` (a fine-grained token with the Copilot Requests permission) for non-interactive use (verified against the real CLI 1.0.117 on 2026-11-29, Windows: `gh auth login` plus `GH_TOKEN` from `gh auth token` worked; see the matrix below). `copilot [--model MODEL] --output-format json --allow-all-tools --usage-output-file PATH` (prompt on stdin). Token counts come from the usage file; premium requests / AI credits are not USD, so `cost_usd` stays unknown. Tools, including writes, are auto-approved: read-only behavior relies on review instructions, not a sandbox. |
 | `droid` | Install via `curl -fsSL https://app.factory.ai/cli \| sh` ([docs](https://docs.factory.ai/cli/getting-started/overview)). Set `FACTORY_API_KEY` for non-interactive use or run `droid` to sign in interactively (checked against official docs on 2026-11-21, not on an installed CLI). `droid exec [-m MODEL] --output-format json --cwd WORKDIR -- PROMPT`. Droid defaults to read-only; a full authenticated secfoo run was not verified in the adapter. |
 | `devin` | Install via `brew install --cask devin-cli` ([docs](https://docs.devin.ai)). Authenticate beforehand with `devin auth login`; credential reuse for headless runs is unverified (install and login checked against official docs on 2026-11-21, not on an installed CLI). `devin -p PROMPT --respect-workspace-trust false --permission-mode auto`. The combined command and an authenticated end-to-end run are unverified; `auto` is documented by the CLI as approving read-only tools. |
+| `opencode` | Install the v2 line with `npm install -g @opencode/cli` ([docs](https://opencode.ai/docs/)); the verified package was `@opencode/cli@2.3.0` on 2026-11-28, Windows x64. The older `opencode-ai` package is v1 and is **not supported**: secfoo checks the installed major version once per run and fails closed with `secfoo needs opencode 2.x (npm install -g @opencode/cli)`. Authenticate for paid providers with `opencode auth login` (or `/connect` in the TUI); the free `opencode/*` models used for verification needed no login. `opencode run --standalone --format json [-m MODEL]` (prompt on stdin). v2 removed the v1 `--pure` and `--dir` flags and ignores the v1 permission env vars: the read-only `permissions` array is shipped in `src/secfoo/agents/opencode-readonly.json`, loaded via `OPENCODE_CONFIG`, and requires `--standalone` to take effect. |
 | `api` | No agent binary is invoked. `litellm` and `langgraph` are installed with secfoo; if importing them fails, reinstall secfoo the way you installed it (`pipx reinstall secfoo` or `pip install --force-reinstall secfoo`). Set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY`. Source files are included in the API prompt. Model selection uses the configured model, then `SECFOO_API_MODEL`, then `openai/gpt-4.1-mini`. MCP servers from `[[mcp_servers]]` (and `secfoo-memory`) are connected by secfoo itself. Only their read-only tools are offered to the model (`readOnlyHint: true`, or the server's `tools = [...]` list), with at most 20 tool calls per run (`[agents.api].tool_call_budget`, `0` turns tools off). The tool phase also stops once the input tokens sent reach 4× the first call's. Each call, the number of rounds and the total input tokens are logged to `stderr.log`. |
-
-`agy` and `devin` do not support adapter model selection; secfoo warns and
-ignores a requested model. Other CLI model flags are shown above.
 
 ## Real-CLI verification matrix (issue #116)
 
 `✓` means checked against a real installed CLI, with the transcript committed
 under `tests/fixtures/agents/<id>/<cli-version>/` and replayed by
-`tests/test_agents/test_copilot_recordings.py`. `—` means not verified yet;
+`tests/test_agents/test_copilot_recordings.py` or
+`tests/test_agents/test_opencode_recordings.py`. `—` means not verified yet;
 the setup notes above still come from help output or documentation only.
-Recordings are redacted by `scripts/record_agent.py`, which refuses to save a
-fixture if a credential-shaped string survives.
+All recordings are made with the single `scripts/record_agent.py`, which drives
+the real secfoo adapter, redacts credentials and local home paths, and refuses
+to save a fixture if a credential-shaped string survives.
 
 | Adapter | CLI version | Date (UTC) | Verifier | Install | Auth | Full non-interactive run | Timeout | Cost/tokens | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `copilot` | 1.0.117 | 2026-11-29 | Shruti070107 | ✓ `npm install -g @github/copilot` | ✓ `gh auth login`, `GH_TOKEN` from `gh auth token`; 401 with an invalid token | ✓ `secret-scanning --depth quick` on `examples/` | ✓ 1s run killed by secfoo | ✓ tokens from `--usage-output-file`; CLI reports credits, not USD | `success.json`, `auth_failure.json`, `timeout.json`, `binary_not_found.json` |
-| `claude`, `agent`, `agy`, `gemini`, `codex`, `droid`, `devin`, `opencode` | — | — | — | — | — | — | — | — | Not verified in this PR; `opencode` is covered separately in upstream PR #207. |
+| `opencode` | 2.3.0 (`@opencode/cli`, Windows x64) | 2026-11-28 | Falguni-105 | ✓ `npm install -g @opencode/cli`; installed package observed | ✓ Free `opencode/*` models needed no login; paid model returned `provider.no-route` | ✓ `secret-scanning --depth quick` on `examples/`, report parsed by `extract_report()` | ✓ 8 s run killed, `status=timeout` | ✓ `step_finish` cost 0; input 46675 / output 3382 tokens | `success.json`, `auth_failure.json`, `timeout.json`, `permission_denied.json`, `flag_drift.json` |
+| `claude`, `agent`, `agy`, `gemini`, `codex`, `droid`, `devin` | — | — | — | — | — | — | — | — | Not verified yet. |
+
+`agy` and `devin` do not support adapter model selection; secfoo warns and
+ignores a requested model. Other CLI model flags are shown above.
 
 `not_configured` is the `api` adapter's status for a missing model key, not a
 CLI adapter status. CLI adapters report a missing binary as `binary_not_found`
@@ -46,6 +50,14 @@ and rejected credentials as `failed`.
 - `binary_not_found`: `binary '<name>' not found on PATH` means the CLI
   was not found. Install it and make its binary available on `PATH`.
   Detection checks the binary, not authentication.
+- OpenCode v2.3.0 ignores the v1 `OPENCODE_CONFIG_CONTENT`/`OPENCODE_PERMISSION`
+  env vars and the v1 `--pure`/`--dir` flags (`flag_drift.json` records the
+  CLI's `Unrecognized flag` errors). With those env vars alone a write tool
+  was observed actually creating `proof.txt`; the shipped v2 `permissions`
+  array plus `--standalone` denied the same write (`permission_denied.json`).
+  secfoo supports only the v2 line: it checks the installed major once per run
+  and fails closed for v1 or an unrecognised version instead of launching with
+  a read-write configuration.
 - Authentication or trust prompts cannot be answered during a run: stdin
   is closed or used for the prompt. Authenticate beforehand. Droid reports
   `Authentication failed` without its key; Devin was observed reporting
@@ -55,7 +67,11 @@ and rejected credentials as `failed`.
 - `timeout`: secfoo kills the process tree. Cursor's headless mode has a
   documented hang; its default timeout is 900 seconds (other CLI adapters
   default to 1800). Antigravity also receives its effective print timeout.
-- `failed`: inspect the error. Gemini can report `IneligibleTierError`;
+  OpenCode's 8-second recording produced `status=timeout` with no report.
+- `failed`: inspect the error. OpenCode v2 reports an unconfigured provider as
+  a stdout JSON event (`provider.no-route`, `Model unavailable: ...`) with an
+  empty stderr; secfoo extracts that message so the reason is not lost. Gemini
+  can report `IneligibleTierError`;
   the adapter suggests Antigravity (`--agent agy`) if it persists. Codex
   reports a failed run if its sandbox rejects commands. Antigravity may
   return empty output or `Error: Agent execution terminated due to error.`;

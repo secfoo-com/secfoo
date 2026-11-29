@@ -1,17 +1,43 @@
-"""OpenCode CLI adapter, tested against opencode 1.18.34.
+"""OpenCode CLI adapter, verified against @opencode/cli 2.3.0 (Windows x64, 2026-11-28).
 
-The non-interactive `run` command reads the prompt from stdin and rejects
-permission requests without --auto. Read-only permissions are configured via
-OPENCODE_CONFIG_CONTENT and OPENCODE_PERMISSION; --pure disables external plugins.
+OpenCode v2 removed the v1 ``--pure`` and ``--dir`` flags (passing either makes
+``run`` print help and exit 1), and moved permissions from the v1 ``permission``
+object to an ordered ``permissions`` array. The CLI only loads an explicit
+config when ``--standalone`` is used; with the shared background server the
+v1 env overrides are ignored and writes are allowed. The read-only policy is
+therefore shipped in ``opencode-readonly.json`` and passed via OPENCODE_CONFIG.
+
+Only the v2 line is supported. A v1 binary would either reject ``--standalone``
+or ignore the v2 read-only config, so ``run()`` checks the installed major once
+and fails closed before launching anything it cannot constrain.
 """
 
 from __future__ import annotations
 
 import json
+import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import ClassVar
 
-from secfoo.agents.base import AgentAdapter, Usage
+from secfoo.agents.base import AgentAdapter, AgentResult, Usage
+
+_VERSION = re.compile(r"\bv?(\d+)\.\d+(?:\.\d+)?\b")
+
+
+def cli_major(binary: str = "opencode") -> int | None:
+    """Return the installed CLI's major version, or None if unreadable."""
+    found = shutil.which(binary)
+    if found is None:
+        return None
+    try:
+        # nosec B603 -- fixed --version argv, binary resolved from PATH; no shell
+        out = subprocess.run([found, "--version"], capture_output=True, text=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = _VERSION.search(f"{out.stdout}\n{out.stderr}")
+    return int(match.group(1)) if match else None
 
 
 def _events(stdout: str):
@@ -24,22 +50,54 @@ def _events(stdout: str):
             yield event
 
 
+def _errors(stdout: str):
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "error" and isinstance(event.get("error"), dict):
+            yield event["error"]
+
+
 class OpenCodeAdapter(AgentAdapter):
     name = "opencode"
     binary = "opencode"
     prompt_via_stdin = True
     model_flag = "-m"
     extra_env: ClassVar[dict[str, str]] = {
-        "OPENCODE_CONFIG_CONTENT": json.dumps(
-            {"permission": {"bash": "deny", "edit": "deny", "webfetch": "deny"}}
-        ),
-        "OPENCODE_PERMISSION": json.dumps({"bash": "deny", "edit": "deny", "webfetch": "deny"}),
+        "OPENCODE_CONFIG": str(Path(__file__).with_name("opencode-readonly.json")),
     }
 
+    def installed_major(self) -> int | None:
+        """Hook so tests can pin the version without invoking a real binary."""
+        return cli_major(self.binary)
+
+    def run(self, prompt: str, *, workdir: Path, timeout: int | None = None, prev_commit: str | None = None) -> AgentResult:
+        if self.is_available():
+            major = self.installed_major()
+            if major != 2:
+                found = f"{major}.x" if major is not None else "an unrecognised version"
+                return AgentResult(
+                    agent=self.name,
+                    exit_code=None,
+                    stdout="",
+                    stderr=(
+                        f"secfoo needs opencode 2.x (npm install -g @opencode/cli); found {found}"
+                    ),
+                    duration_seconds=0.0,
+                    timed_out=False,
+                    status="failed",
+                    raw_report="",
+                )
+        return super().run(prompt, workdir=workdir, timeout=timeout, prev_commit=prev_commit)
+
     def build_command(self, prompt: str, *, workdir: Path) -> list[str]:
+        # --standalone is required for OPENCODE_CONFIG to be applied; cwd is
+        # set by AgentAdapter.run(), so no --dir is needed (v2 has no --dir).
         return [
-            self.binary, "run", "--pure", "--format", "json",
-            "--dir", str(workdir), *self.model_arguments(),
+            self.binary, "run", "--standalone", "--format", "json",
+            *self.model_arguments(),
         ]
 
     def extract_report(self, stdout: str) -> str:
@@ -65,3 +123,12 @@ class OpenCodeAdapter(AgentAdapter):
             output_tokens=total(token.get("output") for token in tokens),
             cost_usd=total(part.get("cost") for part in steps),
         )
+
+    def describe_failure(self, stdout: str, stderr: str) -> str | None:
+        # v2 reports auth/no-route failures as JSON events on stdout with an
+        # empty stderr; surface the CLI's own message instead of a blank error.
+        for error in _errors(stdout):
+            message = error.get("message")
+            if isinstance(message, str) and message:
+                return message
+        return None
