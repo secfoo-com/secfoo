@@ -128,7 +128,7 @@
 </div>
 {% endif %}
 
-{% if not dash and not sca_dash and not sast_dash and not secret_dash and not rai_dash %}
+{% if not dash and not sca_dash and not sast_dash and not secret_dash and not rai_dash and not generic_dash %}
 {# The program dashboards above already have their own severity/disposition
    breakdowns -- a raw severity-count bar here would just be a second,
    less specific cut of the same findings. #}
@@ -147,6 +147,10 @@
   </div>
   {% endfor %}
 </div>
+{% endif %}
+
+{% if generic_dash %}
+{% include "activities/generic_dashboard.html" %}
 {% endif %}
 
 {% if diagrams_available and skill.id != "threat-modeling" %}

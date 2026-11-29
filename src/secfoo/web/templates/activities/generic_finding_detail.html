@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ finding.finding_ref }}: {{ finding.title }} — {{ skill.nav_label }} — secfoo{% endblock %}
+{% block content %}
+<a href="/activities/{{ skill.id }}" class="ds-caption">&larr; Back to {{ skill.nav_label }}</a>
+<span class="ds-overline u-d-block u-mt-4">{{ skill.nav_label }} &middot; {{ finding.finding_ref }}</span>
+<h1>{{ finding.title }}</h1>
+
+<div class="u-d-flex u-gap-2 u-items-center u-flex-wrap u-mt-3">
+  <span class="badge {{ severity_badge_class }}">{{ finding.severity }}</span>
+  {% if finding.status == "open" %}
+  <span class="badge badge--error">Open</span>
+  {% else %}
+  <span class="badge badge--success">Closed</span>
+  {% endif %}
+  {% if finding.cwe %}<span class="badge badge--neutral">{{ finding.cwe }}</span>{% endif %}
+  {% if finding.verdict %}<span class="badge badge--neutral">{{ finding.verdict }}</span>{% endif %}
+  {% if finding.project_display_name %}<span class="ds-caption u-color-text-muted">Project: {{ finding.project_display_name }}</span>{% endif %}
+</div>
+
+<div class="card u-mt-4">
+  <div class="u-d-flex u-gap-6 u-flex-wrap ds-caption u-color-text-muted">
+    <span>First seen: {{ finding.first_seen_at | fmt_time }}</span>
+    <span>Last seen: {{ finding.last_seen_at | fmt_time }}</span>
+    {% if finding.closed_at %}<span>Closed: {{ finding.closed_at | fmt_time }}</span>{% endif %}
+  </div>
+</div>
+
+<div class="card u-mt-6">
+  <div class="markdown-body">
+    {{ body_html | safe }}
+  </div>
+</div>
+{% endblock %}

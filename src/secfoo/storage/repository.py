@@ -45,6 +45,7 @@ def use_db_path(path: Path):
         yield
     finally:
         _default_db_path.reset(token)
+from secfoo.report.generic import extract_generic_report
 from secfoo.report.sast import locations_json, parse_locations
 from secfoo.report.severity import SeverityCounts, extract_overall_risk_rating
 from secfoo.storage.models import (
@@ -53,6 +54,7 @@ from secfoo.storage.models import (
     ContextSourceRecord,
     CostRow,
     ExceptionRecord,
+    GenericFindingRecord,
     OsvLookupRecord,
     PostBuildFindingRecord,
     ProjectRecord,
@@ -131,6 +133,21 @@ SAST_REVIEW_STATUSES = ("confirmed", "false_positive", "accepted_risk")
 # shares the open/closed + first/last-seen columns, which is what lets
 # close_stale_findings and list_structured_findings serve all three.
 _FINDINGS_TABLES = {"sast": "sast_findings", "sca-reachability": "sca_findings", "secret-scanning": "secret_findings"}
+# Built-in skills whose outputs are managed by dedicated dashboards/tables
+# rather than `generic_findings`. Any other skill (including `prompt-review`,
+# `deployment-readiness`, and user-defined custom skills) uses `generic_findings`
+# unless its definition sets `output:` to one of these specialized pipelines.
+SPECIALIZED_FINDINGS_OUTPUTS = frozenset(
+    {
+        "sast",
+        "sca-reachability",
+        "secret-scanning",
+        "security-architecture-review",
+        "threat-modeling",
+        "responsible-ai-compliance",
+        "third-party-risk-assessment",
+    }
+)
 # Findings tables with a location_file column, i.e. ones an incremental
 # scan's file scope can be applied to (see close_stale_findings).
 _FILE_SCOPED_TABLES = frozenset({"sast_findings", "secret_findings"})
@@ -232,6 +249,7 @@ class RunRepository:
         self._conn.commit()
         self._backfill_locations()
         self._backfill_responsible_ai_ratings()
+        self._backfill_generic_findings()
         self._migrate_attachment_kind_check()
         self._migrate_runs_status_check()
 
@@ -283,6 +301,65 @@ class RunRepository:
                     "WHERE id = ? AND locations IS NULL",
                     (locations_json(cell), first_file, first_line, row["id"]),
                 )
+        self._conn.commit()
+
+    def _backfill_generic_findings(self) -> None:
+        """One-time migration (#92): replays existing successful generic runs in
+        chronological order so upgrading an existing DB populates
+        `generic_findings` with accurate open/closed state."""
+        already = self._conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE key = 'generic_findings_backfill_v1'"
+        ).fetchone()
+        if already is not None:
+            return
+        rows = self._conn.execute(
+            "SELECT id, project_id, skill_id, report_path, finished_at, started_at FROM runs "
+            "WHERE status = 'success' AND report_path IS NOT NULL "
+            "ORDER BY started_at ASC, id ASC"
+        ).fetchall()
+        for row in rows:
+            skill_id = row["skill_id"]
+            if skill_id in SPECIALIZED_FINDINGS_OUTPUTS:
+                continue
+            try:
+                text = read_stored_report(row["report_path"])
+            except (OSError, ValueError) as exc:
+                logging.getLogger(__name__).debug("Skipping unreadable report %s: %s", row["report_path"], exc)
+                continue
+            if not text:
+                continue
+            extraction = extract_generic_report(text, skill_id=skill_id)
+            if not extraction.contract_valid and not extraction.findings:
+                continue
+            seen_at = row["finished_at"] or row["started_at"] or _now()
+            seen_fps: list[str] = []
+            for item in extraction.findings:
+                fp = item["fingerprint"]
+                seen_fps.append(fp)
+                self.upsert_generic_finding(
+                    project_id=row["project_id"],
+                    skill_id=skill_id,
+                    fingerprint=fp,
+                    run_id=row["id"],
+                    finding_ref=item["id"],
+                    title=item["title"],
+                    severity=item["severity"],
+                    cwe=item["cwe"],
+                    verdict=item["verdict"],
+                    body=item["body"],
+                    seen_at=seen_at,
+                )
+            self.close_stale_generic_findings(
+                skill_id=skill_id,
+                project_id=row["project_id"],
+                run_id=row["id"],
+                seen_fingerprints=seen_fps,
+                closed_at=seen_at,
+            )
+        self._conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (key, applied_at) VALUES (?, ?)",
+            ("generic_findings_backfill_v1", _now()),
+        )
         self._conn.commit()
 
     def _add_column(self, ddl: str) -> None:
@@ -2178,3 +2255,114 @@ class RunRepository:
                     }
                 )
         return items
+
+    # ---------- Generic findings (#92: custom & contract-based skills) ----------
+
+    def upsert_generic_finding(
+        self,
+        *,
+        project_id: int,
+        skill_id: str,
+        fingerprint: str,
+        run_id: int,
+        finding_ref: str,
+        title: str,
+        severity: str,
+        cwe: str = "",
+        verdict: str = "",
+        body: str = "",
+        seen_at: str | None = None,
+    ) -> None:
+        now = seen_at or _now()
+        self._conn.execute(
+            "INSERT INTO generic_findings "
+            "(project_id, skill_id, fingerprint, finding_ref, title, severity, cwe, verdict, body, "
+            "status, first_seen_run_id, first_seen_at, last_seen_run_id, last_seen_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?) "
+            "ON CONFLICT(project_id, skill_id, fingerprint) DO UPDATE SET "
+            "finding_ref = excluded.finding_ref, title = excluded.title, severity = excluded.severity, "
+            "cwe = excluded.cwe, verdict = excluded.verdict, body = excluded.body, status = 'open', "
+            "last_seen_run_id = excluded.last_seen_run_id, last_seen_at = excluded.last_seen_at, "
+            "closed_in_run_id = NULL, closed_at = NULL",
+            (
+                project_id,
+                skill_id,
+                fingerprint,
+                finding_ref,
+                title,
+                severity,
+                cwe,
+                verdict,
+                body,
+                run_id,
+                now,
+                run_id,
+                now,
+            ),
+        )
+        self._conn.commit()
+
+    def close_stale_generic_findings(
+        self,
+        *,
+        skill_id: str,
+        project_id: int,
+        run_id: int,
+        seen_fingerprints: list[str],
+        closed_at: str | None = None,
+    ) -> None:
+        now = closed_at or _now()
+        query = (
+            "UPDATE generic_findings SET status = 'closed', closed_in_run_id = ?, closed_at = ? "
+            "WHERE project_id = ? AND skill_id = ? AND status = 'open'"
+        )
+        params: list[object] = [run_id, now, project_id, skill_id]
+        if seen_fingerprints:
+            query += f" AND fingerprint NOT IN ({','.join('?' * len(seen_fingerprints))})"  # nosec B608 -- placeholders are ? binds
+            params.extend(seen_fingerprints)
+        self._conn.execute(query, params)
+        self._conn.commit()
+
+    def list_generic_findings(
+        self,
+        *,
+        skill_id: str | None = None,
+        project_id: int | None = None,
+        status: str | None = None,
+        limit: int = 1000,
+    ) -> list[GenericFindingRecord]:
+        query = (
+            "SELECT generic_findings.*, projects.display_name FROM generic_findings "
+            "JOIN projects ON projects.id = generic_findings.project_id WHERE 1=1"
+        )
+        params: list[object] = []
+        if skill_id is not None:
+            query += " AND generic_findings.skill_id = ?"
+            params.append(skill_id)
+        if project_id is not None:
+            query += " AND generic_findings.project_id = ?"
+            params.append(project_id)
+        if status is not None:
+            query += " AND generic_findings.status = ?"
+            params.append(status)
+        query += " ORDER BY generic_findings.last_seen_at DESC, generic_findings.id DESC LIMIT ?"
+        params.append(limit)
+        rows = self._conn.execute(query, params).fetchall()
+        return [self._row_to_finding(GenericFindingRecord, row) for row in rows]
+
+    def get_generic_finding(
+        self, skill_id: str, finding_key: str, *, project_id: int | None = None
+    ) -> GenericFindingRecord | None:
+        base = (
+            "SELECT generic_findings.*, projects.display_name FROM generic_findings "
+            "JOIN projects ON projects.id = generic_findings.project_id "
+            "WHERE generic_findings.skill_id = ?"
+        )
+        params: list[object] = [skill_id]
+        if project_id is not None:
+            base += " AND generic_findings.project_id = ?"
+            params.append(project_id)
+        row = self._conn.execute(base + " AND generic_findings.fingerprint = ? LIMIT 1", [*params, finding_key]).fetchone()
+        if row is None and finding_key.isdigit():
+            row = self._conn.execute(base + " AND generic_findings.id = ? LIMIT 1", [*params, int(finding_key)]).fetchone()
+        return self._row_to_finding(GenericFindingRecord, row) if row is not None else None

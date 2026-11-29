@@ -20,7 +20,9 @@ from datetime import datetime, timezone
 
 from secfoo import cvss
 from secfoo.report.architecture import extract_threat_register_rows
+from secfoo.report.generic import normalize_generic_severity
 from secfoo.report.markdown import section as _extract_section
+from secfoo.skills.loader import load_all_skills
 from secfoo.storage.repository import RunRepository
 from secfoo.web import (
     sast_dashboard,
@@ -206,6 +208,28 @@ def _threat_modeling_findings(repo: RunRepository) -> list[TopFinding]:
     return results
 
 
+def _generic_findings(repo: RunRepository) -> list[TopFinding]:
+    skills = load_all_skills()
+    results = []
+    for f in repo.list_generic_findings(status="open", limit=1000):
+        severity = normalize_generic_severity(f.severity)
+        if severity not in _INCLUDED_SEVERITIES:
+            continue
+        skill = skills.get(f.skill_id)
+        source = skill.nav_label if skill else f.skill_id
+        results.append(
+            TopFinding(
+                source=source,
+                title=f.title,
+                project=f.project_display_name or "-",
+                severity=severity,
+                detail=f.cwe or f.verdict or f.finding_ref,
+                url=f"/activities/{f.skill_id}/findings/{f.fingerprint}",
+            )
+        )
+    return results
+
+
 def build_top_findings(repo: RunRepository, *, limit: int = 15) -> list[TopFinding]:
     findings = [
         *_sast_findings(repo),
@@ -214,6 +238,7 @@ def build_top_findings(repo: RunRepository, *, limit: int = 15) -> list[TopFindi
         *_secret_scanning_findings(repo),
         *_architecture_findings(repo),
         *_threat_modeling_findings(repo),
+        *_generic_findings(repo),
     ]
     findings.sort(key=lambda f: _SEVERITY_RANK.get(f.severity, 0), reverse=True)
     return findings[:limit]
