@@ -83,7 +83,7 @@ than pretending one premium request equals one dollar.
 from __future__ import annotations
 
 import json
-import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -105,10 +105,17 @@ class CopilotAdapter(AgentAdapter):
     # CLI wrote, alongside stdout/stderr, in the real-transcript fixture.
     last_usage_payload: dict | None = None
 
+    _usage_dir: Path | None = None
+
     def _usage_path(self) -> Path:
-        # One file per adapter instance/process: concurrent assessments must
-        # not overwrite each other's token counts.
-        return Path(tempfile.gettempdir()) / f"secfoo-copilot-usage-{os.getpid()}-{id(self)}.json"
+        # A private directory (mkdtemp: 0700, unpredictable name) per run, not
+        # a guessable name in the shared temp dir: another local user could
+        # pre-create that name as a symlink and have the CLI overwrite the
+        # file it points to. One directory per adapter instance also keeps
+        # concurrent assessments from overwriting each other's token counts.
+        if self._usage_dir is None:
+            self._usage_dir = Path(tempfile.mkdtemp(prefix="secfoo-copilot-"))
+        return self._usage_dir / "usage.json"
 
     def build_command(self, prompt: str, *, workdir: Path) -> list[str]:
         return [
@@ -158,6 +165,9 @@ class CopilotAdapter(AgentAdapter):
             payload = None
         finally:
             usage_path.unlink(missing_ok=True)
+            if self._usage_dir is not None:
+                shutil.rmtree(self._usage_dir, ignore_errors=True)
+                self._usage_dir = None
 
         if isinstance(payload, dict):
             self.last_usage_payload = payload
