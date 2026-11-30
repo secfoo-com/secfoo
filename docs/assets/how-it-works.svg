@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 260" width="900" height="260" role="img" aria-labelledby="title desc">
+  <title id="title">How secfoo works</title>
+  <desc id="desc">Six steps: your repo and docs, the skill brief, your coding agent, the report check, the findings tracker, and the dashboard, SARIF and CI.</desc>
+  <style>
+    .box { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1.5; }
+    .end { fill: #f6f8fa; stroke: #14a89c; stroke-width: 2; }
+    .num { fill: #57606a; font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .end-num { fill: #0f8a80; }
+    .label { fill: #1f2328; font: 600 17px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; text-anchor: middle; dominant-baseline: middle; }
+    .arrow { stroke: #57606a; stroke-width: 1.5; fill: none; marker-end: url(#head); }
+    .head { fill: #57606a; }
+    @media (prefers-color-scheme: dark) {
+      .box { fill: #161b22; stroke: #30363d; }
+      .end { fill: #161b22; stroke: #6fd9cc; }
+      .num { fill: #8b949e; }
+      .end-num { fill: #6fd9cc; }
+      .label { fill: #e6edf3; }
+      .arrow { stroke: #8b949e; }
+      .head { fill: #8b949e; }
+    }
+  </style>
+  <defs>
+    <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path class="head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <!-- Row 1, left to right -->
+  <rect class="end" x="20" y="20" width="250" height="80" rx="10"/>
+  <text class="num end-num" x="36" y="42">1</text>
+  <text class="label" x="145" y="63">Your repo + docs</text>
+
+  <rect class="box" x="325" y="20" width="250" height="80" rx="10"/>
+  <text class="num" x="341" y="42">2</text>
+  <text class="label" x="450" y="63">Skill brief</text>
+
+  <rect class="box" x="630" y="20" width="250" height="80" rx="10"/>
+  <text class="num" x="646" y="42">3</text>
+  <text class="label" x="755" y="63">Your coding agent</text>
+
+  <!-- Row 2, right to left -->
+  <rect class="box" x="630" y="160" width="250" height="80" rx="10"/>
+  <text class="num" x="646" y="182">4</text>
+  <text class="label" x="755" y="203">Report check</text>
+
+  <rect class="box" x="325" y="160" width="250" height="80" rx="10"/>
+  <text class="num" x="341" y="182">5</text>
+  <text class="label" x="450" y="203">Findings tracker</text>
+
+  <rect class="end" x="20" y="160" width="250" height="80" rx="10"/>
+  <text class="num end-num" x="36" y="182">6</text>
+  <text class="label" x="145" y="203">Dashboard · SARIF · CI</text>
+
+  <!-- Arrows -->
+  <line class="arrow" x1="270" y1="60" x2="323" y2="60"/>
+  <line class="arrow" x1="575" y1="60" x2="628" y2="60"/>
+  <line class="arrow" x1="755" y1="100" x2="755" y2="158"/>
+  <line class="arrow" x1="630" y1="200" x2="577" y2="200"/>
+  <line class="arrow" x1="325" y1="200" x2="272" y2="200"/>
+</svg>
