@@ -119,11 +119,18 @@ function runWithRequest(fn, { route = "unknown", auth = "unknown", resolve = nul
   });
 }
 
+// Index-based trim: a `/^[-/]+|[-/]+$/` regex is quadratic on long runs of
+// '-' (CodeQL js/polynomial-redos), and job names come from library callers.
+function trimDashesAndSlashes(text) {
+  let start = 0;
+  let end = text.length;
+  while (start < end && (text[start] === "-" || text[start] === "/")) start += 1;
+  while (end > start && (text[end - 1] === "-" || text[end - 1] === "/")) end -= 1;
+  return text.slice(start, end);
+}
+
 function runWithJob(name, fn) {
-  const cleaned = String(name || "")
-    .trim()
-    .replace(JOB_SAFE_RE, "-")
-    .replace(/^[-/]+|[-/]+$/g, "");
+  const cleaned = trimDashesAndSlashes(String(name || "").trim().replace(JOB_SAFE_RE, "-"));
   const route = `job:${(cleaned || "unknown").slice(0, 200)}`;
   return storage.run({ route, auth: "unknown", resolved: true }, fn);
 }

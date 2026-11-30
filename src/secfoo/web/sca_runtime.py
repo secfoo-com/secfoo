@@ -143,6 +143,8 @@ def _coverage(conn, project_id: int) -> tuple[Coverage, list[str], bool]:
                 if isinstance(parsed_routes, dict):
                     distinct_routes.update(str(k) for k in parsed_routes)
             except ValueError:
+                # A corrupt routes_seen_json only loses the "of N routes seen"
+                # note; coverage from the other columns still renders.
                 pass
         start, end = _parse(started), _parse(ended)
         if start and end and end > start:
