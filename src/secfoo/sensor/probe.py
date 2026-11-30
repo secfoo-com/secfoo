@@ -33,6 +33,13 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from secfoo.sensor.context import (
+    FRAMEWORK_HOOK_MODULES,
+    install_framework_hooks,
+    resolve_hit_context,
+    set_route_recorder,
+)
+
 PROBE_VERSION = "0.1.0"
 DEFAULT_FLUSH_SECONDS = 10.0
 WATCHLIST_RECHECK_SECONDS = 30.0
@@ -101,13 +108,23 @@ class Probe:
     def _reset_session(self) -> None:
         self.session_id = str(uuid.uuid4())
         self.started_at = _now()
-        self._hits: dict[tuple, dict] = {}   # (fingerprint, symbol) -> aggregate
+        self._hits: dict[tuple, list] = {}   # (fingerprint, symbol, route, auth) -> aggregate
+        self._routes_seen: dict[str, int] = {}
         self._seen_app_code = set()
         self.dropped = 0
+
+    def record_route(self, route: str) -> None:
+        """Increment request counter for a sanitized route template."""
+        if not self._active or self._broken:
+            return
+        with self._lock:
+            self._routes_seen[route] = self._routes_seen.get(route, 0) + 1
 
     def start(self) -> None:
         try:
             self._load_watchlist(force=True)
+            install_framework_hooks()
+            set_route_recorder(self.record_route)
             if self.backend == "monitoring":
                 self._start_monitoring()
             else:
@@ -146,6 +163,7 @@ class Probe:
             if was_active and locked and not self._broken:
                 self._flush_now()
             self._active = False
+            set_route_recorder(None)
             try:
                 if self._watcher is not None:
                     if self._watcher in sys.meta_path:
@@ -306,16 +324,18 @@ class Probe:
         return path.startswith(self.app_root) and not path.startswith(self._excluded_dirs)
 
     def _record_hit(self, code, watched) -> None:
-        """The hot path: one dict lookup and two stores per watched call.
+        """The hot path: ContextVar lookup + dict increment per watched call.
         Timestamps stay raw floats until flush. No lock: under the GIL a
         lost increment between threads is possible but rare, and a running
         total that's off by one is an acceptable price for not serialising
         the app's threads on every call."""
         symbol, fingerprints = watched
+        route, auth = resolve_hit_context(default_route="unknown")
         now = time.time()
         hits = self._hits
         for fingerprint in fingerprints:
-            agg = hits.get((fingerprint, symbol))
+            key = (fingerprint, symbol, route, auth)
+            agg = hits.get(key)
             if agg is not None:
                 agg[0] += 1
                 agg[2] = now
@@ -324,7 +344,7 @@ class Probe:
             # stack[0] is the watched function itself; the entry frame is the
             # app code that called it. [count, first_seen, last_seen, stack, entry]
             with self._lock:
-                hits.setdefault((fingerprint, symbol), [1, now, now, stack, stack[1] if len(stack) > 1 else None])
+                hits.setdefault(key, [1, now, now, stack, stack[1] if len(stack) > 1 else None])
 
     def _stack_sample(self) -> list[str]:
         """file:line of app frames only (plus nothing else): no locals, no args."""
@@ -344,6 +364,7 @@ class Probe:
         """The session's running totals as #53 events."""
         with self._lock:
             hits = {k: list(v) for k, v in self._hits.items()}
+            routes_seen = dict(sorted(self._routes_seen.items()))
             executed = len(self._seen_app_code)
         session = {
             "type": "session", "id": self.session_id, "language": "python",
@@ -351,16 +372,20 @@ class Probe:
             "started_at": self.started_at, "ended_at": _now(), "sensor_version": PROBE_VERSION,
             "instance": os.environ.get("HOSTNAME") or os.environ.get("COMPUTERNAME") or None,
         }
+        if routes_seen:
+            session["routes_seen"] = routes_seen
         if self.backend == "monitoring":
             total = _count_app_functions(self)
             session["app_functions_total"] = max(total, executed)
             session["app_functions_executed"] = executed
         session = {k: v for k, v in session.items() if v is not None}
         events = [session, *self._loads()]
-        for (fingerprint, symbol), (count, first, last, stack, entry) in sorted(hits.items()):
+        for (fingerprint, symbol, route, auth), (count, first, last, stack, entry) in sorted(hits.items()):
             hit = {"type": "hit", "session": self.session_id, "finding_fingerprint": fingerprint,
-                   "symbol": symbol, "route": "unknown", "count": count, "first_seen": _iso(first),
+                   "symbol": symbol, "route": route, "count": count, "first_seen": _iso(first),
                    "last_seen": _iso(last), "stack_sample": stack, "entry_frame": entry}
+            if auth in {"anonymous", "authenticated"}:
+                hit["auth"] = auth
             events.append({k: v for k, v in hit.items() if v not in (None, [])})
         return events
 
@@ -514,9 +539,10 @@ class _ImportWatcher(importlib.abc.MetaPathFinder):
         self._busy = threading.local()
 
     def find_spec(self, fullname, path=None, target=None):
-        if getattr(self._busy, "on", False) or not self.probe._pending_symbols:
+        is_fw = fullname in FRAMEWORK_HOOK_MODULES
+        if getattr(self._busy, "on", False) or (not is_fw and not self.probe._pending_symbols):
             return None
-        if not any(s == fullname or s.startswith(fullname + ".") for s in self.probe._pending_symbols):
+        if not is_fw and not any(s == fullname or s.startswith(fullname + ".") for s in self.probe._pending_symbols):
             return None
         self._busy.on = True
         try:
@@ -535,7 +561,10 @@ class _ImportWatcher(importlib.abc.MetaPathFinder):
         def exec_module(module):
             original(module)
             try:
-                probe._resolve_pending()
+                if is_fw:
+                    install_framework_hooks(fullname)
+                else:
+                    probe._resolve_pending()
             except Exception as exc:  # noqa: BLE001
                 probe._disable(exc)
 
