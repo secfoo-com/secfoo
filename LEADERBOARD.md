@@ -1,13 +1,13 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-11-30 15:12:17 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-11-30 15:40:14 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
 | # | Contributor | Points | Level | Hard | Medium | Low | Merged PRs |
 |---:|---|---:|---|---:|---:|---:|---:|
 | 1 | [@karthickmk2001](https://github.com/karthickmk2001) | **88** | Silver | 4 | 7 | 2 | 20 |
-| 2 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **36** | Bronze | 3 | 1 | 0 | 4 |
+| 2 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **46** | Bronze | 4 | 1 | 0 | 5 |
 | 3 | [@aaas72](https://github.com/aaas72) | **28** | Bronze | 1 | 3 | 0 | 4 |
 | 4 | [@kushaldave002](https://github.com/kushaldave002) | **18** | — | 0 | 3 | 0 | 3 |
 | 5 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 5 |
@@ -48,6 +48,7 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-11-30 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#210](https://github.com/secfoo-com/secfoo/pull/210) | [#92](https://github.com/secfoo-com/secfoo/issues/92) Dashboard for custom skills: render any skill's output dynamically | hard | +10 |
 | 2026-11-30 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#228](https://github.com/secfoo-com/secfoo/pull/228) | [#69](https://github.com/secfoo-com/secfoo/issues/69) Attribute runtime hits to live traffic (route, auth state) | hard | +10 |
 | 2026-11-29 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#211](https://github.com/secfoo-com/secfoo/pull/211) | [#109](https://github.com/secfoo-com/secfoo/issues/109) CI that stays green: diff-aware PR scans (`--changed-since`) and a findings baseline (`--baseline`) | hard | +10 |
 | 2026-11-29 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#209](https://github.com/secfoo-com/secfoo/pull/209) | [#111](https://github.com/secfoo-com/secfoo/issues/111) Pick any model your agent offers: `secfoo models`, validation before the run, per-skill defaults, model in the dashboard and cost | medium | +6 |
@@ -72,7 +73,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-11-20 | [@aaas72](https://github.com/aaas72) | [#162](https://github.com/secfoo-com/secfoo/pull/162) | [#153](https://github.com/secfoo-com/secfoo/issues/153) Overall risk rating: accept the rating line small models actually write (30 of 32 fresh evaluation runs failed on it) | medium | +6 |
 | 2026-11-20 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | [#158](https://github.com/secfoo-com/secfoo/pull/158) | [#120](https://github.com/secfoo-com/secfoo/issues/120) Docs and packaging drift: `secfoo[api]` extra is obsolete, public version says 0.3.0 while PyPI is 0.3.1, install scripts point at another repo | low | +3 |
 | 2026-11-20 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | [#155](https://github.com/secfoo-com/secfoo/pull/155) | [#154](https://github.com/secfoo-com/secfoo/issues/154) Adversarial harness: record runtime provenance in every live record | low | +3 |
-| 2026-11-20 | [@karthickmk2001](https://github.com/karthickmk2001) | [#149](https://github.com/secfoo-com/secfoo/pull/149) | [#121](https://github.com/secfoo-com/secfoo/issues/121) Run the fuzz harness in CI and extend it to the SARIF/JSONL exporters, the skill loader and the config parser | medium | +6 |
 
 ## Needs a difficulty label
 
