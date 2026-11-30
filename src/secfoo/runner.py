@@ -786,7 +786,12 @@ def _run_single_skill(
                         project_id=project_id,
                         run_id=completed_run.id,
                         report_text=report_text,
-                        close_stale=True,
+                        # A scoped run (--changed-since/--changed-files, or an
+                        # adapter that only sent changed files) did not look at
+                        # the rest of the repo, so it must not close findings
+                        # it never re-checked. Generic findings carry no file
+                        # location to classify against the scope.
+                        close_stale=effective_scan_scope is None,
                     )
                 except Exception:
                     logger.exception("Failed to update generic finding lifecycle for run %s", run_uuid)
