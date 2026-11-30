@@ -503,3 +503,35 @@ CREATE TABLE IF NOT EXISTS runtime_findings (
     last_seen_at   TEXT NOT NULL,
     UNIQUE (project_id, kind, ecosystem, package, version, advisory)
 );
+
+-- #92: tracks one-time data migrations (such as the initial backfill of
+-- generic_findings from pre-existing runs) so they run once and stay idempotent.
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    key        TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);
+
+-- #92: persistent open/closed lifecycle for findings produced by generic /
+-- custom skills following OUTPUT_CONTRACT (anything without its own dedicated
+-- findings table). Keyed by (project_id, skill_id, fingerprint) so different
+-- skills on the same project stay isolated across runs.
+CREATE TABLE IF NOT EXISTS generic_findings (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id        INTEGER NOT NULL REFERENCES projects(id),
+    skill_id          TEXT NOT NULL,
+    fingerprint       TEXT NOT NULL,
+    finding_ref       TEXT NOT NULL,
+    title             TEXT NOT NULL,
+    severity          TEXT NOT NULL,
+    cwe               TEXT NOT NULL DEFAULT '',
+    verdict           TEXT NOT NULL DEFAULT '',
+    body              TEXT NOT NULL DEFAULT '',
+    status            TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+    first_seen_run_id INTEGER NOT NULL REFERENCES runs(id),
+    first_seen_at     TEXT NOT NULL,
+    last_seen_run_id  INTEGER NOT NULL REFERENCES runs(id),
+    last_seen_at      TEXT NOT NULL,
+    closed_in_run_id  INTEGER REFERENCES runs(id),
+    closed_at         TEXT,
+    UNIQUE (project_id, skill_id, fingerprint)
+);

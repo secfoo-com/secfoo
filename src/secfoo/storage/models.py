@@ -256,6 +256,28 @@ class SecretFindingRecord:
 
 
 @dataclass(frozen=True)
+class GenericFindingRecord:
+    id: int
+    project_id: int
+    skill_id: str
+    fingerprint: str
+    finding_ref: str
+    title: str
+    severity: str
+    cwe: str
+    verdict: str
+    body: str
+    status: str
+    first_seen_run_id: int
+    first_seen_at: str
+    last_seen_run_id: int
+    last_seen_at: str
+    closed_in_run_id: int | None
+    closed_at: str | None
+    project_display_name: str | None = None
+
+
+@dataclass(frozen=True)
 class CostRow:
     label: str
     runs: int

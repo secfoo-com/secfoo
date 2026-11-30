@@ -30,6 +30,7 @@ from secfoo.context_sources import ContextSource
 from secfoo.report import sca as sca_report
 from secfoo.report import secret_scanning as secret_report
 from secfoo.report.context_coverage import CoverageRecord, coverage_for_run
+from secfoo.report.generic import extract_generic_report
 from secfoo.report.markdown import (
     MalformedReportError,
     detail_blocks,
@@ -48,7 +49,7 @@ from secfoo.settings import MCPServerConfig
 from secfoo.skills.loader import load_skill
 from secfoo.skills.renderer import TargetContext, render_prompt
 from secfoo.stack import Stack, detect_stack, language_for_ecosystem, language_for_path
-from secfoo.storage.repository import RunRepository
+from secfoo.storage.repository import SPECIALIZED_FINDINGS_OUTPUTS, RunRepository
 from secfoo.targets.diff import (
     classify_finding_scope,
     extract_scope_by_id,
@@ -400,6 +401,44 @@ def _mark_run_crashed(repo: RunRepository, run_uuid: str, *, duration_seconds: f
 STRUCTURED_FINDINGS_SKILLS = frozenset({SAST_SKILL_ID, SCA_SKILL_ID, SECRET_SKILL_ID})
 
 
+def update_generic_findings(
+    repo: RunRepository,
+    *,
+    skill_id: str,
+    project_id: int,
+    run_id: int,
+    report_text: str,
+    close_stale: bool = True,
+) -> None:
+    """Persist structured findings for a generic OUTPUT_CONTRACT skill (#92)."""
+    extraction = extract_generic_report(report_text, skill_id=skill_id)
+    if not extraction.contract_valid and not extraction.findings:
+        return
+    seen_fingerprints: list[str] = []
+    for item in extraction.findings:
+        fp = item["fingerprint"]
+        seen_fingerprints.append(fp)
+        repo.upsert_generic_finding(
+            project_id=project_id,
+            skill_id=skill_id,
+            fingerprint=fp,
+            run_id=run_id,
+            finding_ref=item["id"],
+            title=item["title"],
+            severity=item["severity"],
+            cwe=item["cwe"],
+            verdict=item["verdict"],
+            body=item["body"],
+        )
+    if close_stale:
+        repo.close_stale_generic_findings(
+            skill_id=skill_id,
+            project_id=project_id,
+            run_id=run_id,
+            seen_fingerprints=seen_fingerprints,
+        )
+
+
 def update_structured_findings(
     repo: RunRepository,
     *,
@@ -436,6 +475,11 @@ def update_structured_findings(
         update_secret_findings(
             repo, project_id=project_id, run_id=run_id, report_text=report_text, workdir=workdir, stack=stack,
             scan_scope=scan_scope, close_stale=close_stale,
+        )
+    elif skill_id not in SPECIALIZED_FINDINGS_OUTPUTS:
+        update_generic_findings(
+            repo, skill_id=skill_id, project_id=project_id, run_id=run_id,
+            report_text=report_text, close_stale=close_stale,
         )
 
 
@@ -733,6 +777,24 @@ def _run_single_skill(
                     )
                 except Exception:
                     logger.exception("Failed to update %s finding lifecycle for run %s", skill.id, run_uuid)
+            if skill.id not in SPECIALIZED_FINDINGS_OUTPUTS:
+                try:
+                    completed_run = repo.get_run(run_uuid)
+                    update_generic_findings(
+                        repo,
+                        skill_id=skill.id,
+                        project_id=project_id,
+                        run_id=completed_run.id,
+                        report_text=report_text,
+                        # A scoped run (--changed-since/--changed-files, or an
+                        # adapter that only sent changed files) did not look at
+                        # the rest of the repo, so it must not close findings
+                        # it never re-checked. Generic findings carry no file
+                        # location to classify against the scope.
+                        close_stale=effective_scan_scope is None,
+                    )
+                except Exception:
+                    logger.exception("Failed to update generic finding lifecycle for run %s", run_uuid)
             run_findings = _extract_run_findings(
                 output_type=output_type,
                 skill_id=skill.id,

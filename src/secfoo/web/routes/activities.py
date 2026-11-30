@@ -27,11 +27,14 @@ from secfoo.report.architecture import (
     extract_mermaid_diagram,
     split_design_verdict,
 )
+from secfoo.report.generic import normalize_generic_severity
+from secfoo.report.markdown import render_report_html
 from secfoo.skills.loader import SkillLoadError, load_skill
 from secfoo.storage.repository import RunRepository
 from secfoo.web import architecture_dashboard as arch_dashboard
 from secfoo.web import (
     finding_filters,
+    generic_dashboard,
     sast_dashboard,
     sca_dashboard,
     secret_scanning_dashboard,
@@ -124,34 +127,96 @@ def _donut_gradient(counts: dict[str, int], color_map: dict[str, str]) -> str:
     return ", ".join(segments)
 
 
+# Keyed by built-in skill_id (#92): custom skills declaring `output: sast`
+# (etc.) route to the generic dashboard instead so they never display the
+# built-in SAST/SCA/secret skill's data.
+_SPECIALIZED_DASHBOARDS: dict[str, tuple[str, object]] = {
+    arch_dashboard.SKILL_ID: ("dash", arch_dashboard.build),
+    tm_dashboard.SKILL_ID: ("tm_dash", tm_dashboard.build),
+    sca_dashboard.SKILL_ID: ("sca_dash", sca_dashboard.build),
+    sast_dashboard.SKILL_ID: ("sast_dash", sast_dashboard.build),
+    secret_scanning_dashboard.SKILL_ID: ("secret_dash", secret_scanning_dashboard.build),
+}
+_NON_GENERIC_OUTPUTS = frozenset(
+    {*_SPECIALIZED_DASHBOARDS, rai_dashboard.SKILL_ID, "third-party-risk-assessment"}
+)
+
+
+def _filter_generic_findings(
+    findings: list,
+    *,
+    project_id: int | None,
+    severity: str,
+    verdict: str,
+    search: str,
+) -> list:
+    needle = search.lower()
+    result = []
+    for f in findings:
+        if project_id is not None and f.project_id != project_id:
+            continue
+        if severity and normalize_generic_severity(f.severity) != severity:
+            continue
+        if verdict and f.verdict.lower() != verdict.lower():
+            continue
+        if needle and not any(
+            needle in field.lower()
+            for field in (f.title, f.cwe, f.verdict, f.finding_ref, f.project_display_name or "")
+        ):
+            continue
+        result.append(f)
+    return result
+
+
 @router.get("/activities/{skill_id}")
 def activity_detail(
     request: Request,
     skill_id: str,
     diagram_project: int | None = None,
     stride_project: int | None = None,
+    status: str = "open",
+    severity: str | None = None,
+    verdict: str | None = None,
+    project_id: str | None = None,
+    q: str | None = None,
 ):
     try:
         skill = load_skill(skill_id)
     except SkillLoadError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    built: dict[str, object] = {
+        "dash": None,
+        "tm_dash": None,
+        "sca_dash": None,
+        "sast_dash": None,
+        "secret_dash": None,
+        "rai_dash": None,
+        "generic_dash": None,
+    }
     with RunRepository() as repo:
         projects = repo.activity_summary_by_project(skill_id)
-        severity = repo.activity_severity_totals(skill_id)
-        dash = arch_dashboard.build(repo) if skill_id == arch_dashboard.SKILL_ID else None
-        tm_dash = tm_dashboard.build(repo) if skill_id == tm_dashboard.SKILL_ID else None
-        sca_dash = sca_dashboard.build(repo) if skill_id == sca_dashboard.SKILL_ID else None
-        sast_dash = sast_dashboard.build(repo) if skill_id == sast_dashboard.SKILL_ID else None
-        secret_dash = (
-            secret_scanning_dashboard.build(repo) if skill_id == secret_scanning_dashboard.SKILL_ID else None
-        )
-        rai_dash = rai_dashboard.build(repo) if skill_id == rai_dashboard.SKILL_ID else None
-        # A report written before the #131 contract has no structured
-        # dimensions. Keep the generic cards in that case rather than showing
-        # an empty program dashboard in place of useful run statistics.
-        if rai_dash is not None and not rai_dash.systems:
-            rai_dash = None
+        severity_totals = repo.activity_severity_totals(skill_id)
+        spec = _SPECIALIZED_DASHBOARDS.get(skill_id)
+        if spec is not None:
+            ctx_key, builder = spec
+            built[ctx_key] = builder(repo)
+        elif skill_id == rai_dashboard.SKILL_ID:
+            rai_dash = rai_dashboard.build(repo)
+            # A report written before the #131 contract has no structured
+            # dimensions. Keep the generic cards in that case rather than showing
+            # an empty program dashboard in place of useful run statistics.
+            built["rai_dash"] = rai_dash if rai_dash.systems else None
+        elif skill_id not in _NON_GENERIC_OUTPUTS:
+            built["generic_dash"] = generic_dashboard.build(repo, skill_id)
+
+    dash = built["dash"]
+    tm_dash = built["tm_dash"]
+    sca_dash = built["sca_dash"]
+    sast_dash = built["sast_dash"]
+    secret_dash = built["secret_dash"]
+    rai_dash = built["rai_dash"]
+    generic_dash = built["generic_dash"]
 
     diagrams_available = _attach_architecture_signals(projects)
     verdict_count = sum(1 for p in projects if p.get("design_verdict"))
@@ -178,9 +243,13 @@ def activity_detail(
     context = {
         "skill": skill,
         "projects": projects,
-        "severity": severity,
+        "severity": severity_totals,
         "severity_rows": severity_rows(
-            severity.critical, severity.high, severity.medium, severity.low, severity.info
+            severity_totals.critical,
+            severity_totals.high,
+            severity_totals.medium,
+            severity_totals.low,
+            severity_totals.info,
         ),
         "run_count": sum(p["run_count"] for p in projects),
         "diagrams_available": diagrams_available,
@@ -202,6 +271,7 @@ def activity_detail(
         "sast_dash": sast_dash,
         "secret_dash": secret_dash,
         "rai_dash": rai_dash,
+        "generic_dash": generic_dash,
     }
     if dash is not None:
         context["gate_mix_gradient"] = _donut_gradient(dash.gate_mix, _GATE_MIX_COLORS)
@@ -220,6 +290,50 @@ def activity_detail(
         context["sast_cvss_gradient"] = _donut_gradient(sast_dash.cvss_band_counts, _SAST_CVSS_COLORS)
     if secret_dash is not None:
         context["secret_severity_gradient"] = _donut_gradient(secret_dash.severity_counts, _SCA_SEVERITY_COLORS)
+    if generic_dash is not None:
+        selected_status = "closed" if status == "closed" else "open"
+        selected_project_id = finding_filters.parse_project_id(project_id)
+        selected_severity = normalize_generic_severity(severity) if severity else ""
+        selected_verdict = (verdict or "").strip()
+        search = (q or "").strip()
+        filtered_open = _filter_generic_findings(
+            generic_dash.open_findings,
+            project_id=selected_project_id,
+            severity=selected_severity,
+            verdict=selected_verdict,
+            search=search,
+        )
+        filtered_closed = _filter_generic_findings(
+            generic_dash.closed_findings,
+            project_id=selected_project_id,
+            severity=selected_severity,
+            verdict=selected_verdict,
+            search=search,
+        )
+        generic_filters = {
+            "project_id": selected_project_id,
+            "severity": selected_severity,
+            "verdict": selected_verdict,
+            "q": search,
+        }
+        context.update(
+            {
+                "generic_severity_gradient": _donut_gradient(
+                    generic_dash.severity_counts, generic_dash.severity_color_map
+                ),
+                "generic_selected_status": selected_status,
+                "generic_selected_project_id": selected_project_id,
+                "generic_selected_severity": selected_severity,
+                "generic_selected_verdict": selected_verdict,
+                "generic_search": search,
+                "generic_open_count": len(filtered_open),
+                "generic_closed_count": len(filtered_closed),
+                "generic_findings": filtered_closed if selected_status == "closed" else filtered_open,
+                "generic_open_query": finding_filters.query_string(status="open", **generic_filters),
+                "generic_closed_query": finding_filters.query_string(status="closed", **generic_filters),
+                "generic_filters_active": any(v not in (None, "") for v in generic_filters.values()),
+            }
+        )
 
     return templates.TemplateResponse(request, "activities/detail.html", context)
 
@@ -508,4 +622,30 @@ def secret_scanning_finding_detail(request: Request, key: str):
 
     return templates.TemplateResponse(
         request, "activities/secret_scanning_finding_detail.html", {"finding": finding}
+    )
+
+
+@router.get("/activities/{skill_id}/findings/{finding_id}")
+def generic_finding_detail(request: Request, skill_id: str, finding_id: str):
+    """Detail view for a single finding stored in `generic_findings` (#92)."""
+    try:
+        skill = load_skill(skill_id)
+    except SkillLoadError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    with RunRepository() as repo:
+        finding = repo.get_generic_finding(skill_id, finding_id)
+    if finding is None:
+        raise HTTPException(status_code=404, detail="Finding not found")
+
+    _, _, badge_class = generic_dashboard.style_for_severity(finding.severity)
+    return templates.TemplateResponse(
+        request,
+        "activities/generic_finding_detail.html",
+        {
+            "skill": skill,
+            "finding": finding,
+            "severity_badge_class": badge_class,
+            "body_html": render_report_html(finding.body),
+        },
     )

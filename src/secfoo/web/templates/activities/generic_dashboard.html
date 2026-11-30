@@ -1,0 +1,146 @@
+{# Dynamic dashboard for any skill following the generic OUTPUT_CONTRACT (#92). #}
+{% from "_macros.html" import info_tip %}
+
+{% if generic_dash.contract_warnings %}
+<div class="alert alert--warning u-mt-6" role="status">
+  <div>
+    <strong>Report did not follow the output contract</strong> for
+    {% for w in generic_dash.contract_warnings %}{{ w.project }}{% if w.run_uuid %} (<a href="/runs/{{ w.run_uuid }}">inspect run</a>){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}.
+  </div>
+</div>
+{% endif %}
+
+<div class="stat-card-grid u-mt-6">
+  <div class="stat-card">
+    <span class="stat-card__value">{{ generic_dash.open_count }}</span>
+    <span class="stat-card__label">Open findings</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-card__value">{{ generic_dash.closed_count }}</span>
+    <span class="stat-card__label">Closed findings</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-card__value">{{ generic_dash.rated_projects }}</span>
+    <span class="stat-card__label">Projects with overall rating</span>
+  </div>
+</div>
+
+<div class="u-d-grid u-cols-3fr-2fr u-gap-6 u-mt-6">
+  <div class="card has-info">
+    {% call info_tip("Findings by severity") %}
+    <p>Severity breakdown across currently open findings for this skill.</p>
+    <p>Custom severity labels defined by the skill appear as their own buckets.</p>
+    {% endcall %}
+    <h4 class="card__title">Findings by severity</h4>
+    <div class="donut-row u-mt-4">
+      <div class="donut" data-donut-gradient="{{ generic_severity_gradient }}">
+        <div class="donut__hole">{{ generic_dash.open_count }}</div>
+      </div>
+      <div class="donut-legend">
+        {% for bucket in generic_dash.severity_buckets %}
+        <span class="donut-legend__item"><span class="donut-legend__dot {{ bucket.dot_class }}"></span>{{ bucket.label }} ({{ bucket.count }})</span>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h4 class="card__title">Overall risk rating distribution</h4>
+    {% if generic_dash.rating_distribution %}
+    <div class="u-mt-4">
+      {% for row in generic_dash.rating_distribution %}
+      <div class="conformance-bar">
+        <span class="conformance-bar__label"><span class="badge {{ row.badge_class }}">{{ row.label }}</span></span>
+        <div class="conformance-bar__track">
+          <div class="conformance-bar__fill conformance-bar__fill--partial" data-bar-width="{{ row.pct }}"></div>
+        </div>
+        <span class="conformance-bar__value">{{ row.count }} ({{ row.pct }}%)</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="ds-body-sm u-color-text-muted u-mt-4">No overall risk ratings parsed from completed runs yet.</p>
+    {% endif %}
+  </div>
+</div>
+
+{% if generic_dash.run_trend %}
+<div class="card u-mt-6">
+  <h4 class="card__title">Findings trend (newest {{ generic_dash.run_trend | length }} run{% if generic_dash.run_trend | length != 1 %}s{% endif %})</h4>
+  <div class="u-mt-4">
+    {% for pt in generic_dash.run_trend %}
+    <div class="conformance-bar">
+      <span class="conformance-bar__label"><a href="/runs/{{ pt.run_uuid }}">{{ pt.started_at | fmt_time }}</a></span>
+      <div class="conformance-bar__track">
+        <div class="conformance-bar__fill {% if pt.total > 0 %}conformance-bar__fill--non-conformant{% else %}conformance-bar__fill--conformant{% endif %}" data-bar-width="{{ pt.bar_pct }}"></div>
+      </div>
+      <span class="conformance-bar__value">{{ pt.total }} finding{% if pt.total != 1 %}s{% endif %} ({{ pt.status }})</span>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<div class="u-mt-8" id="findings">
+  <h2>Findings register</h2>
+  <div class="segmented u-mt-4">
+    <a class="segmented__option" {% if generic_selected_status == 'open' %}aria-selected="true"{% endif %} href="/activities/{{ skill.id }}?{{ generic_open_query }}">Open ({{ generic_open_count }})</a>
+    <a class="segmented__option" {% if generic_selected_status == 'closed' %}aria-selected="true"{% endif %} href="/activities/{{ skill.id }}?{{ generic_closed_query }}">Closed ({{ generic_closed_count }})</a>
+  </div>
+
+  <form method="get" action="/activities/{{ skill.id }}" class="filter-bar u-mt-4">
+    <input type="hidden" name="status" value="{{ generic_selected_status }}">
+    <select class="select" name="project_id" data-autosubmit aria-label="Filter by project">
+      <option value="">All projects</option>
+      {% for p in projects %}
+      <option value="{{ p.project_id }}" {% if generic_selected_project_id == p.project_id %}selected{% endif %}>{{ p.project_display_name }}</option>
+      {% endfor %}
+    </select>
+    <select class="select" name="severity" data-autosubmit aria-label="Filter by severity">
+      <option value="">All severities</option>
+      {% for value, label in generic_dash.severity_filter_options %}
+      <option value="{{ value }}" {% if generic_selected_severity == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <select class="select" name="verdict" data-autosubmit aria-label="Filter by verdict">
+      <option value="">All verdicts</option>
+      {% for v in generic_dash.verdict_filter_options %}
+      <option value="{{ v }}" {% if generic_selected_verdict|lower == v|lower %}selected{% endif %}>{{ v }}</option>
+      {% endfor %}
+    </select>
+    <input class="input" type="search" name="q" placeholder="Search title, CWE, verdict..." value="{{ generic_search }}" aria-label="Search findings">
+    <div class="filter-bar__actions">
+      <button class="btn btn--outline btn--sm" type="submit">Apply</button>
+      {% if generic_filters_active %}<a class="ds-caption" href="/activities/{{ skill.id }}?status={{ generic_selected_status }}">Clear filters</a>{% endif %}
+    </div>
+  </form>
+
+  {% if generic_findings %}
+  <div class="table-wrap u-mt-4">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>ID</th><th>Title</th><th>Project</th><th>Severity</th><th>CWE</th><th>Verdict</th><th>Last seen</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in generic_findings %}
+        <tr class="run-row" data-href="/activities/{{ skill.id }}/findings/{{ f.fingerprint }}" tabindex="0">
+          <td><code>{{ f.finding_ref }}</code></td>
+          <td>{{ f.title }}</td>
+          <td>{{ f.project_display_name or "-" }}</td>
+          <td><span class="badge badge--neutral">{{ f.severity }}</span></td>
+          <td>{{ f.cwe or "—" }}</td>
+          <td>{{ f.verdict or "—" }}</td>
+          <td>{{ f.last_seen_at | fmt_time }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="alert alert--info u-mt-4" role="status">
+    <div>No {{ generic_selected_status }} findings{% if generic_filters_active %} match these filters. <a href="/activities/{{ skill.id }}?status={{ generic_selected_status }}">Clear filters</a>{% else %} yet.{% endif %}</div>
+  </div>
+  {% endif %}
+</div>

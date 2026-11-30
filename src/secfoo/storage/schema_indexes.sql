@@ -16,3 +16,5 @@ CREATE INDEX IF NOT EXISTS idx_rai_dimensions_project ON rai_dimensions(project_
 CREATE INDEX IF NOT EXISTS idx_rai_dimensions_run ON rai_dimensions(run_id);
 CREATE INDEX IF NOT EXISTS idx_rai_findings_project ON rai_findings(project_id, run_id);
 CREATE INDEX IF NOT EXISTS idx_rai_findings_dimension ON rai_findings(dimension);
+CREATE INDEX IF NOT EXISTS idx_generic_findings_skill_status ON generic_findings(skill_id, status);
+CREATE INDEX IF NOT EXISTS idx_generic_findings_project_skill ON generic_findings(project_id, skill_id, status);
