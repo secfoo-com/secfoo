@@ -2,11 +2,10 @@
   <img src="https://raw.githubusercontent.com/secfoo-com/secfoo/main/docs/assets/terminal.gif" alt="secfoo run on OWASP NodeGoat: SAST and secret scanning finish with 6 and 3 High findings, one finding is shown (server-side JS injection via eval on a POST body), then the findings are exported as SARIF" width="900">
 </p>
 
-# secfoo — AI security review CLI
+# secfoo — your coding agent, now your security reviewer
 
 <p align="center">
-  <strong>Turn the coding agent you already have into a disciplined security reviewer.</strong><br>
-  SAST, secret scanning, SCA, threat modeling and architecture review, with your design docs, Confluence and tickets as context.<br>
+  <strong>SAST, secret scanning, SCA, threat modeling and architecture review, with your design docs, Confluence and tickets as context.</strong><br>
   Same checklist, same report shape, every run.
 </p>
 
