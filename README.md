@@ -232,6 +232,12 @@ Developing this repo: `pip install -e ".[dev]"`.
 - **Claude Desktop (`.mcpb` extension):** Package `dist/secfoo-*.mcpb` via `python scripts/build_plugins.py --target claude --mcpb` (or configure stdio command `uvx secfoo mcp serve` in `claude_desktop_config.json`). Optional `SECFOO_CLOUD_API_KEY` is marked sensitive so Desktop stores it in your OS keychain rather than plaintext.
 - **claude.ai:** `claude.ai` web requires a hosted remote MCP connector, which is planned (`#225`) and not available yet; local workflows use Claude Code or Claude Desktop.
 
+### Cursor
+
+- **Prerequisite (`uv`):** Both the deeplink and plugin run `uvx secfoo mcp serve` (requires [uv](https://docs.astral.sh/uv/getting-started/installation/), or use `pipx run secfoo mcp serve` as a fallback).
+- **One-click MCP install:** [Add Secfoo to Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=secfoo&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJzZWNmb28iLCJtY3AiLCJzZXJ2ZSJdfQ==)
+- **Cursor Marketplace / Plugin:** Add this repository (`plugins/cursor-secfoo` via `.cursor-plugin/marketplace.json`) or run `secfoo mcp sync --agent agent` to register `secfoo` in `~/.cursor/mcp.json`. Runs stay strictly local in `~/.secfoo` by default; run `secfoo cloud login` (never store keys in `.cursor/mcp.json`) for optional `app.secfoo.com` org sync.
+
 ## What it found on OWASP NodeGoat
 
 One real, unedited run against [OWASP/NodeGoat](https://github.com/OWASP/NodeGoat)
