@@ -42,7 +42,7 @@ from pathlib import Path
 
 LANGUAGES = frozenset({"python", "node", "jvm", "dotnet", "go", "rust", "ruby", "php", "native"})
 SOURCES = frozenset({"sensor", "coverage"})
-AUTH_STATES = frozenset({"anonymous", "authenticated"})
+AUTH_STATES = frozenset({"anonymous", "authenticated", "unknown"})
 
 MAX_LINE_BYTES = 64 * 1024
 MAX_TEXT = 1024
@@ -129,6 +129,24 @@ def _frame(value: object, key: str) -> str:
     return value
 
 
+def _routes_seen(value: object) -> dict[str, int] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise EvidenceError("'routes_seen' must be an object mapping route templates to counts")
+    cleaned: dict[str, int] = {}
+    for raw_route, raw_count in value.items():
+        if not isinstance(raw_route, str) or not raw_route.strip() or len(raw_route) > MAX_TEXT:
+            raise EvidenceError("'routes_seen' keys must be non-empty route templates")
+        _require_utf8(raw_route, "routes_seen")
+        if _CONCRETE_URL_RE.search(raw_route):
+            raise EvidenceError("'routes_seen' keys must be templates like 'GET /users/{id}', not concrete URLs")
+        if isinstance(raw_count, bool) or not isinstance(raw_count, int) or raw_count < 1 or raw_count > MAX_COUNT:
+            raise EvidenceError(f"'routes_seen' counts must be integers between 1 and {MAX_COUNT}")
+        cleaned[raw_route] = raw_count
+    return cleaned
+
+
 def validate_event(event: object) -> dict:
     """The stored fields of one event, or EvidenceError. Unknown fields are
     dropped here, so nothing outside the contract can reach the database."""
@@ -160,6 +178,7 @@ def validate_event(event: object) -> dict:
             "ended_at": _timestamp(event, "ended_at"),
             "app_functions_total": total,
             "app_functions_executed": executed,
+            "routes_seen": _routes_seen(event.get("routes_seen")),
         }
     if kind == "load":
         return {
@@ -177,7 +196,7 @@ def validate_event(event: object) -> dict:
             raise EvidenceError("'route' must be a template like 'POST /upload', not a concrete URL")
         auth = _text(event, "auth")
         if auth is not None and auth not in AUTH_STATES:
-            raise EvidenceError("'auth' must be 'anonymous' or 'authenticated'")
+            raise EvidenceError("'auth' must be 'anonymous', 'authenticated' or 'unknown'")
         stack = event.get("stack_sample")
         if stack is not None:
             if not isinstance(stack, list) or len(stack) > MAX_STACK_FRAMES:
@@ -243,23 +262,27 @@ def _session_id(conn: sqlite3.Connection, project_id: int, session_uuid: str) ->
 
 
 def _store_session(conn: sqlite3.Connection, project_id: int, event: dict) -> int:
+    routes_seen = event.get("routes_seen")
+    routes_seen_json = json.dumps(routes_seen, sort_keys=True) if routes_seen else None
     conn.execute(
         """
         INSERT INTO runtime_sessions (
             project_id, session_uuid, language, runtime, source, app, env, instance, sensor_version,
-            started_at, ended_at, app_functions_total, app_functions_executed, ingested_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            started_at, ended_at, app_functions_total, app_functions_executed, routes_seen_json, ingested_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (project_id, session_uuid) DO UPDATE SET
             language = excluded.language, runtime = excluded.runtime, source = excluded.source,
             app = excluded.app, env = excluded.env, instance = excluded.instance,
             sensor_version = excluded.sensor_version, started_at = excluded.started_at,
             ended_at = excluded.ended_at, app_functions_total = excluded.app_functions_total,
-            app_functions_executed = excluded.app_functions_executed, ingested_at = excluded.ingested_at
+            app_functions_executed = excluded.app_functions_executed,
+            routes_seen_json = COALESCE(excluded.routes_seen_json, runtime_sessions.routes_seen_json),
+            ingested_at = excluded.ingested_at
         """,
         (
             project_id, event["id"], event["language"], event["runtime"], event["source"], event["app"],
             event["env"], event["instance"], event["sensor_version"], event["started_at"], event["ended_at"],
-            event["app_functions_total"], event["app_functions_executed"], _now(),
+            event["app_functions_total"], event["app_functions_executed"], routes_seen_json, _now(),
         ),
     )
     session_id = _session_id(conn, project_id, event["id"])
@@ -300,8 +323,16 @@ def _store_hit(conn: sqlite3.Connection, project_id: int, session_id: int, event
             stack_sample = COALESCE(excluded.stack_sample, runtime_evidence.stack_sample)
         """,
         (
-            project_id, session_id, event["finding_fingerprint"], event["symbol"], event["route"], event["auth"],
-            event["count"], event["first_seen"], event["last_seen"], event["entry_frame"],
+            project_id,
+            session_id,
+            event["finding_fingerprint"],
+            event["symbol"],
+            event["route"],
+            None if event["auth"] in (None, "unknown") else event["auth"],
+            event["count"],
+            event["first_seen"],
+            event["last_seen"],
+            event["entry_frame"],
             None if event["stack_sample"] is None else json.dumps(event["stack_sample"]),
         ),
     )

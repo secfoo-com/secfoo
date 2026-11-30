@@ -82,6 +82,18 @@ def test_valid_file_stores_session_load_and_hit(repo, project_id):
     assert json.loads(hit["stack_sample"]) == HIT_LINE["stack_sample"]
 
 
+def test_session_routes_seen_stored_and_validated(repo, project_id):
+    line = {**SESSION_LINE, "routes_seen": {"POST /upload": 12, "GET /health": 41}}
+    report = ingest_events(repo.connection, project_id, _lines(line, HIT_LINE))
+    assert report.skipped == []
+    [session] = _rows(repo, "runtime_sessions")
+    assert json.loads(session["routes_seen_json"]) == {"GET /health": 41, "POST /upload": 12}
+    with pytest.raises(EvidenceError, match="routes_seen"):
+        validate_event({**SESSION_LINE, "routes_seen": {"GET /users/1?tok=secret": 1}})
+    with pytest.raises(EvidenceError, match="routes_seen"):
+        validate_event({**SESSION_LINE, "routes_seen": {"GET /users/{id}": 0}})
+
+
 def test_optional_fields_can_be_left_out(repo, project_id):
     minimal = _lines(
         {"type": "session", "id": "s1", "language": "node", "source": "coverage", "started_at": "2026-11-08T10:00:00"},

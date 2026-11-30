@@ -62,6 +62,7 @@ class Coverage:
     functions_total: int = 0
     functions_executed: int = 0
     observed_hours: float = 0.0
+    routes_seen_total: int = 0
 
     @property
     def percent(self) -> int | None:
@@ -106,7 +107,9 @@ class RuntimeStatus:
             top = self.routes[0]
             more = f" +{len(self.routes) - 1} more" if len(self.routes) > 1 else ""
             auth = f" ({top['auth']})" if top["auth"] else ""
-            return f"Reached · {top['route']}{auth} · {top['count']:,}{more}"
+            total_routes = max(cov.routes_seen_total, len(self.routes)) if cov.routes_seen_total else 0
+            routes_note = f" · reached on {len(self.routes)} of {total_routes} routes seen" if total_routes else ""
+            return f"Reached · {top['route']}{auth} · {top['count']:,}{more}{routes_note}"
         if self.state == "executed":
             return f"Executed · {self.hits:,} hits" + (f" · last {self.last_seen[:10]}" if self.last_seen else "")
         if self.state == "loaded":
@@ -119,23 +122,32 @@ class RuntimeStatus:
 
 def _coverage(conn, project_id: int) -> tuple[Coverage, list[str], bool]:
     rows = conn.execute(
-        "SELECT source, started_at, ended_at, app_functions_total, app_functions_executed, "
+        "SELECT source, started_at, ended_at, app_functions_total, app_functions_executed, routes_seen_json, "
         "EXISTS (SELECT 1 FROM runtime_packages p WHERE p.session_id = s.id) AS has_inventory "
         "FROM runtime_sessions s WHERE project_id = ?",
         (project_id,),
     ).fetchall()
     cov = Coverage(sessions=len(rows))
     sources: set[str] = set()
+    distinct_routes: set[str] = set()
     has_inventory = False
-    for source, started, ended, total, executed, inventory in rows:
+    for source, started, ended, total, executed, routes_seen_json, inventory in rows:
         sources.add(source)
         has_inventory = has_inventory or bool(inventory)
         if total and executed is not None:
             cov.functions_total += total
             cov.functions_executed += executed
+        if routes_seen_json:
+            try:
+                parsed_routes = json.loads(routes_seen_json)
+                if isinstance(parsed_routes, dict):
+                    distinct_routes.update(str(k) for k in parsed_routes)
+            except ValueError:
+                pass
         start, end = _parse(started), _parse(ended)
         if start and end and end > start:
             cov.observed_hours += (end - start).total_seconds() / 3600
+    cov.routes_seen_total = len(distinct_routes)
     return cov, sorted(sources), has_inventory
 
 
