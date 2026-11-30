@@ -3131,6 +3131,21 @@ def mcp_sync(
         raise typer.Exit(code=1)
 
 
+@mcp_app.command(name="serve")
+def mcp_serve(
+    root: list[Path] | None = typer.Option(
+        None,
+        "--root",
+        "-r",
+        help="Workspace root directory allowed for local targets (defaults to host MCP roots or CWD).",
+    ),
+) -> None:
+    """Run Secfoo's stdio MCP server for Claude Code, Claude Desktop, and Cursor."""
+    from secfoo.mcp_server import serve
+
+    serve(allowed_roots=root)
+
+
 def main() -> None:
     app()
 
