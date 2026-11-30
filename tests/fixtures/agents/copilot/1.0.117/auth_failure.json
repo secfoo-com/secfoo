@@ -15,7 +15,7 @@
     "json",
     "--allow-all-tools",
     "--usage-output-file",
-    "C:\\Users\\shrut\\AppData\\Local\\Temp\\secfoo-copilot-usage-5148-3166705667104.json"
+    "~\\AppData\\Local\\Temp\\secfoo-copilot-usage-5148-3166705667104.json"
   ],
   "env_names_isolated": [
     "COPILOT_GITHUB_TOKEN",

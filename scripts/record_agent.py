@@ -9,10 +9,12 @@ The script runs the *real* secfoo adapter (same argv, same stdin/stdout
 contract), then stores stdout, stderr, exit code, status and usage under
 ``tests/fixtures/agents/<id>/<cli-version>/<scenario>.json``. Before writing
 anything it redacts known credential shapes and refuses to save if a key
-pattern is still present. JSONL transcripts also have opaque provider IDs
-and encrypted reasoning blobs replaced, and bulky tool output truncated,
-while every event and the final report are kept. Environment variable values
-are never recorded -- only their names, for scenarios that isolate credentials.
+pattern is still present. The recording machine's home directory is replaced
+with ``~`` in both raw and JSON-escaped form, so local usernames never end up
+in a public fixture. JSONL transcripts also have opaque provider IDs and
+encrypted reasoning blobs replaced, and bulky tool output truncated, while
+every event and the final report are kept. Environment variable values are
+never recorded -- only their names, for scenarios that isolate credentials.
 """
 
 from __future__ import annotations
@@ -38,6 +40,35 @@ from secfoo.skills.loader import load_skill
 from secfoo.skills.renderer import TargetContext, render_prompt
 
 REDACTED = "[REDACTED]"
+
+# The recorder runs on the operator's machine, so transcripts can contain the
+# local home directory as a raw path, a JSON-escaped path, or the POSIX spelling
+# a CLI prints for its own tool paths. None of it is useful evidence in a
+# public fixture. Keep every spelling we know how to recognise so a recording
+# made on Windows or macOS cannot leak the username.
+HOME = Path.home()
+
+
+def _json_escaped(text: str) -> str:
+    return json.dumps(text, ensure_ascii=False)[1:-1]
+
+
+def _home_variants() -> tuple[str, ...]:
+    spellings = (str(HOME), HOME.as_posix(), f"/Users/{HOME.name}", f"/home/{HOME.name}")
+    variants: list[str] = []
+    for spelling in dict.fromkeys(filter(None, spellings)):
+        escaped = spelling
+        # stdout/stderr are JSONL inside the outer JSON fixture: a path there
+        # is escaped twice, while a normal field is escaped once. Cover both
+        # levels plus the raw string the adapter actually sees.
+        for _ in range(3):
+            if escaped not in variants:
+                variants.append(escaped)
+            escaped = _json_escaped(escaped)
+    return tuple(variants)
+
+
+_HOME_VARIANTS = _home_variants()
 
 # Provider-generated identifiers and encrypted reasoning are neither useful
 # evidence nor safe to publish; replacing them keeps the transcript small and
@@ -83,7 +114,17 @@ class KeyFound(RuntimeError):
     """A credential-shaped string survived redaction; do not write the file."""
 
 
+def scrub_home(text: str) -> str:
+    """Replace the recording machine's home directory variants with ``~``."""
+    for home in _HOME_VARIANTS:
+        # Do not match a longer username such as /Users/shrut2. A trailing
+        # separator is fine: /Users/shrut/repo becomes ~/repo.
+        text = re.sub(re.escape(home) + r"(?![A-Za-z0-9._-])", "~", text, flags=re.IGNORECASE)
+    return text
+
+
 def redact(text: str) -> str:
+    text = scrub_home(text)
     for name, pattern in KEY_PATTERNS.items():
         replacement = r"\1=" + REDACTED if name == "assignment" else REDACTED
         text = pattern.sub(replacement, text)
@@ -284,7 +325,10 @@ def main() -> int:
         # check secfoo's numbers against the CLI's printed numbers.
         "usage_file": getattr(adapter, "last_usage_payload", None),
     }
-    text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    # Fields that bypass redact() (for example the adapter's raw usage payload)
+    # still go through the home scrub here, on the final JSON-escaped text and
+    # before the credential check.
+    text = scrub_home(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
     assert_no_keys(text, where="the complete fixture")
 
     fixture = ROOT / "tests" / "fixtures" / "agents" / args.agent / version_slug(version) / f"{args.scenario}.json"
