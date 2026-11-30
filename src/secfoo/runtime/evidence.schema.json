@@ -33,7 +33,12 @@
         "started_at": {"$ref": "#/$defs/timestamp"},
         "ended_at": {"$ref": "#/$defs/timestamp"},
         "app_functions_total": {"type": "integer", "minimum": 0},
-        "app_functions_executed": {"type": "integer", "minimum": 0}
+        "app_functions_executed": {"type": "integer", "minimum": 0},
+        "routes_seen": {
+          "description": "Requests counted per sanitized route template during this session (#69).",
+          "type": "object",
+          "additionalProperties": {"type": "integer", "minimum": 1}
+        }
       }
     },
     "load": {
@@ -62,7 +67,7 @@
           "type": "string", "minLength": 1, "maxLength": 1024, "pattern": "^[^?#]*$",
           "not": {"pattern": "://"}
         },
-        "auth": {"enum": ["anonymous", "authenticated"]},
+        "auth": {"enum": ["anonymous", "authenticated", "unknown"]},
         "count": {"type": "integer", "minimum": 1, "description": "The session's running total for this (fingerprint, symbol, route)."},
         "first_seen": {"$ref": "#/$defs/timestamp"},
         "last_seen": {"$ref": "#/$defs/timestamp"},

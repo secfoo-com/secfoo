@@ -407,6 +407,7 @@ CREATE TABLE IF NOT EXISTS runtime_sessions (
     ended_at               TEXT,
     app_functions_total    INTEGER,         -- with _executed, the coverage behind any "not observed"
     app_functions_executed INTEGER,
+    routes_seen_json       TEXT,            -- JSON map of sanitized route template -> request count (#69)
     ingested_at            TEXT NOT NULL,
     UNIQUE (project_id, session_uuid)
 );

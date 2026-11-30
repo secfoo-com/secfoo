@@ -1,0 +1,25 @@
+{
+  "name": "@rakfortltd/secfoo-sensor",
+  "version": "0.1.0",
+  "description": "In-process Node.js request, job, and auth attribution middleware for Secfoo runtime reachability (#69).",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test test/middleware.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/secfoo-com/secfoo",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/secfoo-com/secfoo.git"
+  },
+  "keywords": [
+    "security",
+    "runtime",
+    "sca",
+    "secfoo",
+    "reachability"
+  ]
+}

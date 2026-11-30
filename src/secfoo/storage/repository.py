@@ -127,6 +127,10 @@ _SECRET_FINDINGS_MIGRATIONS = {
     "locations": "ALTER TABLE secret_findings ADD COLUMN locations TEXT",
 }
 
+_RUNTIME_SESSIONS_MIGRATIONS = {
+    "routes_seen_json": "ALTER TABLE runtime_sessions ADD COLUMN routes_seen_json TEXT",
+}
+
 SAST_REVIEW_STATUSES = ("confirmed", "false_positive", "accepted_risk")
 
 # Skill id -> its per-finding lifecycle table. Every one of these tables
@@ -245,6 +249,12 @@ class RunRepository:
         }
         for column, ddl in _SECRET_FINDINGS_MIGRATIONS.items():
             if column not in existing_secret_cols:
+                self._add_column(ddl)
+        existing_session_cols = {
+            row["name"] for row in self._conn.execute("PRAGMA table_info(runtime_sessions)").fetchall()
+        }
+        for column, ddl in _RUNTIME_SESSIONS_MIGRATIONS.items():
+            if column not in existing_session_cols:
                 self._add_column(ddl)
         self._conn.commit()
         self._backfill_locations()
