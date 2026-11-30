@@ -26,6 +26,12 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    ignore:
+      # Digest and patch updates only: a new Python minor has to wait until
+      # CI tests it and the dependencies ship wheels for it (3.15 broke the
+      # 0.3.2 image build).
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: npm
     directory: /npm

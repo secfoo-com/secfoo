@@ -87,7 +87,7 @@ jobs:
           max-cost: "2.00"
 ```
 
-Pin to a release tag (`secfoo-com/secfoo@v0.3.1`) once you are happy with
+Pin to a release tag (`secfoo-com/secfoo@v0.3.2`) once you are happy with
 it. Ready-to-copy files: [examples/ci/github-actions.yml](../examples/ci/github-actions.yml)
 and, without the Action, [examples/ci/github-actions-manual.yml](../examples/ci/github-actions-manual.yml).
 
@@ -181,7 +181,7 @@ secfoo ships [`.pre-commit-hooks.yaml`](../.pre-commit-hooks.yaml) with two hook
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/secfoo-com/secfoo
-    rev: v0.3.1
+    rev: v0.3.2
     hooks:
       - id: secfoo-secrets
         stages: [pre-commit]
