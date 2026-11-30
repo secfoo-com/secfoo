@@ -15,7 +15,7 @@
     "json",
     "--allow-all-tools",
     "--usage-output-file",
-    "C:\\Users\\shrut\\AppData\\Local\\Temp\\secfoo-copilot-usage-20212-2959706999840.json"
+    "~\\AppData\\Local\\Temp\\secfoo-copilot-usage-20212-2959706999840.json"
   ],
   "env_names_isolated": [],
   "prompt_sha256": "f9e09585d5fd5fc8ec0f7e1ae38f438dc24c9f7abbb6ed89abcddf7f3a9fc3f0",
