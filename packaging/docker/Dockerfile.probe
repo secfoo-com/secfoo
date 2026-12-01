@@ -1,0 +1,21 @@
+# Multi-runtime Secfoo probe distribution image (#71)
+# Used as an initContainer or `COPY --from=ghcr.io/secfoo-com/secfoo-probe` to
+# place runtime probes under /opt/secfoo/probe/<runtime> without changing app builds.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+
+ARG UID=10001
+RUN groupadd --gid "${UID}" secfoo \
+    && useradd --uid "${UID}" --gid secfoo --create-home --shell /usr/sbin/nologin secfoo \
+    && mkdir -p /opt/secfoo/probe/python /opt/secfoo/probe/node
+
+COPY src/secfoo/sensor /opt/secfoo/probe/python/secfoo/sensor
+COPY src/secfoo/runtime /opt/secfoo/probe/python/secfoo/runtime
+COPY src/secfoo/__about__.py /opt/secfoo/probe/python/secfoo/__about__.py
+RUN printf '"""Minimal Secfoo probe namespace."""\n' > /opt/secfoo/probe/python/secfoo/__init__.py \
+    && printf 'try:\n    import secfoo.sensor as _s\n    _s.start_from_env()\nexcept Exception:\n    pass\n' > /opt/secfoo/probe/python/sitecustomize.py
+
+COPY npm/secfoo-sensor /opt/secfoo/probe/node
+
+RUN chown -R secfoo:secfoo /opt/secfoo
+USER secfoo
+CMD ["true"]

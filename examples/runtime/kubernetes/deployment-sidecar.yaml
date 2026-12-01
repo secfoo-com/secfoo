@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-api
+  labels:
+    app: payments-api
+    secfoo.com/sensor: "enabled"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payments-api
+  template:
+    metadata:
+      labels:
+        app: payments-api
+        secfoo.com/sensor: "enabled"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      volumes:
+        - name: secfoo-ipc
+          emptyDir: {}
+        - name: secfoo-probes
+          emptyDir: {}
+        - name: secfoo-spool
+          emptyDir: {}
+        - name: secfoo-api-key
+          secret:
+            secretName: secfoo-runtime-secret
+      initContainers:
+        - name: secfoo-probe-init
+          image: ghcr.io/secfoo-com/secfoo-probe:latest
+          command: ["sh", "-c", "cp -r /opt/secfoo/probe/. /secfoo-probes/"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          volumeMounts:
+            - name: secfoo-probes
+              mountPath: /secfoo-probes
+      containers:
+        - name: app
+          image: ghcr.io/org/payments-api:latest
+          ports:
+            - containerPort: 8000
+          env:
+            - name: SECFOO_SENSOR
+              value: "1"
+            - name: SECFOO_SENSOR_ADDR
+              value: "unix:///var/run/secfoo/sensor.sock"
+            - name: SECFOO_WATCHLIST
+              value: "/var/run/secfoo/watchlist.json"
+            - name: PYTHONPATH
+              value: "/secfoo-probes/python"
+            - name: NODE_OPTIONS
+              value: "--require /secfoo-probes/node/index.js"
+          volumeMounts:
+            - name: secfoo-ipc
+              mountPath: /var/run/secfoo
+            - name: secfoo-probes
+              mountPath: /secfoo-probes
+              readOnly: true
+        - name: secfoo-sensor
+          image: ghcr.io/secfoo-com/secfoo-sensor:latest
+          args:
+            - run
+            - --listen
+            - unix:///var/run/secfoo/sensor.sock
+            - --watchlist-out
+            - /var/run/secfoo/watchlist.json
+            - --spool-dir
+            - /var/spool/secfoo
+          env:
+            - name: SECFOO_API_KEY_FILE
+              value: "/var/run/secrets/secfoo/api-key"
+            - name: SECFOO_SERVER
+              value: "https://app.secfoo.com"
+            - name: SECFOO_PROJECT
+              value: "https://github.com/acme/payments-api"
+            - name: SECFOO_APP
+              value: "payments-api"
+            - name: SECFOO_ENV
+              value: "prod"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          volumeMounts:
+            - name: secfoo-ipc
+              mountPath: /var/run/secfoo
+            - name: secfoo-spool
+              mountPath: /var/spool/secfoo
+            - name: secfoo-api-key
+              mountPath: /var/run/secrets/secfoo
+              readOnly: true

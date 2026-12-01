@@ -1,0 +1,39 @@
+{
+  "family": "payments-api-secfoo-sensor",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "512",
+  "memory": "1024",
+  "containerDefinitions": [
+    {
+      "name": "app",
+      "image": "ghcr.io/org/payments-api:latest",
+      "essential": true,
+      "portMappings": [{"containerPort": 8000, "protocol": "tcp"}],
+      "environment": [
+        {"name": "SECFOO_SENSOR", "value": "1"},
+        {"name": "SECFOO_SENSOR_ADDR", "value": "tcp://127.0.0.1:7461"}
+      ],
+      "dependsOn": [{"containerName": "secfoo-sensor", "condition": "START"}]
+    },
+    {
+      "name": "secfoo-sensor",
+      "image": "ghcr.io/secfoo-com/secfoo-sensor:latest",
+      "essential": true,
+      "readonlyRootFilesystem": true,
+      "command": ["run", "--listen", "tcp://127.0.0.1:7461"],
+      "environment": [
+        {"name": "SECFOO_SERVER", "value": "https://app.secfoo.com"},
+        {"name": "SECFOO_PROJECT", "value": "https://github.com/acme/payments-api"},
+        {"name": "SECFOO_APP", "value": "payments-api"},
+        {"name": "SECFOO_ENV", "value": "prod"}
+      ],
+      "secrets": [
+        {
+          "name": "SECFOO_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:123456789012:secret:secfoo/api-key"
+        }
+      ]
+    }
+  ]
+}
