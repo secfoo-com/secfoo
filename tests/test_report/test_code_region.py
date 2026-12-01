@@ -27,6 +27,29 @@ def test_hash_code_region_differs_for_different_snippets(tmp_path):
     assert hash_code_region(tmp_path, "app/db.py", 5) != hash_code_region(tmp_path, "app/db.py", 13)
 
 
+def test_hash_code_region_keeps_leading_dot_of_dotfiles_and_dot_dirs(tmp_path):
+    (tmp_path / ".env").write_text("API_KEY=abc123\n")
+    workflow = tmp_path / ".github" / "workflows" / "ci.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text("run: echo ${{ github.event.issue.title }}\n")
+
+    assert hash_code_region(tmp_path, ".env", 1) is not None
+    assert hash_code_region(tmp_path, ".github/workflows/ci.yml", 1) is not None
+    assert hash_code_region(tmp_path, "./.env", 1) == hash_code_region(tmp_path, ".env", 1)
+
+
+def test_hash_code_region_strips_leading_dot_slash_and_rejects_parent(tmp_path):
+    path = tmp_path / "app" / "db.py"
+    path.parent.mkdir(parents=True)
+    path.write_text('query = "bad"\n')
+
+    expected = hash_code_region(tmp_path, "app/db.py", 1)
+    assert expected is not None
+    assert hash_code_region(tmp_path, "./app/db.py", 1) == expected
+    assert hash_code_region(tmp_path, "/app/db.py", 1) == expected
+    assert hash_code_region(tmp_path / "app", "../app/db.py", 1) is None
+
+
 def test_findings_with_fingerprints_uses_region_hash_when_workdir_provided(tmp_path):
     db = tmp_path / "app" / "db.py"
     db.parent.mkdir(parents=True)
