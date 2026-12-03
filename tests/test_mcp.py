@@ -423,6 +423,110 @@ def test_sync_codex_reports_inline_mcp_servers_table(tmp_path, monkeypatch):
     assert codex_path.read_text(encoding="utf-8") == original
 
 
+# ---------- opencode: persistent via opencode.json merge ----------
+
+
+def test_sync_opencode_creates_new_config_file(tmp_path, monkeypatch):
+    oc_path = tmp_path / "opencode" / "opencode.json"
+    monkeypatch.setattr(mcp, "OPENCODE_CONFIG_PATH", oc_path)
+
+    results = mcp.sync_opencode([STDIO_SERVER])
+    assert results == [mcp.SyncResult("Atlassian-Rovo-MCP", True, f"added to {oc_path}")]
+    payload = json.loads(oc_path.read_text(encoding="utf-8"))
+    assert payload == {
+        "mcp": {
+            "servers": {
+                "Atlassian-Rovo-MCP": {
+                    "type": "local",
+                    "command": ["npx", "-y", "mcp-remote@latest", "https://mcp.atlassian.com/v1/mcp/authv2"],
+                }
+            }
+        }
+    }
+
+
+def test_sync_opencode_stdio_with_env_and_remote_with_headers(tmp_path, monkeypatch):
+    oc_path = tmp_path / "opencode.json"
+    monkeypatch.setattr(mcp, "OPENCODE_CONFIG_PATH", oc_path)
+    stdio_with_env = MCPServerConfig(name="mem", command="uvx", args=["secfoo-memory"], env={"TOKEN": "s3cr3t"})
+
+    results = mcp.sync_opencode([stdio_with_env, REMOTE_SERVER])
+    assert all(r.ok for r in results)
+    servers = json.loads(oc_path.read_text(encoding="utf-8"))["mcp"]["servers"]
+    assert servers["mem"] == {
+        "type": "local",
+        "command": ["uvx", "secfoo-memory"],
+        "environment": {"TOKEN": "s3cr3t"},
+    }
+    assert servers["example"] == {
+        "type": "remote",
+        "url": "https://example.com/mcp",
+        "headers": {"Authorization": "Bearer abc"},
+    }
+
+
+def test_sync_opencode_preserves_existing_keys_and_skips_configured(tmp_path, monkeypatch):
+    oc_path = tmp_path / "opencode.json"
+    oc_path.write_text(
+        json.dumps(
+            {
+                "model": "openai/gpt-5",
+                "mcp": {"servers": {"existing": {"type": "local", "command": ["echo"]}}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(mcp, "OPENCODE_CONFIG_PATH", oc_path)
+
+    results = mcp.sync_opencode(
+        [MCPServerConfig(name="existing", command="npx"), REMOTE_SERVER]
+    )
+    assert results[0] == mcp.SyncResult("existing", True, "already configured, skipped")
+    assert results[1].ok is True
+    parsed = json.loads(oc_path.read_text(encoding="utf-8"))
+    assert parsed["model"] == "openai/gpt-5"
+    assert "existing" in parsed["mcp"]["servers"]
+    assert "example" in parsed["mcp"]["servers"]
+
+
+def test_sync_opencode_reports_missing_cli_and_invalid_json(tmp_path, monkeypatch):
+    oc_path = tmp_path / "opencode.json"
+    monkeypatch.setattr(mcp, "OPENCODE_CONFIG_PATH", oc_path)
+    monkeypatch.setattr(mcp.shutil, "which", lambda name: None)
+    results = mcp.sync_opencode([STDIO_SERVER])
+    assert results[0].ok is False
+    assert "opencode" in results[0].message
+
+    monkeypatch.setattr(mcp.shutil, "which", lambda name: "/usr/bin/opencode")
+    oc_path.write_text("{bad json", encoding="utf-8")
+    results = mcp.sync_opencode([STDIO_SERVER])
+    assert results[0].ok is False
+    assert "not valid JSON" in results[0].message
+
+
+def test_sync_opencode_rejects_invalid_shapes_and_owner_only_permissions(tmp_path, monkeypatch):
+    oc_path = tmp_path / "opencode.json"
+    monkeypatch.setattr(mcp, "OPENCODE_CONFIG_PATH", oc_path)
+    oc_path.write_text(json.dumps({"mcp": "not-an-object"}), encoding="utf-8")
+    assert mcp.sync_opencode([STDIO_SERVER])[0].ok is False
+
+    oc_path.unlink()
+    mcp.sync_opencode([REMOTE_SERVER])
+    if mcp.os.name == "posix":
+        assert stat.S_IMODE(oc_path.stat().st_mode) == 0o600
+
+
+def test_opencode_config_path_respects_env_overrides(tmp_path, monkeypatch):
+    monkeypatch.setattr(mcp, "OPENCODE_CONFIG_PATH", None)
+    explicit = tmp_path / "custom.json"
+    monkeypatch.setenv("OPENCODE_CONFIG", str(explicit))
+    assert mcp.opencode_config_path() == explicit
+
+    monkeypatch.delenv("OPENCODE_CONFIG", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    assert mcp.opencode_config_path() == tmp_path / "xdg" / "opencode" / "opencode.json"
+
+
 # ---------- dispatch ----------
 
 
@@ -430,9 +534,11 @@ def test_sync_dispatches_by_agent_id(monkeypatch):
     monkeypatch.setattr(mcp, "sync_gemini", lambda servers: "gemini-result")
     monkeypatch.setattr(mcp, "sync_cursor", lambda servers: "cursor-result")
     monkeypatch.setattr(mcp, "sync_codex", lambda servers: "codex-result")
+    monkeypatch.setattr(mcp, "sync_opencode", lambda servers: "opencode-result")
     assert mcp.sync("gemini", []) == "gemini-result"
     assert mcp.sync("agent", []) == "cursor-result"
     assert mcp.sync("codex", []) == "codex-result"
+    assert mcp.sync("opencode", []) == "opencode-result"
 
 
 def test_sync_unsupported_agent_raises():
@@ -450,6 +556,7 @@ def test_canonical_mcp_support_covers_all_adapters():
     assert mcp.CANONICAL_MCP_SUPPORT["codex"].mechanism == "sync"
     assert mcp.CANONICAL_MCP_SUPPORT["gemini"].mechanism == "sync"
     assert mcp.CANONICAL_MCP_SUPPORT["agent"].mechanism == "sync"
+    assert mcp.CANONICAL_MCP_SUPPORT["opencode"].mechanism == "sync"
     text = mcp.format_mcp_support_text()
     for agent_id in ADAPTERS:
         assert agent_id in text

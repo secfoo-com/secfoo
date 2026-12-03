@@ -3069,7 +3069,7 @@ def mcp_sync(
         help="Which agent's MCP config to update. If omitted, syncs all installed sync-supported agents.",
     ),
 ) -> None:
-    """Register configured MCP servers persistently into gemini, Cursor or Codex config.
+    """Register configured MCP servers persistently into gemini, Cursor, Codex, or OpenCode config.
     claude doesn't need this -- it picks up ~/.secfoo/config.toml automatically on every run.
     Other agents are not yet supported for automated sync.
 
