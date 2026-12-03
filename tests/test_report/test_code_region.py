@@ -4,6 +4,50 @@ from secfoo.report.code_region import hash_code_region
 from secfoo.report.sast import findings_with_fingerprints, fingerprint_for_row
 
 
+def test_an_open_dotfile_secret_stored_without_a_region_hash_stays_open(tmp_path):
+    """A dot-path secret used to get no region hash (the leading dot was
+    stripped). Upgrading must rekey that open row, not close it and open a
+    new one."""
+    from secfoo.report import secret_scanning
+    from secfoo.runner import update_secret_findings
+    from secfoo.storage.repository import RunRepository
+
+    workdir = tmp_path / "src"
+    workdir.mkdir()
+    (workdir / ".npmrc").write_text("registry=https://registry.npmjs.org/\n//registry.npmjs.org/:_authToken=npm_x\n")
+    report = (
+        "## 3. Findings Register\n"
+        "| ID | Secret type | Location | Source | Validity | Severity |\n"
+        "|----|-------------|----------|--------|----------|----------|\n"
+        "| S1 | npm token | `.npmrc:2` | config | Looks live | High |\n"
+    )
+    (row,) = secret_scanning.findings_with_fingerprints(report, workdir=workdir)
+    assert row["code_region_hash"] is not None
+    assert row["legacy_fingerprint"] != row["fingerprint"]
+
+    repo = RunRepository(db_path=tmp_path / "db.sqlite")
+    project_id = repo.upsert_project(identifier=str(workdir), display_name="x", kind="local")
+    run_id = repo.get_run(
+        repo.create_run(
+            project_id=project_id, skill_id="secret-scanning", skill_name="Secrets",
+            agent_id="claude", confluence_urls=[],
+        )
+    ).id
+    repo.upsert_secret_finding(
+        project_id=project_id, fingerprint=row["legacy_fingerprint"], run_id=run_id, current_ref="S1",
+        secret_type=row["secret_type"], location_file=".npmrc", severity="High",
+    )
+    (before,) = repo.list_secret_findings()
+
+    update_secret_findings(repo, project_id=project_id, run_id=run_id, report_text=report, workdir=workdir)
+
+    (after,) = repo.list_secret_findings()
+    assert after.id == before.id
+    assert after.status == "open"
+    assert after.fingerprint == row["fingerprint"]
+    repo.close()
+
+
 def test_hash_code_region_stable_for_same_source(tmp_path):
     path = tmp_path / "app" / "db.py"
     path.parent.mkdir(parents=True)
