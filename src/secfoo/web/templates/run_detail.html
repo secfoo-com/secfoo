@@ -39,6 +39,18 @@
       <div class="receipt__line"><span>agent</span><span>{{ run.agent_id }}</span></div>
       <div class="receipt__line"><span>model</span><span>{{ run.model or 'CLI default' }}</span></div>
       <div class="receipt__line"><span>skill</span><span>{{ run.skill_id }}</span></div>
+      {% if run.trigger %}
+      <div class="receipt__line">
+        <span>trigger</span>
+        <span>
+          {{ run.trigger.get('source') or 'cli' }}
+          {% if run.trigger.get('host') %} &middot; {{ run.trigger.get('host') }}{% if run.trigger.get('host_version') %} ({{ run.trigger.get('host_version') }}){% endif %}{% endif %}
+          {% if run.trigger.get('recipe') %} &middot; <code>{{ run.trigger.get('recipe') }}</code>{% endif %}
+          {% if run.trigger.get('event') %} &middot; {{ run.trigger.get('event') }}{% endif %}
+          {% if run.trigger.get('decision') and run.trigger.get('decision') != 'none' %} &middot; {{ run.trigger.get('decision') }}{% endif %}
+        </span>
+      </div>
+      {% endif %}
       {% if run.skill_source %}
       <div class="receipt__line">
         <span>skill definition</span>

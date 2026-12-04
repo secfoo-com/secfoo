@@ -775,6 +775,33 @@ required on every route, the `Host` check and rate limits still apply, and
 the key still crosses the network in clear text, so anyone on that network
 can read it.
 
+## Cloud reporting, trigger provenance, and outbox
+
+Every run is saved locally first, and pushed to the enterprise portal when an
+ingest key (`sfc_ingest_...`) is configured:
+
+- **Credentials:** `secfoo cloud login` (`~/.secfoo/cloud.toml`) takes
+  precedence; when absent, non-interactive and cloud-agent runs read
+  `SECFOO_API_KEY` or `SECFOO_API_KEY_FILE` (plus optional `SECFOO_SERVER`).
+  View keys (`sfc_view_...`) are strictly refused from uploading and raw keys are
+  redacted from logs, `--json`, and stored errors.
+- **Trigger provenance:** Each run carries a `trigger` object
+  (`source`, `host`, `host_version`, `recipe`, `recipe_version`, `event`,
+  `mode`, `decision`, and a per-install salted SHA-256 `session_ref`). Raw
+  hook payloads (`user_email`, `transcript_path`, prompts, tool arguments, or
+  file contents) are never sent.
+- **Outcome statuses:** In addition to `success`, `failed`, `timeout`,
+  `binary_not_found`, and `not_configured`, runs may end as `skipped` (nothing in
+  scope) or `not_submitted` (host-mode run never completed). Non-success runs
+  never mutate local or portal findings state and are pushed when
+  `GET /api/v1/whoami` advertises `"capabilities": ["run_outcomes_v1"]`
+  (otherwise only `success` runs upload).
+- **Outbox & visibility:** Failed uploads record `sync_attempts`,
+  `last_sync_error`, and exponential-backoff `next_sync_at`, and are retried
+  opportunistically at CLI startup (within a 2 s budget) or via
+  `secfoo cloud sync`. `secfoo run --json` includes `"cloud": {"state", "error"}`
+  and `secfoo cloud status` groups queued runs by error reason.
+
 ## Install
 
 Pick whichever fits how you work — they're all the same tool underneath.

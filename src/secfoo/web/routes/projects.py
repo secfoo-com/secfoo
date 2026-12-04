@@ -19,12 +19,27 @@ router = APIRouter()
 
 
 @router.get("/projects/{project_id}")
-def project_detail(request: Request, project_id: int, tm_rerun: str | None = None):
+def project_detail(
+    request: Request,
+    project_id: int,
+    tm_rerun: str | None = None,
+    host: str | None = None,
+    recipe: str | None = None,
+):
+    host_filter = (host or "").strip() or None
+    recipe_filter = (recipe or "").strip() or None
     with RunRepository() as repo:
         project = repo.get_project(project_id)
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
-        runs = repo.list_runs(project_id=project_id, limit=200)
+        all_runs = repo.list_runs(project_id=project_id, limit=200)
+        runs = (
+            repo.list_runs(project_id=project_id, limit=200, host=host_filter, recipe=recipe_filter)
+            if (host_filter or recipe_filter)
+            else all_runs
+        )
+        available_hosts = sorted({r.trigger["host"] for r in all_runs if r.trigger and r.trigger.get("host")})
+        available_recipes = sorted({r.trigger["recipe"] for r in all_runs if r.trigger and r.trigger.get("recipe")})
         coverage = repo.project_activity_coverage(project_id)
         tm_correlation = correlate_project_traffic(repo, project_id)
 
@@ -44,6 +59,10 @@ def project_detail(request: Request, project_id: int, tm_rerun: str | None = Non
             "activities": activities,
             "tm_correlation": tm_correlation,
             "tm_rerun": tm_rerun,
+            "available_hosts": available_hosts,
+            "available_recipes": available_recipes,
+            "filter_host": host_filter or "",
+            "filter_recipe": recipe_filter or "",
         },
     )
 
