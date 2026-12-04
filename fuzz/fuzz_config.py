@@ -19,7 +19,6 @@ from pathlib import Path
 from _common import main
 
 from secfoo.settings import (
-    MCP_TRANSPORTS,
     VALID_FAIL_ON,
     ConfigError,
     MCPServerConfig,
@@ -69,7 +68,9 @@ def check(data: bytes) -> None:
         assert _optional(server.command, str) and _optional(server.url, str)
         assert bool(server.command) != bool(server.url)
         assert _strings(server.args) and _string_table(server.env) and _string_table(server.headers)
-        assert server.transport in MCP_TRANSPORTS
+        # Any non-empty string: the loader keeps a transport it does not list
+        # (`streamable-http`) rather than reject a config that always loaded.
+        assert isinstance(server.transport, str) and server.transport.strip()
 
 
 if __name__ == "__main__":
