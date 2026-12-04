@@ -28,6 +28,7 @@ from pathlib import Path
 from secfoo import osv
 from secfoo.report.markdown import read_stored_report
 from secfoo.report.sca import SKILL_ID, inventory_lookup
+from secfoo.runtime.alerts import emit_alert
 
 DEFAULT_BASELINE_HOURS = 24
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
@@ -187,7 +188,26 @@ def analyze(repo, project_id: int, *, app: str | None = None, env: str | None = 
             item.status, item.scanned_versions = "scanned", sorted(versions)
             for advisory in item.advisories:
                 if advisory not in known.get((item.ecosystem, item.package.lower()), set()):
-                    report.raised.append(_raise(conn, project_id, "new_advisory", item, advisory))
+                    raised_row = _raise(conn, project_id, "new_advisory", item, advisory)
+                    report.raised.append(raised_row)
+                    first_app = min(item.apps) if item.apps else ""
+                    app_name, _, env_name = first_app.partition("/") if first_app else ("", "", "")
+                    emit_alert(
+                        conn,
+                        project_id=project_id,
+                        event_type="new_advisory",
+                        target_key=f"{item.ecosystem}|{item.package}|{item.version}|{advisory}",
+                        app=app_name or app,
+                        env=env_name or env,
+                        finding_fingerprint=advisory,
+                        link=f"/projects/{project_id}/runtime",
+                        details={
+                            "ecosystem": item.ecosystem,
+                            "package": item.package,
+                            "version": item.version,
+                            "advisory": advisory,
+                        },
+                    )
         # New in production: first seen after its app's baseline window.
         seen = _parse(item.first_seen)
         for label in item.apps:

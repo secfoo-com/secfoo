@@ -274,3 +274,14 @@ def findings_with_fingerprints(report_markdown: str) -> list[dict[str, str | Non
             }
         )
     return results
+
+
+def vulnerability_key(ecosystem: str | None, package: str, version: str, cve_or_issue: str) -> str:
+    """Return the opaque hashed routing key for a vulnerability detail page.
+
+    Shared between the web dashboard and runtime alerting so package names
+    containing `/` (npm scopes, Maven coordinates, Go modules) map identically
+    without coupling `secfoo.runtime` to `secfoo.web`.
+    """
+    raw = f"{ecosystem or 'unknown'}|{package}|{version}|{cve_or_issue}"
+    return hashlib.blake2b(raw.encode("utf-8"), digest_size=8).hexdigest()
