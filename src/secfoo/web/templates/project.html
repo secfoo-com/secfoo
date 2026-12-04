@@ -5,7 +5,15 @@
 <a href="/" class="ds-caption">&larr; All projects</a>
 <span class="ds-overline u-d-block u-mt-4">{{ project.kind }}</span>
 <h1>{{ project.display_name }}</h1>
-<p class="ds-caption">{{ project.identifier }}</p>
+<div class="u-d-flex u-items-center u-gap-3 u-flex-wrap">
+  <p class="ds-caption u-m-0">{{ project.identifier }}</p>
+  <a class="btn btn--outline btn--sm" href="/projects/{{ project.id }}/runtime">
+    Runtime monitoring
+    {% if runtime_dash and runtime_dash.stale_count %}<span class="badge badge--error">{{ runtime_dash.stale_count }} stale</span>
+    {% elif runtime_dash and runtime_dash.healthy_count %}<span class="badge badge--success">{{ runtime_dash.healthy_count }} healthy</span>
+    {% else %}<span class="badge badge--neutral">Not connected</span>{% endif %}
+  </a>
+</div>
 
 {% if tm_rerun == "started" %}
 <div class="alert alert--info u-mt-4" role="status"><div>Threat modeling re-run queued with unmodeled routes added as context.</div></div>

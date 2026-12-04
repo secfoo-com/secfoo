@@ -11,7 +11,6 @@ no persistent per-vulnerability lifecycle.
 
 from __future__ import annotations
 
-import hashlib
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -24,6 +23,7 @@ from secfoo.report.sca import (
     findings_with_fingerprints,
     inventory_lookup,
     resolve_ecosystem,
+    vulnerability_key,
 )
 from secfoo.runtime.correlation import TrafficCorrelation, correlate_project_traffic
 from secfoo.storage.repository import RunRepository
@@ -35,19 +35,7 @@ _read = read_report
 _REACHABILITY_RANK = {"not reachable": 0, "conditionally reachable": 1, "reachable": 2}
 _SEVERITY_RANK = {"low": 0, "medium": 1, "high": 2}
 
-
-def _vulnerability_key(ecosystem: str | None, package: str, version: str, cve_or_issue: str) -> str:
-    """One opaque hashed routing key, whether or not a real OSV id exists
-    -- package names aren't safe URL segments (scoped npm `@scope/pkg`,
-    Maven groupIds, and Go module paths all contain literal "/"), so a
-    composite path would either break routing or need per-consumer
-    percent-encoding. Same (ecosystem, package, version, cve) always
-    collapses to the same key across projects; two LLM-only "unverified"
-    findings only collapse if their issue text actually matches -- there's
-    no stable identity to merge unverified narratives by otherwise.
-    """
-    raw = f"{ecosystem or 'unknown'}|{package}|{version}|{cve_or_issue}"
-    return hashlib.blake2b(raw.encode("utf-8"), digest_size=8).hexdigest()
+_vulnerability_key = vulnerability_key
 
 
 @dataclass
