@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "hooks": {
+    "postToolUse": [
+      {
+        "type": "command",
+        "exec": "secfoo",
+        "args": [
+          "hook",
+          "ai-feature-review",
+          "--host",
+          "copilot"
+        ],
+        "bash": "secfoo hook ai-feature-review --host copilot",
+        "powershell": "secfoo hook ai-feature-review --host copilot",
+        "timeoutSec": 195,
+        "_secfoo_managed": "ai-feature-review"
+      },
+      {
+        "type": "command",
+        "exec": "secfoo",
+        "args": [
+          "hook",
+          "dependency-watch",
+          "--host",
+          "copilot"
+        ],
+        "bash": "secfoo hook dependency-watch --host copilot",
+        "powershell": "secfoo hook dependency-watch --host copilot",
+        "timeoutSec": 195,
+        "_secfoo_managed": "dependency-watch"
+      },
+      {
+        "type": "command",
+        "exec": "secfoo",
+        "args": [
+          "hook",
+          "design-review",
+          "--host",
+          "copilot"
+        ],
+        "bash": "secfoo hook design-review --host copilot",
+        "powershell": "secfoo hook design-review --host copilot",
+        "timeoutSec": 255,
+        "_secfoo_managed": "design-review"
+      }
+    ],
+    "preToolUse": [
+      {
+        "type": "command",
+        "exec": "secfoo",
+        "args": [
+          "hook",
+          "commit-guard",
+          "--host",
+          "copilot"
+        ],
+        "bash": "secfoo hook commit-guard --host copilot",
+        "powershell": "secfoo hook commit-guard --host copilot",
+        "timeoutSec": 135,
+        "_secfoo_managed": "commit-guard"
+      }
+    ],
+    "sessionStart": [
+      {
+        "type": "command",
+        "exec": "secfoo",
+        "args": [
+          "hook",
+          "session-brief",
+          "--host",
+          "copilot"
+        ],
+        "bash": "secfoo hook session-brief --host copilot",
+        "powershell": "secfoo hook session-brief --host copilot",
+        "timeoutSec": 60,
+        "_secfoo_managed": "session-brief"
+      }
+    ],
+    "sessionEnd": [
+      {
+        "type": "command",
+        "exec": "secfoo",
+        "args": [
+          "hook",
+          "session-flush",
+          "--host",
+          "copilot"
+        ],
+        "bash": "secfoo hook session-flush --host copilot",
+        "powershell": "secfoo hook session-flush --host copilot",
+        "timeoutSec": 60,
+        "_secfoo_managed": "session-flush"
+      }
+    ],
+    "agentStop": [
+      {
+        "type": "command",
+        "exec": "secfoo",
+        "args": [
+          "hook",
+          "turn-review",
+          "--host",
+          "copilot"
+        ],
+        "bash": "secfoo hook turn-review --host copilot",
+        "powershell": "secfoo hook turn-review --host copilot",
+        "timeoutSec": 105,
+        "_secfoo_managed": "turn-review"
+      }
+    ]
+  }
+}

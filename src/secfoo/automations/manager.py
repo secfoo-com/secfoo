@@ -194,6 +194,66 @@ def _merge_claude_like_hooks(doc: dict[str, Any], recipe: AutomationRecipe, host
     return new_doc
 
 
+def _merge_copilot_hooks(doc: dict[str, Any], recipe: AutomationRecipe, *, mode: str | None = None, enable: bool, adapter_default_timeout: int, secfoo_cmd: str | None = None) -> dict[str, Any]:
+    event_map = {
+        "pre_shell": "preToolUse",
+        "post_edit": "postToolUse",
+        "turn_end": "agentStop",
+        "session_start": "sessionStart",
+        "session_end": "sessionEnd",
+    }
+    ev = event_map.get(recipe.events[0], "preToolUse")
+    new_doc = json.loads(json.dumps(doc)) if doc else {}
+    new_doc.setdefault("version", 1)
+    hooks = new_doc.setdefault("hooks", {})
+    if not isinstance(hooks, dict):
+        hooks = {}
+        new_doc["hooks"] = hooks
+    existing = hooks.get(ev) if isinstance(hooks.get(ev), list) else []
+    kept = [
+        item for item in existing
+        if not (isinstance(item, dict) and item.get(_MANAGED_TAG) == recipe.id)
+    ]
+    if enable:
+        exe = secfoo_cmd or resolve_secfoo_executable()
+        if " -m " in exe:
+            exec_bin, module_name = exe.split()[0], exe.split()[-1]
+            args = ["-m", module_name, "hook", recipe.id, "--host", "copilot"]
+        else:
+            exec_bin = exe
+            args = ["hook", recipe.id, "--host", "copilot"]
+        if mode and mode != recipe.default_mode:
+            args += ["--mode", mode]
+        shell_cmd = shlex.join([exec_bin, *args])
+        kept.append({
+            "type": "command",
+            "exec": exec_bin,
+            "args": args,
+            "bash": shell_cmd,
+            "powershell": shell_cmd,
+            "timeoutSec": max(adapter_default_timeout, recipe.budget_seconds + 15),
+            _MANAGED_TAG: recipe.id,
+        })
+    if kept:
+        hooks[ev] = kept
+    else:
+        hooks.pop(ev, None)
+    return new_doc
+
+
+def generate_copilot_plugin_hooks_json() -> dict[str, Any]:
+    """Generate `com.github.copilot/hooks/hooks.json` for Agent Plugins 1.0 (#245)."""
+    recipes = load_all_recipes()
+    doc: dict[str, Any] = {"version": 1, "hooks": {}}
+    for recipe in sorted(recipes.values(), key=lambda r: r.id):
+        if recipe.events[0] in {"manual", "schedule"}:
+            continue
+        doc = _merge_copilot_hooks(
+            doc, recipe, enable=True, adapter_default_timeout=60, secfoo_cmd="secfoo",
+        )
+    return doc
+
+
 def generate_plugin_hooks_json(host_id: str = "claude-code", *, enabled: bool = False) -> dict[str, Any]:
     """Generate clean `hooks/hooks.json` payload directly from built-in recipes (#242 item 10)."""
     recipes = load_all_recipes()
@@ -227,12 +287,19 @@ def enable_automation(
     warnings: list[str] = []
     if scope == "project":
         warnings.append(f"Modifying project-scoped {path.name}; committing this file affects everyone who opens this repository.")
+    if adapter.host_id == "copilot" and ((project_root or Path.cwd()).resolve() / ".claude" / "settings.json").is_file():
+        warnings.append("Copilot also reads .claude/settings.json; secfoo de-duplication prevents double-running overlapping recipes.")
 
     old_text = path.read_text(encoding="utf-8") if path.is_file() else ""
     old_doc = _read_json_doc(path)
-    new_doc = _merge_claude_like_hooks(
-        old_doc, recipe, adapter.host_id, cmd, enable=True, adapter_default_timeout=adapter.default_timeout_seconds,
-    )
+    if adapter.host_id == "copilot":
+        new_doc = _merge_copilot_hooks(
+            old_doc, recipe, mode=mode, enable=True, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
+    else:
+        new_doc = _merge_claude_like_hooks(
+            old_doc, recipe, adapter.host_id, cmd, enable=True, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
     new_text = json.dumps(new_doc, indent=2) + "\n"
     diff = "".join(
         difflib.unified_diff(
@@ -268,9 +335,14 @@ def disable_automation(
 
     old_text = path.read_text(encoding="utf-8")
     old_doc = _read_json_doc(path)
-    new_doc = _merge_claude_like_hooks(
-        old_doc, recipe, adapter.host_id, "", enable=False, adapter_default_timeout=adapter.default_timeout_seconds,
-    )
+    if adapter.host_id == "copilot":
+        new_doc = _merge_copilot_hooks(
+            old_doc, recipe, enable=False, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
+    else:
+        new_doc = _merge_claude_like_hooks(
+            old_doc, recipe, adapter.host_id, "", enable=False, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
     new_text = json.dumps(new_doc, indent=2) + "\n" if new_doc else "{}\n"
     diff = "".join(
         difflib.unified_diff(
@@ -316,6 +388,10 @@ def list_enabled_recipes(tool: str, *, project_root: Path | None = None) -> set[
                         tag = h.get(_MANAGED_TAG)
                         if isinstance(tag, str) and not h.get("enabled") is False:
                             enabled.add(tag)
+                if not isinstance(grp.get("hooks"), list):
+                    tag = grp.get(_MANAGED_TAG)
+                    if isinstance(tag, str) and not grp.get("enabled") is False:
+                        enabled.add(tag)
     return enabled
 
 

@@ -1,0 +1,41 @@
+{
+  "cli_preToolUse": {
+    "sessionId": "cop-sess-101",
+    "cwd": "/tmp/example-repo",
+    "hookEventName": "preToolUse",
+    "toolName": "bash",
+    "toolArgs": "{\"command\":\"git commit -m \\\"feat: copilot\\\"\"}"
+  },
+  "cli_postToolUse": {
+    "sessionId": "cop-sess-101",
+    "cwd": "/tmp/example-repo",
+    "hookEventName": "postToolUse",
+    "toolName": "edit",
+    "toolArgs": "{\"path\":\"package-lock.json\"}"
+  },
+  "cli_agentStop": {
+    "sessionId": "cop-sess-101",
+    "cwd": "/tmp/example-repo",
+    "hookEventName": "agentStop",
+    "stopHookActive": false
+  },
+  "cli_sessionStart": {
+    "sessionId": "cop-sess-101",
+    "cwd": "/tmp/example-repo",
+    "hookEventName": "sessionStart"
+  },
+  "vscode_PreToolUse": {
+    "session_id": "vsc-sess-202",
+    "cwd": "/tmp/example-repo",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "run_in_terminal",
+    "tool_input": {"command": "git push origin main"}
+  },
+  "vscode_PostToolUse": {
+    "session_id": "vsc-sess-202",
+    "cwd": "/tmp/example-repo",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "edit_file",
+    "tool_input": {"file_path": "/tmp/example-repo/pyproject.toml"}
+  }
+}
