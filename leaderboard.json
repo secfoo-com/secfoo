@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-04T07:53:15Z",
+  "generated_at": "2026-12-04T20:47:07Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -181,13 +181,13 @@
     },
     {
       "login": "SriRamkunamsetty",
-      "points": 46,
+      "points": 52,
       "counts": {
         "hard": 4,
-        "medium": 1,
+        "medium": 2,
         "low": 0
       },
-      "merged_prs": 5,
+      "merged_prs": 6,
       "awards": [
         {
           "pr": 213,
@@ -243,10 +243,21 @@
           "merged_at": "2026-11-30T15:40:00Z",
           "difficulty": "hard",
           "points": 10
+        },
+        {
+          "pr": 212,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/212",
+          "issue": 72,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/72",
+          "issue_title": "Runtime page: sensor health, live activity and alerts",
+          "contributor": "SriRamkunamsetty",
+          "merged_at": "2026-12-04T13:48:35Z",
+          "difficulty": "medium",
+          "points": 6
         }
       ],
       "rank": 2,
-      "level": "Bronze"
+      "level": "Silver"
     },
     {
       "login": "aaas72",
@@ -682,7 +693,7 @@
         "medium": 0,
         "low": 1
       },
-      "merged_prs": 3,
+      "merged_prs": 4,
       "awards": [
         {
           "pr": 182,
@@ -892,6 +903,17 @@
     }
   ],
   "awards": [
+    {
+      "pr": 212,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/212",
+      "issue": 72,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/72",
+      "issue_title": "Runtime page: sensor health, live activity and alerts",
+      "contributor": "SriRamkunamsetty",
+      "merged_at": "2026-12-04T13:48:35Z",
+      "difficulty": "medium",
+      "points": 6
+    },
     {
       "pr": 210,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/210",
