@@ -89,6 +89,8 @@ class SecfooConfig:
     agent_tool_call_budget: dict[str, int] = field(default_factory=dict)
     # [skills] paths -- extra folders of custom skill definitions (#79).
     skill_paths: list[str] = field(default_factory=list)
+    # [runtime] alert_webhook -- optional webhook URL for runtime alerts (#72).
+    runtime_alert_webhook: str | None = None
 
 
 MCP_TRANSPORTS = ("stdio", "sse", "http")
@@ -311,6 +313,17 @@ def load_config(path: Path | None = None) -> SecfooConfig:
     if not isinstance(memory_enabled, bool):
         raise ConfigError("memory.enabled must be true or false")
 
+    runtime_raw = data.get("runtime", {})
+    if not isinstance(runtime_raw, dict):
+        raise ConfigError("[runtime] must be a table")
+    alert_webhook = runtime_raw.get("alert_webhook")
+    if alert_webhook is not None:
+        if not isinstance(alert_webhook, str) or not alert_webhook.strip():
+            raise ConfigError("runtime.alert_webhook must be a non-empty URL string")
+        alert_webhook = alert_webhook.strip()
+        if not alert_webhook.startswith(("https://", "http://")):
+            raise ConfigError("runtime.alert_webhook must start with https:// or http://")
+
     return SecfooConfig(
         defaults=defaults,
         mcp_servers=servers,
@@ -321,6 +334,7 @@ def load_config(path: Path | None = None) -> SecfooConfig:
         agent_max_input_tokens=agent_max_input_tokens,
         agent_tool_call_budget=agent_tool_call_budget,
         skill_paths=list(skill_paths),
+        runtime_alert_webhook=alert_webhook,
     )
 
 
