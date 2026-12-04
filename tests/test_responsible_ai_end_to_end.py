@@ -67,7 +67,7 @@ def target_dir(tmp_path, monkeypatch) -> Path:
     monkeypatch.setattr("secfoo.runner.run_dir", lambda run_uuid: tmp_path / "reports" / run_uuid)
     monkeypatch.setattr("secfoo.config.ATTACHMENTS_DIR", tmp_path / "attachments")
     # Never sync a developer's real portal login from inside a test.
-    monkeypatch.setattr("secfoo.runner._try_cloud_sync", lambda repo, run_uuid: None)
+    monkeypatch.setattr("secfoo.runner._try_cloud_sync", lambda repo, run_uuid: ("local_only", None))
     target = tmp_path / "openai-quickstart-python"
     target.mkdir()
     return target

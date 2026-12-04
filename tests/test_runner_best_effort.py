@@ -25,8 +25,9 @@ def test_a_failed_cloud_sync_is_logged_and_does_not_raise(monkeypatch, caplog):
 
     monkeypatch.setattr(runner.cloud, "load_cloud_config", broken_config)
     with caplog.at_level(logging.DEBUG, logger="secfoo.runner"):
-        runner._try_cloud_sync(repo=None, run_uuid="run-1")
+        result = runner._try_cloud_sync(repo=None, run_uuid="run-1")
 
+    assert result == ("local_only", "cloud config unavailable")
     assert any("cloud sync skipped for run run-1" in r.getMessage() for r in caplog.records)
 
 
