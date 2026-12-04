@@ -1,0 +1,11 @@
+id = "scheduled-baseline"
+version = 1
+description = "Full-repository scheduled baseline scan reporting all outcomes back to the portal."
+skills = ["sast", "secret-scanning", "sca-reachability"]
+events = ["schedule"]
+scope = "repo"
+blocking = false
+fail_on = "high"
+budget_seconds = 900
+max_cost = 3.00
+default_mode = "delegate"

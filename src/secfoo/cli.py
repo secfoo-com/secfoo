@@ -87,6 +87,8 @@ app.add_typer(cloud_app, name="cloud")
 app.add_typer(vendor_app, name="vendor")
 skills_app = typer.Typer(name="skills", help="List, create, validate and preview skills, including your own.")
 app.add_typer(skills_app, name="skills")
+automations_app = typer.Typer(name="automations", help="Manage pre-built AI coding tool automations and hooks (#240, #242).")
+app.add_typer(automations_app, name="automations")
 console = Console()
 err_console = Console(stderr=True)
 
@@ -3186,6 +3188,145 @@ def mcp_sync(
             any_failed = True
     if any_failed:
         raise typer.Exit(code=1)
+
+
+@app.command(name="hook")
+def hook_command(
+    recipe: str = typer.Argument(..., help="Automation recipe id (e.g. commit-guard, turn-review, session-brief)."),
+    host: str = typer.Option("claude-code", "--host", help="Host tool identifier (e.g. claude-code, copilot, grok-build)."),
+    mode: str | None = typer.Option(None, "--mode", help="Override recipe mode (delegate|host)."),
+    resume: str | None = typer.Option(None, "--resume", help="Resume / attach an existing run UUID."),
+) -> None:
+    """Single tested hook entrypoint invoked by AI coding tool configurations (#242)."""
+    from secfoo.automations.engine import run_hook
+
+    _ = resume
+    stdin_text = "" if sys.stdin.isatty() else sys.stdin.read()
+    outcome = run_hook(recipe_id=recipe, host=host, stdin_text=stdin_text, mode_override=mode)
+    if outcome.stdout:
+        typer.echo(outcome.stdout)
+    raise typer.Exit(code=outcome.exit_code)
+
+
+@automations_app.command(name="list")
+def automations_list(
+    json_output: Annotated[bool, typer.Option("--json", help="Print recipes x tools matrix as JSON.")] = False,
+) -> None:
+    """List built-in automation recipes and which tools currently have them enabled."""
+    from secfoo.automations.manager import collect_automation_status
+    from secfoo.automations.recipes import load_all_recipes
+
+    recipes = load_all_recipes()
+    status_data = collect_automation_status()
+    if json_output:
+        typer.echo(json.dumps({
+            "recipes": [
+                {"id": r.id, "version": r.version, "events": list(r.events), "skills": list(r.skills), "blocking": r.blocking, "default_mode": r.default_mode}
+                for r in recipes.values()
+            ],
+            "enabled_by_tool": status_data["enabled_by_tool"],
+        }, indent=2))
+        return
+
+    table = Table(title="Secfoo automations")
+    table.add_column("Recipe")
+    table.add_column("Event(s)")
+    table.add_column("Skills")
+    table.add_column("Mode")
+    table.add_column("Enabled in")
+    for rid, r in recipes.items():
+        tools_on = [t for t, recs in status_data["enabled_by_tool"].items() if rid in recs]
+        table.add_row(rid, ", ".join(r.events), ", ".join(r.skills) or "-", r.default_mode, ", ".join(tools_on) or "off")
+    console.print(table)
+
+
+@automations_app.command(name="enable")
+def automations_enable(
+    recipe: str = typer.Argument(..., help="Recipe id to enable (or 'all' for hook recipes)."),
+    tool: str = typer.Option("claude-code", "--tool", help="Target AI coding tool."),
+    scope: str = typer.Option("project", "--scope", help="Config scope: project, user, or local."),
+    mode: str | None = typer.Option(None, "--mode", help="Execution mode override (delegate|host)."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Preview config diff without writing files."),
+) -> None:
+    """Enable an automation recipe cleanly in a tool's configuration (#242)."""
+    from secfoo.automations.manager import enable_automation
+
+    try:
+        res = enable_automation(recipe, tool=tool, scope=scope, mode=mode, dry_run=dry_run)
+    except ValueError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+    for w in res.warnings:
+        err_console.print(f"[yellow]Warning:[/] {w}")
+    if res.diff:
+        console.print(res.diff)
+    prefix = "[dry-run] Would update" if res.dry_run else "Updated"
+    console.print(f"{prefix} {res.target_path}" if res.changed else f"{recipe} already enabled in {res.target_path}.")
+
+
+@automations_app.command(name="disable")
+def automations_disable(
+    recipe: str = typer.Argument(..., help="Recipe id to disable."),
+    tool: str = typer.Option("claude-code", "--tool", help="Target AI coding tool."),
+    scope: str = typer.Option("project", "--scope", help="Config scope: project, user, or local."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Preview config diff without writing files."),
+) -> None:
+    """Remove only secfoo's managed entry for a recipe, preserving user hooks."""
+    from secfoo.automations.manager import disable_automation
+
+    try:
+        res = disable_automation(recipe, tool=tool, scope=scope, dry_run=dry_run)
+    except ValueError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+    if res.diff:
+        console.print(res.diff)
+    prefix = "[dry-run] Would update" if res.dry_run else "Updated"
+    console.print(f"{prefix} {res.target_path}" if res.changed else f"No managed entry for {recipe} in {res.target_path}.")
+
+
+@automations_app.command(name="status")
+def automations_status(
+    json_output: Annotated[bool, typer.Option("--json", help="Print status as JSON.")] = False,
+) -> None:
+    """Show enabled recipes, last run per recipe, and queued portal reports."""
+    from secfoo.automations.manager import collect_automation_status
+
+    status_data = collect_automation_status()
+    if json_output:
+        typer.echo(json.dumps(status_data, indent=2))
+        return
+    console.print(f"Queued portal reports: {status_data['queued_reports']}")
+    for tool_name, recs in status_data["enabled_by_tool"].items():
+        console.print(f"  {tool_name}: {', '.join(recs) if recs else 'none enabled'}")
+    if status_data["last_runs"]:
+        console.print("\nLatest runs by recipe:")
+        for rid, info in status_data["last_runs"].items():
+            console.print(f"  {rid}: {info['status']} ({info['host'] or '-'}) at {info['started_at']}")
+
+
+@automations_app.command(name="doctor")
+def automations_doctor(
+    tool: str | None = typer.Option(None, "--tool", help="Inspect one specific tool host."),
+    json_output: Annotated[bool, typer.Option("--json", help="Print diagnostics as JSON.")] = False,
+) -> None:
+    """Check installed tools, hook enablement, secfoo PATH resolution, and portal reachability."""
+    from secfoo.automations.manager import run_doctor
+
+    try:
+        checks = run_doctor(tool=tool)
+    except ValueError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+    if json_output:
+        typer.echo(json.dumps(checks, indent=2))
+        return
+    for item in checks:
+        state = f"installed ({item['version'] or 'unknown version'})" if item["installed"] else "not found on PATH"
+        console.print(f"[bold]{item['host']}[/]: {state} · portal: {item['portal_detail']}")
+        console.print(f"  secfoo cmd: {item['secfoo_executable']} · enabled: {', '.join(item['enabled_recipes']) or 'none'}")
+        for w in item["warnings"]:
+            console.print(f"  [yellow]Warning:[/] {w}")
 
 
 @mcp_app.command(name="serve")

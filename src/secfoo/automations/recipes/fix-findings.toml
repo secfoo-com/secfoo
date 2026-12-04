@@ -1,0 +1,11 @@
+id = "fix-findings"
+version = 1
+description = "Guide the host agent to list open findings, apply fixes, and re-run to verify closure."
+skills = []
+events = ["manual"]
+scope = "repo"
+blocking = false
+fail_on = "low"
+budget_seconds = 300
+max_cost = 1.00
+default_mode = "host"

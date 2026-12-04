@@ -1,0 +1,11 @@
+id = "turn-review"
+version = 1
+description = "Review files changed in this agent turn for high-risk code before finishing."
+skills = ["sast"]
+events = ["turn_end"]
+scope = "turn_changes"
+blocking = true
+fail_on = "high"
+budget_seconds = 90
+max_cost = 0.50
+default_mode = "delegate"

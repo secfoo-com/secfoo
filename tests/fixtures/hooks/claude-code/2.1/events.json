@@ -1,0 +1,42 @@
+{
+  "pre_tool_use": {
+    "session_id": "sess-claude-001",
+    "cwd": "/tmp/example-repo",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git commit -m \"feat: add auth\""
+    }
+  },
+  "post_tool_use": {
+    "session_id": "sess-claude-001",
+    "cwd": "/tmp/example-repo",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "/tmp/example-repo/pyproject.toml"
+    }
+  },
+  "stop_first": {
+    "session_id": "sess-claude-001",
+    "cwd": "/tmp/example-repo",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false
+  },
+  "stop_active": {
+    "session_id": "sess-claude-001",
+    "cwd": "/tmp/example-repo",
+    "hook_event_name": "Stop",
+    "stop_hook_active": true
+  },
+  "session_start": {
+    "session_id": "sess-claude-001",
+    "cwd": "/tmp/example-repo",
+    "hook_event_name": "SessionStart"
+  },
+  "session_end": {
+    "session_id": "sess-claude-001",
+    "cwd": "/tmp/example-repo",
+    "hook_event_name": "SessionEnd"
+  }
+}

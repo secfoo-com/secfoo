@@ -1,0 +1,11 @@
+id = "session-brief"
+version = 1
+description = "Inject open High+ findings for the current repo into the agent session context on start."
+skills = []
+events = ["session_start"]
+scope = "repo"
+blocking = false
+fail_on = "high"
+budget_seconds = 1
+max_cost = 0.0
+default_mode = "host"

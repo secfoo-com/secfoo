@@ -1,0 +1,11 @@
+id = "ai-feature-review"
+version = 1
+description = "Review LLM SDK calls and prompt changes for responsible-AI and prompt-injection risks."
+skills = ["responsible-ai-compliance", "prompt-review"]
+events = ["post_edit", "file_save"]
+scope = "paths:**/*prompt*,**/*llm*,**/*agent*,**/*openai*,**/*anthropic*,**/*genai*"
+blocking = false
+fail_on = "high"
+budget_seconds = 180
+max_cost = 0.60
+default_mode = "delegate"
