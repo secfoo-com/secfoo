@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import logging
+import threading
 from collections.abc import Iterable
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -8,7 +11,14 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import PlainTextResponse
 
 from secfoo.config import STORE_DIR
+from secfoo.runtime import alerts as alerts_module
 from secfoo.runtime import api as runtime_api
+from secfoo.runtime.alerts import (
+    HEARTBEAT_INTERVAL_SECONDS,
+    detect_stale_sensors,
+    dispatch_webhook,
+)
+from secfoo.storage.repository import RunRepository
 from secfoo.web import security
 from secfoo.web.routes import (
     activities,
@@ -21,6 +31,7 @@ from secfoo.web.routes import (
     third_party,
 )
 
+logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).parent / "static"
 
 # Mermaid is an optional asset (~3.6MB), deliberately not shipped in the
@@ -37,10 +48,45 @@ def mermaid_bundle_available() -> bool:
     return MERMAID_BUNDLE.is_file()
 
 
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """Run periodic runtime sensor health checks outside GET request handlers."""
+    stop_event = threading.Event()
+
+    def _check_stale_once(webhook_url: str) -> None:
+        pending: list[tuple[str, dict]] = []
+        with RunRepository() as repo:
+            detect_stale_sensors(
+                repo.connection,
+                webhook_url=webhook_url,
+                sender=lambda url, payload: pending.append((url, payload)),
+            )
+            repo.connection.commit()
+        for url, payload in pending:
+            dispatch_webhook(url, payload)
+
+    def _watch_stale_sensors() -> None:
+        while not stop_event.wait(HEARTBEAT_INTERVAL_SECONDS):
+            webhook_url = alerts_module.configured_webhook_url()
+            if not webhook_url:
+                continue
+            try:
+                _check_stale_once(webhook_url)
+            except Exception:
+                logger.exception("Periodic runtime stale-sensor check failed")
+
+    watcher = threading.Thread(target=_watch_stale_sensors, name="secfoo-stale-sensor-watch", daemon=True)
+    watcher.start()
+    try:
+        yield
+    finally:
+        stop_event.set()
+
+
 def create_app(
     *, bind_host: str = "127.0.0.1", allow_insecure_runtime: bool = False, allow_hosts: Iterable[str] = ()
 ) -> FastAPI:
-    app = FastAPI(title="secfoo dashboard")
+    app = FastAPI(title="secfoo dashboard", lifespan=_lifespan)
     # Read by the runtime ingest API (#66): on a non-loopback bind it refuses
     # API keys over plain HTTP unless the operator opted in.
     app.state.bind_host = bind_host
