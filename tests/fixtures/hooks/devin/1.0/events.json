@@ -1,0 +1,30 @@
+{
+  "PreToolUse": {
+    "session_id": "devin-sess-1",
+    "cwd": "/tmp/example-repo",
+    "devin_version": "1.0.0",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Bash",
+    "tool_input": {"command": "git commit -m \"feat: devin\""}
+  },
+  "PostToolUse": {
+    "session_id": "devin-sess-1",
+    "cwd": "/tmp/example-repo",
+    "devin_version": "1.0.0",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Write",
+    "tool_input": {"file_path": "/tmp/example-repo/pyproject.toml"}
+  },
+  "Stop": {
+    "session_id": "devin-sess-1",
+    "cwd": "/tmp/example-repo",
+    "devin_version": "1.0.0",
+    "hook_event_name": "Stop"
+  },
+  "SessionStart": {
+    "session_id": "devin-sess-1",
+    "cwd": "/tmp/example-repo",
+    "devin_version": "1.0.0",
+    "hook_event_name": "SessionStart"
+  }
+}

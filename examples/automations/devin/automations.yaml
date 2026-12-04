@@ -1,0 +1,27 @@
+# Devin Automation Templates (Schedule + GitHub PR)
+# Scheduled sessions API (POST .../schedules) is legacy (returns 403 for migrated orgs);
+# use Devin Automations (UI / Terraform `devin_automation`).
+automations:
+  - name: secfoo-scheduled-baseline
+    trigger:
+      type: schedule
+      cron: "0 3 * * *"
+    preflight: |
+      pip install secfoo || uvx secfoo --version
+    secrets:
+      - SECFOO_API_KEY
+    prompt: |
+      Run a full Secfoo security baseline on the default branch (`sast`, `secret-scanning`, `sca-reachability`)
+      using `secfoo run --skill sast --skill secret-scanning --skill sca-reachability --target . --agent devin --json`.
+
+  - name: secfoo-pr-review
+    trigger:
+      type: github_pull_request
+      events: [opened, synchronize]
+    preflight: |
+      pip install secfoo || uvx secfoo --version
+    secrets:
+      - SECFOO_API_KEY
+    prompt: |
+      Run diff-scoped Secfoo `sast` and `secret-scanning` against PR changes and summarize findings with `file:line`.
+      Report with trigger.event = "pull_request".

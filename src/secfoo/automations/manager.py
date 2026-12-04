@@ -227,12 +227,26 @@ def enable_automation(
     warnings: list[str] = []
     if scope == "project":
         warnings.append(f"Modifying project-scoped {path.name}; committing this file affects everyone who opens this repository.")
+    if adapter.host_id == "devin" and ((project_root or Path.cwd()).resolve() / ".claude" / "settings.json").is_file():
+        warnings.append("Devin also reads .claude/settings.json; secfoo de-duplication prevents double-running overlapping recipes.")
 
     old_text = path.read_text(encoding="utf-8") if path.is_file() else ""
     old_doc = _read_json_doc(path)
-    new_doc = _merge_claude_like_hooks(
-        old_doc, recipe, adapter.host_id, cmd, enable=True, adapter_default_timeout=adapter.default_timeout_seconds,
-    )
+    if adapter.host_id == "devin" and scope == "project":
+        # .devin/hooks.v1.json puts event keys at the top level directly (#248)
+        wrapped = _merge_claude_like_hooks(
+            {"hooks": old_doc} if old_doc else {},
+            recipe,
+            adapter.host_id,
+            cmd,
+            enable=True,
+            adapter_default_timeout=adapter.default_timeout_seconds,
+        )
+        new_doc = wrapped.get("hooks", {})
+    else:
+        new_doc = _merge_claude_like_hooks(
+            old_doc, recipe, adapter.host_id, cmd, enable=True, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
     new_text = json.dumps(new_doc, indent=2) + "\n"
     diff = "".join(
         difflib.unified_diff(
@@ -268,9 +282,20 @@ def disable_automation(
 
     old_text = path.read_text(encoding="utf-8")
     old_doc = _read_json_doc(path)
-    new_doc = _merge_claude_like_hooks(
-        old_doc, recipe, adapter.host_id, "", enable=False, adapter_default_timeout=adapter.default_timeout_seconds,
-    )
+    if adapter.host_id == "devin" and scope == "project":
+        wrapped = _merge_claude_like_hooks(
+            {"hooks": old_doc} if old_doc else {},
+            recipe,
+            adapter.host_id,
+            "",
+            enable=False,
+            adapter_default_timeout=adapter.default_timeout_seconds,
+        )
+        new_doc = wrapped.get("hooks", {})
+    else:
+        new_doc = _merge_claude_like_hooks(
+            old_doc, recipe, adapter.host_id, "", enable=False, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
     new_text = json.dumps(new_doc, indent=2) + "\n" if new_doc else "{}\n"
     diff = "".join(
         difflib.unified_diff(
@@ -302,7 +327,7 @@ def list_enabled_recipes(tool: str, *, project_root: Path | None = None) -> set[
             doc = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        hooks = doc.get("hooks") if isinstance(doc, dict) else None
+        hooks = doc.get("hooks") if isinstance(doc, dict) and "hooks" in doc else doc
         if not isinstance(hooks, dict):
             continue
         for groups in hooks.values():
@@ -393,6 +418,10 @@ def run_doctor(*, tool: str | None = None, project_root: Path | None = None) -> 
                             warnings.append(f"{p}: allowManagedHooksOnly=true ignores user/project hooks.")
                     except (OSError, ValueError):
                         pass
+        if hid == "devin":
+            warnings.append("Note: Devin Local hooks do not execute in Restricted Mode.")
+            if (root / ".windsurf" / "hooks.json").is_file():
+                warnings.append("Found legacy .windsurf/hooks.json; Devin Local uses .devin/hooks.v1.json cleanly.")
         checks.append({
             "host": hid,
             "installed": installed,
