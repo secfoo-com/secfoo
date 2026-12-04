@@ -180,6 +180,10 @@ def _try_cloud_sync(repo: RunRepository, run_uuid: str) -> tuple[str, str | None
     except cloud.CloudError as exc:
         logger.debug("cloud config refused sync for run %s: %s", run_uuid, exc)
         return "refused", cloud.redact_secret(str(exc))
+    except Exception as exc:  # noqa: BLE001 -- cloud config must not fail a local run
+        reason = cloud.redact_secret(str(exc), api_key)
+        logger.debug("cloud sync skipped for run %s: %s", run_uuid, reason)
+        return "local_only", "cloud config unavailable"
     if config is None:
         return "local_only", None
     api_key = config.api_key

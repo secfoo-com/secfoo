@@ -156,7 +156,7 @@ def test_diff_scan_leaves_out_of_scope_findings_open_and_honors_fail_scope(tmp_p
     db_path = tmp_path / "db.sqlite"
     monkeypatch.setattr("secfoo.storage.repository.DB_PATH", db_path)
     monkeypatch.setattr("secfoo.storage.repository.ensure_store_dirs", lambda: None)
-    monkeypatch.setattr("secfoo.runner._try_cloud_sync", lambda *a, **kw: None)
+    monkeypatch.setattr("secfoo.runner._try_cloud_sync", lambda *a, **kw: ("local_only", None))
 
     reports = iter([_SAST_TWO_FILES, _SAST_CONTEXT_AND_CHANGED])
     prompts_seen: list[str] = []
