@@ -17,6 +17,8 @@ _CONTEXT_LINES = 4
 # Collapse horizontal whitespace so formatting-only edits don't churn the hash.
 _WS_RE = re.compile(r"[ \t]+")
 
+_LEADING_SEP_RE = re.compile(r"^(?:\./|/)+")
+
 
 def _normalize_snippet_line(line: str) -> str:
     return _WS_RE.sub(" ", line.rstrip())
@@ -33,7 +35,9 @@ def hash_code_region(workdir: Path, file_path: str, line: str | int | None) -> s
     if center < 1:
         return None
 
-    rel = file_path.strip().lstrip("./")
+    # Drop leading "./" and "/" segments, not every leading "." character:
+    # ".env" and ".github/..." keep their dot.
+    rel = _LEADING_SEP_RE.sub("", file_path.strip())
     if not rel or rel.startswith("..") or "/../" in rel:
         return None
 
