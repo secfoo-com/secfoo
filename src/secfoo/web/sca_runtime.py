@@ -39,12 +39,9 @@ BADGES = {
     "not_observed": "badge--neutral",
     "none": "badge--neutral",
 }
-# A hit on one of these "routes" had no inbound request behind it.
-_NO_REQUEST_ROUTES = ("", "unknown", "startup")
+from secfoo.runtime.evidence import is_request_route
 
-
-def _is_request_route(route: str) -> bool:
-    return route not in _NO_REQUEST_ROUTES and not route.startswith("job:")
+_is_request_route = is_request_route
 
 
 def _parse(ts: str | None) -> datetime | None:
