@@ -535,3 +535,13 @@ CREATE TABLE IF NOT EXISTS generic_findings (
     closed_at         TEXT,
     UNIQUE (project_id, skill_id, fingerprint)
 );
+
+-- #72: tracks sent webhook alerts so steady-state stale sensors or repeat hits
+-- do not flood `[runtime] alert_webhook` on every poll/heartbeat cycle.
+CREATE TABLE IF NOT EXISTS runtime_alerts_sent (
+    project_id  INTEGER NOT NULL REFERENCES projects(id),
+    event_type  TEXT NOT NULL,
+    target_key  TEXT NOT NULL,
+    sent_at     TEXT NOT NULL,
+    PRIMARY KEY (project_id, event_type, target_key)
+);
