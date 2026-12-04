@@ -1,0 +1,79 @@
+"""Tests for shared plugin builder (`scripts/build_plugins.py`) and `server.json` (#224)."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import build_plugins
+
+
+def test_server_json_follows_mcp_registry_schema():
+    import re
+
+    from secfoo.__about__ import __version__
+
+    expected_release = re.sub(r"\.dev\d+$", "", __version__)
+    data = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
+    assert "server.schema.json" in data["$schema"]
+    assert data["name"] == "com.secfoo/secfoo"
+    assert data["version"] == expected_release
+    assert data["repository"]["url"] == "https://github.com/secfoo-com/secfoo"
+    pkg = data["packages"][0]
+    assert pkg["registryType"] == "pypi"
+    assert pkg["identifier"] == "secfoo"
+    assert pkg["version"] == expected_release
+    assert pkg["transport"]["type"] == "stdio"
+    assert [a["value"] for a in pkg["packageArguments"]] == ["mcp", "serve"]
+    assert pkg["environmentVariables"][0]["name"] == "SECFOO_CLOUD_API_KEY"
+    assert pkg["environmentVariables"][0]["isSecret"] is True
+
+
+def test_build_plugins_renders_from_definitions_and_check_passes(tmp_path, monkeypatch):
+    assert build_plugins.main(["--check"]) == 0
+
+    claude_dir = tmp_path / "plugins" / "secfoo" / "skills"
+    cursor_dir = tmp_path / "plugins" / "cursor-secfoo" / "skills"
+    monkeypatch.setattr(build_plugins, "CLAUDE_SKILLS_DIR", claude_dir)
+    monkeypatch.setattr(build_plugins, "CURSOR_SKILLS_DIR", cursor_dir)
+
+    assert build_plugins.main(["--target", "claude"]) == 0
+    sast_md = (claude_dir / "sast" / "SKILL.md").read_text(encoding="utf-8")
+    assert "name: sast" in sast_md
+    assert "submit_report" in sast_md
+    assert "### [SEVERITY]" in sast_md
+    assert build_plugins.main(["--target", "claude", "--check"]) == 0
+
+    # Mutating a generated file causes `--check` to detect drift cleanly
+    (claude_dir / "sast" / "SKILL.md").write_text("tampered\n", encoding="utf-8")
+    assert build_plugins.main(["--target", "claude", "--check"]) == 1
+
+
+def test_build_plugins_mcpb_archive_helper(tmp_path, monkeypatch):
+    import zipfile
+
+    import pytest
+
+    monkeypatch.setattr(build_plugins, "CLAUDE_SKILLS_DIR", tmp_path / "c" / "skills")
+    monkeypatch.setattr(build_plugins, "CURSOR_SKILLS_DIR", tmp_path / "u" / "skills")
+
+    # Missing file detected by --check
+    assert build_plugins.main(["--target", "cursor", "--check"]) == 1
+
+    manifest_path = tmp_path / "packaging" / "mcpb" / "manifest.json"
+    monkeypatch.setattr(build_plugins, "MCPB_MANIFEST_PATH", manifest_path)
+    out_file = tmp_path / "dist" / "secfoo.mcpb"
+    with pytest.raises(FileNotFoundError):
+        build_plugins.build_mcpb_archive(out_file)
+
+    manifest_path.parent.mkdir(parents=True)
+    manifest_path.write_text('{"manifest_version":"0.4","name":"secfoo","version":"0.3.2"}\n', encoding="utf-8")
+    assert build_plugins.main(["--target", "all", "--mcpb", "--mcpb-out", str(out_file)]) == 0
+    with zipfile.ZipFile(out_file, "r") as zf:
+        names = set(zf.namelist())
+        assert "manifest.json" in names

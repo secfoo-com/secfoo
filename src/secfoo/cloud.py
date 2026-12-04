@@ -143,41 +143,110 @@ def _toml_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def load_cloud_config(path: Path | None = None) -> CloudConfig | None:
-    """Returns None if no cloud config or env key exists yet (cloud sync is
-    entirely optional/additive) -- callers treat that as "not logged in".
+def _env_credentials() -> tuple[str | None, str]:
+    key = (os.environ.get("SECFOO_CLOUD_API_KEY") or "").strip() or None
+    portal = (os.environ.get("SECFOO_CLOUD_PORTAL_URL") or "").strip() or DEFAULT_PORTAL_URL
+    return key, portal
 
-    Reads `~/.secfoo/cloud.toml` first; when absent, checks `SECFOO_API_KEY` or
-    `SECFOO_API_KEY_FILE` plus optional `SECFOO_SERVER` (#241).
+
+def _fallback_runtime_env_credentials() -> tuple[str | None, str]:
+    key = (os.environ.get("SECFOO_API_KEY") or "").strip() or None
+    if not key:
+        key_file = (os.environ.get("SECFOO_API_KEY_FILE") or "").strip()
+        if key_file:
+            try:
+                key = Path(key_file).expanduser().read_text(encoding="utf-8").strip() or None
+            except OSError as exc:
+                raise CloudError(f"Could not read SECFOO_API_KEY_FILE: {exc}") from exc
+    portal = (os.environ.get("SECFOO_SERVER") or DEFAULT_PORTAL_URL).strip() or DEFAULT_PORTAL_URL
+    return key, portal
+
+
+def load_cloud_config(path: Path | None = None) -> CloudConfig | None:
+    """Returns None if no cloud config exists yet (cloud sync is entirely
+    optional/additive) -- callers treat that as "not logged in", not an error.
+
+    Checks `SECFOO_CLOUD_API_KEY` (+ `SECFOO_CLOUD_PORTAL_URL`) when `path` is
+    omitted, then `cloud.toml`, then falls back to `SECFOO_API_KEY` /
+    `SECFOO_API_KEY_FILE` (+ optional `SECFOO_SERVER`) (#229, #241).
     """
-    path = path or CLOUD_CONFIG_PATH
-    if not path.exists():
-        env_key = (os.environ.get("SECFOO_API_KEY") or "").strip()
-        if not env_key:
-            key_file = (os.environ.get("SECFOO_API_KEY_FILE") or "").strip()
-            if key_file:
-                try:
-                    env_key = Path(key_file).expanduser().read_text(encoding="utf-8").strip()
-                except OSError as exc:
-                    raise CloudError(f"Could not read SECFOO_API_KEY_FILE: {exc}") from exc
-        if not env_key:
+    if path is None:
+        env_key, env_portal = _env_credentials()
+        if env_key is not None:
+            return CloudConfig(
+                api_key=_require_ingest_key(env_key),
+                portal_url=_portal_origin(env_portal),
+            )
+    target = path or CLOUD_CONFIG_PATH
+    if not target.exists():
+        fb_key, fb_portal = _fallback_runtime_env_credentials()
+        if fb_key is None:
             return None
-        portal_url = (os.environ.get("SECFOO_SERVER") or DEFAULT_PORTAL_URL).strip() or DEFAULT_PORTAL_URL
         return CloudConfig(
-            api_key=_require_ingest_key(env_key),
-            portal_url=_portal_origin(portal_url),
+            api_key=_require_ingest_key(fb_key),
+            portal_url=_portal_origin(fb_portal),
         )
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        data = tomllib.loads(target.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
-        raise CloudError(f"{path}: invalid TOML: {exc}") from exc
+        raise CloudError(f"{target}: invalid TOML: {exc}") from exc
     api_key = data.get("api_key")
     if not api_key:
-        raise CloudError(f"{path}: missing api_key")
+        raise CloudError(f"{target}: missing api_key")
     return CloudConfig(
         api_key=_require_ingest_key(api_key),
         portal_url=_portal_origin(data.get("portal_url") or DEFAULT_PORTAL_URL),
     )
+
+
+def resolve_cloud_status(path: Path | None = None) -> tuple[CloudConfig | None, dict[str, object]]:
+    """Inspect env / `cloud.toml` without raising or exposing raw credentials.
+
+    Returns `(ingest_config_or_none, status_dict)` where `uploads_enabled` is
+    True strictly for valid `sfc_ingest_*` keys.
+    """
+    raw_key, raw_url = _env_credentials()
+    if raw_key is None:
+        target = path or CLOUD_CONFIG_PATH
+        if target.exists():
+            try:
+                data = tomllib.loads(target.read_text(encoding="utf-8"))
+            except (OSError, tomllib.TOMLDecodeError):
+                data = {}
+            raw_key = str(data.get("api_key") or "").strip() or None
+            raw_url = str(data.get("portal_url") or "").strip() or DEFAULT_PORTAL_URL
+    if not raw_key:
+        return None, {
+            "mode": "local",
+            "uploads_enabled": False,
+            "key_kind": "none",
+            "portal_url": None,
+        }
+    try:
+        portal_url = _portal_origin(raw_url)
+    except CloudError:
+        portal_url = DEFAULT_PORTAL_URL
+    kind = key_kind(raw_key)
+    if kind == "ingest":
+        return CloudConfig(api_key=raw_key, portal_url=portal_url), {
+            "mode": "connected",
+            "uploads_enabled": True,
+            "key_kind": "ingest",
+            "portal_url": portal_url,
+        }
+    if kind == "view":
+        return None, {
+            "mode": "local",
+            "uploads_enabled": False,
+            "key_kind": "view",
+            "portal_url": portal_url,
+        }
+    return None, {
+        "mode": "local",
+        "uploads_enabled": False,
+        "key_kind": "invalid",
+        "portal_url": None,
+    }
 
 
 def save_cloud_config(config: CloudConfig, path: Path | None = None) -> None:
