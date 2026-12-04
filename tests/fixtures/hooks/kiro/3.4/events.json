@@ -1,0 +1,38 @@
+{
+  "pre_tool_use": {
+    "kiro_version": "3.4.0",
+    "trigger": "Pre Tool Use",
+    "toolName": "execute_bash",
+    "sessionId": "kiro-sess-01",
+    "workspaceRoot": "/repo",
+    "toolInput": {
+      "command": "git commit -m \"feat: kiro\""
+    }
+  },
+  "file_save_manifest": {
+    "kiro_version": "3.4.0",
+    "trigger": "File Save",
+    "sessionId": "kiro-sess-01",
+    "workspaceRoot": "/repo",
+    "filePath": "package.json"
+  },
+  "post_file_save_alias": {
+    "kiro_version": "3.4.0",
+    "hookEventName": "PostFileSave",
+    "workspaceRoot": "/repo",
+    "filePath": "docs/architecture.md"
+  },
+  "agent_stop": {
+    "kiro_version": "3.4.0",
+    "trigger": "Agent Stop",
+    "sessionId": "kiro-sess-01",
+    "workspaceRoot": "/repo",
+    "agentStopActive": false
+  },
+  "session_start": {
+    "kiro_version": "3.4.0",
+    "trigger": "Session Start",
+    "sessionId": "kiro-sess-01",
+    "workspaceRoot": "/repo"
+  }
+}

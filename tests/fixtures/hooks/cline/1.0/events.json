@@ -1,0 +1,52 @@
+{
+  "pre_tool_use_official": {
+    "clineVersion": "3.12.0",
+    "hookName": "PreToolUse",
+    "taskMetadata": {
+      "taskId": "cline-task-01",
+      "workspaceRoots": ["/repo"]
+    },
+    "preToolUse": {
+      "toolName": "execute_command",
+      "parameters": {
+        "command": "git commit -m \"feat: cline\""
+      }
+    }
+  },
+  "post_tool_use_official_toolName": {
+    "clineVersion": "3.12.0",
+    "hookName": "PostToolUse",
+    "taskMetadata": {
+      "taskId": "cline-task-01",
+      "workspaceRoots": ["/repo"]
+    },
+    "postToolUse": {
+      "toolName": "write_to_file",
+      "parameters": {
+        "path": "package.json"
+      }
+    }
+  },
+  "post_tool_use_mirror_tool": {
+    "clineVersion": "3.12.0",
+    "hookName": "PostToolUse",
+    "taskMetadata": {
+      "taskId": "cline-task-02",
+      "workspaceRoots": ["/repo"]
+    },
+    "postToolUse": {
+      "tool": "replace_in_file",
+      "parameters": {
+        "path": "requirements.txt"
+      }
+    }
+  },
+  "task_complete": {
+    "clineVersion": "3.12.0",
+    "hookName": "TaskComplete",
+    "taskMetadata": {
+      "taskId": "cline-task-01",
+      "workspaceRoots": ["/repo"]
+    }
+  }
+}

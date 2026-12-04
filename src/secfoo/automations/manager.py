@@ -211,6 +211,73 @@ def generate_plugin_hooks_json(host_id: str = "claude-code", *, enabled: bool = 
     return {"description": f"Pre-built secfoo automation recipes for {adapter.display_name} (disabled by default)", "hooks": hooks}
 
 
+_KIRO_TRIGGER_MAP = {
+    "commit-guard": ("Pre Tool Use", "shell|bash|execute_bash|run_command"),
+    "turn-review": ("Agent Stop", ""),
+    "session-brief": ("Session Start", ""),
+    "session-flush": ("Session End", ""),
+}
+_CLINE_EVENT_MAP = {
+    "pre_shell": "PreToolUse",
+    "post_edit": "PostToolUse",
+    "turn_end": "TaskComplete",
+    "session_start": "TaskStart",
+    "session_end": "TaskCancel",
+}
+_CLINE_HEADER = "#!/usr/bin/env sh\n# Managed by secfoo automations (#251)\npayload=$(cat)\n"
+_CLINE_MANAGED_PREFIX = "# secfoo-managed:"
+
+
+def _kiro_hook_doc(recipe: AutomationRecipe, cmd: str, *, default_timeout: int) -> dict[str, Any]:
+    if recipe.id in _KIRO_TRIGGER_MAP:
+        trigger, matcher = _KIRO_TRIGGER_MAP[recipe.id]
+    elif recipe.events[0] == "post_edit" and recipe.path_globs:
+        trigger = "File Save"
+        matcher = "|".join(recipe.path_globs)
+    elif recipe.events[0] == "post_edit":
+        trigger = "Post Tool Use"
+        matcher = "fs_write|edit|write"
+    else:
+        trigger = "Manual"
+        matcher = ""
+    return {
+        "version": "v1",
+        "hooks": [
+            {
+                "name": f"secfoo-{recipe.id}",
+                "trigger": trigger,
+                "matcher": matcher,
+                "action": {"type": "command", "command": cmd},
+                "timeout": max(default_timeout, recipe.budget_seconds + 15),
+                "enabled": True,
+                _MANAGED_TAG: recipe.id,
+            }
+        ],
+    }
+
+
+def _cline_event_name(recipe: AutomationRecipe) -> str:
+    return _CLINE_EVENT_MAP.get(recipe.events[0], "PostToolUse")
+
+
+def _parse_cline_managed(text: str) -> dict[str, str]:
+    entries: dict[str, str] = {}
+    lines = text.splitlines()
+    for idx, line in enumerate(lines):
+        if line.startswith(_CLINE_MANAGED_PREFIX):
+            rid = line[len(_CLINE_MANAGED_PREFIX) :].strip()
+            if idx + 1 < len(lines):
+                entries[rid] = lines[idx + 1]
+    return entries
+
+
+def _render_cline_script(entries: dict[str, str]) -> str:
+    parts = [_CLINE_HEADER]
+    for rid in sorted(entries):
+        parts.append(f"{_CLINE_MANAGED_PREFIX}{rid}\n{entries[rid]}\n")
+    return "".join(parts)
+
+
 def enable_automation(
     recipe_id: str,
     *,
@@ -227,6 +294,46 @@ def enable_automation(
     warnings: list[str] = []
     if scope == "project":
         warnings.append(f"Modifying project-scoped {path.name}; committing this file affects everyone who opens this repository.")
+
+    if adapter.host_id == "kiro":
+        hook_file = path / f"secfoo-{recipe.id}.json"
+        old_text = hook_file.read_text(encoding="utf-8") if hook_file.is_file() else ""
+        new_doc = _kiro_hook_doc(recipe, cmd, default_timeout=adapter.default_timeout_seconds)
+        new_text = json.dumps(new_doc, indent=2) + "\n"
+        diff = "".join(
+            difflib.unified_diff(old_text.splitlines(keepends=True), new_text.splitlines(keepends=True), fromfile=str(hook_file), tofile=str(hook_file))
+        )
+        changed = old_text != new_text
+        if changed and not dry_run:
+            if scope == "user":
+                write_private_text(hook_file, new_text)
+            else:
+                hook_file.parent.mkdir(parents=True, exist_ok=True)
+                hook_file.write_text(new_text, encoding="utf-8")
+        return EnableResult(target_path=hook_file, changed=changed, diff=diff, warnings=tuple(warnings), dry_run=dry_run)
+
+    if adapter.host_id == "cline":
+        event_file = path / _cline_event_name(recipe)
+        old_text = event_file.read_text(encoding="utf-8") if event_file.is_file() else ""
+        entries = _parse_cline_managed(old_text) if old_text else {}
+        entries[recipe.id] = f'printf "%s" "$payload" | {cmd}'
+        new_text = _render_cline_script(entries)
+        diff = "".join(
+            difflib.unified_diff(old_text.splitlines(keepends=True), new_text.splitlines(keepends=True), fromfile=str(event_file), tofile=str(event_file))
+        )
+        changed = old_text != new_text
+        warnings.append("Enable the generated hook script in the Cline IDE 'Hooks' tab for it to execute.")
+        if changed and not dry_run:
+            if scope == "user":
+                write_private_text(event_file, new_text)
+            else:
+                event_file.parent.mkdir(parents=True, exist_ok=True)
+                event_file.write_text(new_text, encoding="utf-8")
+            try:
+                event_file.chmod(0o755)
+            except OSError:
+                pass
+        return EnableResult(target_path=event_file, changed=changed, diff=diff, warnings=tuple(warnings), dry_run=dry_run)
 
     old_text = path.read_text(encoding="utf-8") if path.is_file() else ""
     old_doc = _read_json_doc(path)
@@ -263,6 +370,46 @@ def disable_automation(
     recipe = load_recipe(recipe_id)
     adapter = get_host_adapter(tool)
     path = target_config_path(adapter.host_id, scope=scope, project_root=project_root)
+    if adapter.host_id == "kiro":
+        hook_file = path / f"secfoo-{recipe.id}.json"
+        if not hook_file.is_file():
+            return EnableResult(target_path=hook_file, changed=False, diff="", dry_run=dry_run)
+        old_text = hook_file.read_text(encoding="utf-8")
+        try:
+            doc = _read_json_doc(hook_file)
+        except ValueError:
+            return EnableResult(target_path=hook_file, changed=False, diff="", dry_run=dry_run)
+        hooks_list = doc.get("hooks") if isinstance(doc.get("hooks"), list) else []
+        if not any(isinstance(h, dict) and h.get(_MANAGED_TAG) == recipe.id for h in hooks_list):
+            return EnableResult(target_path=hook_file, changed=False, diff="", dry_run=dry_run)
+        diff = "".join(difflib.unified_diff(old_text.splitlines(keepends=True), [], fromfile=str(hook_file), tofile=str(hook_file)))
+        if not dry_run:
+            hook_file.unlink()
+        return EnableResult(target_path=hook_file, changed=True, diff=diff, dry_run=dry_run)
+
+    if adapter.host_id == "cline":
+        event_file = path / _cline_event_name(recipe)
+        if not event_file.is_file():
+            return EnableResult(target_path=event_file, changed=False, diff="", dry_run=dry_run)
+        old_text = event_file.read_text(encoding="utf-8")
+        entries = _parse_cline_managed(old_text)
+        if recipe.id not in entries:
+            return EnableResult(target_path=event_file, changed=False, diff="", dry_run=dry_run)
+        entries.pop(recipe.id)
+        new_text = _render_cline_script(entries) if entries else ""
+        diff = "".join(
+            difflib.unified_diff(old_text.splitlines(keepends=True), new_text.splitlines(keepends=True), fromfile=str(event_file), tofile=str(event_file))
+        )
+        if not dry_run:
+            if entries:
+                if scope == "user":
+                    write_private_text(event_file, new_text)
+                else:
+                    event_file.write_text(new_text, encoding="utf-8")
+            else:
+                event_file.unlink()
+        return EnableResult(target_path=event_file, changed=True, diff=diff, dry_run=dry_run)
+
     if not path.is_file():
         return EnableResult(target_path=path, changed=False, diff="", dry_run=dry_run)
 
@@ -295,6 +442,33 @@ def list_enabled_recipes(tool: str, *, project_root: Path | None = None) -> set[
         try:
             path = target_config_path(tool, scope=scope, project_root=project_root)
         except ValueError:
+            continue
+        if tool == "kiro":
+            if path.is_dir():
+                for hook_file in sorted(path.glob("secfoo-*.json")):
+                    try:
+                        doc = json.loads(hook_file.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        continue
+                    for h in doc.get("hooks") or []:
+                        if isinstance(h, dict):
+                            tag = h.get(_MANAGED_TAG)
+                            if isinstance(tag, str) and h.get("enabled") is not False:
+                                enabled.add(tag)
+            continue
+        if tool == "cline":
+            dirs = [path]
+            if scope == "user":
+                dirs.append(Path.home() / "Documents" / "Cline" / "Rules" / "Hooks")
+            for hook_dir in dirs:
+                if not hook_dir.is_dir():
+                    continue
+                for script in sorted(hook_dir.iterdir()):
+                    if script.is_file():
+                        try:
+                            enabled.update(_parse_cline_managed(script.read_text(encoding="utf-8")).keys())
+                        except OSError:
+                            continue
             continue
         if not path.is_file():
             continue

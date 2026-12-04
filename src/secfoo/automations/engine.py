@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 
 MAX_FOLLOWUPS_PER_SESSION = 2
 DEDUPE_WINDOW_SECONDS = 10.0
+FILE_SAVE_DEBOUNCE_SECONDS = 15.0
 
 _SEVERITY_ORDER = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
 
@@ -418,8 +419,17 @@ def run_hook(
         diff_hash = _git_diff_hash(primary_root, scoped_files, staged=(recipe.scope == "staged"))
         sess_state = _load_session_state(session_ref)
 
-        # 6. Deduplication across shared host configs + loop guard on identical diff / >2 followups
+        # 6. Deduplication across shared host configs, File Save path-set debounce, + loop guard
         now_ts = time.time()
+        if event.event == "file_save":
+            path_blob = "\0".join(sorted(scoped_files if scoped_files is not None else event.edited_paths))
+            path_sig = hashlib.sha256(path_blob.encode("utf-8", errors="replace")).hexdigest()[:16]
+            save_key = f"file_save:{recipe.id}:{path_sig}"
+            last_save = sess_state["recent"].get(save_key)
+            if isinstance(last_save, (int, float)) and (now_ts - last_save) < FILE_SAVE_DEBOUNCE_SECONDS:
+                return HookOutcome(stdout="", exit_code=0, decision="allow", status="skipped", host=real_host, reason="debounced")
+            sess_state["recent"][save_key] = now_ts
+
         dedupe_key = f"{recipe.id}:{diff_hash}"
         last_seen = sess_state["recent"].get(dedupe_key)
         if isinstance(last_seen, (int, float)) and (now_ts - last_seen) < DEDUPE_WINDOW_SECONDS:
