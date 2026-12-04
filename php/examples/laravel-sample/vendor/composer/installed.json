@@ -1,0 +1,15 @@
+{
+    "packages": [
+        {
+            "name": "acme/html-sanitizer",
+            "version": "1.2.3",
+            "version_normalized": "1.2.3.0",
+            "install-path": "../acme/html-sanitizer",
+            "autoload": {
+                "psr-4": {
+                    "Acme\\Html\\": "src/"
+                }
+            }
+        }
+    ]
+}
