@@ -1,0 +1,37 @@
+{
+  "PreToolUse": {
+    "session_id": "codex-sess-1",
+    "cwd": "/tmp/example-repo",
+    "codex_version": "0.172.0",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Bash",
+    "tool_input": {"command": "git commit -m \"feat: api\""}
+  },
+  "PostToolUse": {
+    "session_id": "codex-sess-1",
+    "cwd": "/tmp/example-repo",
+    "codex_version": "0.172.0",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Edit",
+    "tool_input": {"file_path": "/tmp/example-repo/package-lock.json"}
+  },
+  "Stop": {
+    "session_id": "codex-sess-1",
+    "cwd": "/tmp/example-repo",
+    "codex_version": "0.172.0",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false
+  },
+  "SessionStart": {
+    "session_id": "codex-sess-1",
+    "cwd": "/tmp/example-repo",
+    "codex_version": "0.172.0",
+    "hook_event_name": "SessionStart"
+  },
+  "SessionEnd": {
+    "session_id": "codex-sess-1",
+    "cwd": "/tmp/example-repo",
+    "codex_version": "0.172.0",
+    "hook_event_name": "SessionEnd"
+  }
+}

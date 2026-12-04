@@ -141,7 +141,7 @@ def _build_claude_entry(recipe: AutomationRecipe, host_id: str, cmd: str, *, ada
         _MANAGED_TAG: recipe.id,
     }
     if not recipe.blocking and event_key == "PostToolUse":
-        if recipe.id == "dependency-watch":
+        if recipe.id == "dependency-watch" and host_id == "claude-code":
             hook_def["asyncRewake"] = True
         else:
             hook_def["async"] = True
@@ -227,6 +227,8 @@ def enable_automation(
     warnings: list[str] = []
     if scope == "project":
         warnings.append(f"Modifying project-scoped {path.name}; committing this file affects everyone who opens this repository.")
+    if adapter.host_id == "codex":
+        warnings.append("Codex requires reviewing and trusting newly added hooks before execution (never use --dangerously-bypass-hook-trust).")
 
     old_text = path.read_text(encoding="utf-8") if path.is_file() else ""
     old_doc = _read_json_doc(path)
@@ -393,6 +395,20 @@ def run_doctor(*, tool: str | None = None, project_root: Path | None = None) -> 
                             warnings.append(f"{p}: allowManagedHooksOnly=true ignores user/project hooks.")
                     except (OSError, ValueError):
                         pass
+        if hid == "codex":
+            codex_home = os.environ.get("CODEX_HOME")
+            toml_candidates = [
+                (Path(codex_home).expanduser() if codex_home else Path.home() / ".codex") / "config.toml",
+                root / ".codex" / "config.toml",
+            ]
+            hooks_json = target_config_path("codex", scope="project", project_root=root)
+            for tc in toml_candidates:
+                if tc.is_file():
+                    text = tc.read_text(encoding="utf-8", errors="ignore")
+                    if "[hooks" in text and hooks_json.is_file():
+                        warnings.append(f"{tc}: defines [hooks] alongside {hooks_json}; Codex warns when mixing both formats.")
+                    if "hooks = false" in text.replace(" ", "").lower():
+                        warnings.append(f"{tc}: [features] disables hooks.")
         checks.append({
             "host": hid,
             "installed": installed,
