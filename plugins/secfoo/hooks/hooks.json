@@ -1,0 +1,99 @@
+{
+  "description": "Pre-built secfoo automation recipes for Claude Code (disabled by default)",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "secfoo hook ai-feature-review --host claude-code",
+            "timeout": 600,
+            "_secfoo_managed": "ai-feature-review",
+            "async": true,
+            "enabled": false
+          }
+        ],
+        "matcher": "Write|Edit|MultiEdit"
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "secfoo hook dependency-watch --host claude-code",
+            "timeout": 600,
+            "_secfoo_managed": "dependency-watch",
+            "asyncRewake": true,
+            "enabled": false
+          }
+        ],
+        "matcher": "Write|Edit|MultiEdit"
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "secfoo hook design-review --host claude-code",
+            "timeout": 600,
+            "_secfoo_managed": "design-review",
+            "async": true,
+            "enabled": false
+          }
+        ],
+        "matcher": "Write|Edit|MultiEdit"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "secfoo hook commit-guard --host claude-code",
+            "timeout": 600,
+            "_secfoo_managed": "commit-guard",
+            "enabled": false
+          }
+        ],
+        "matcher": "Bash"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "secfoo hook session-brief --host claude-code",
+            "timeout": 600,
+            "_secfoo_managed": "session-brief",
+            "enabled": false
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "secfoo hook session-flush --host claude-code",
+            "timeout": 2,
+            "_secfoo_managed": "session-flush",
+            "enabled": false
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "secfoo hook turn-review --host claude-code",
+            "timeout": 600,
+            "_secfoo_managed": "turn-review",
+            "enabled": false
+          }
+        ]
+      }
+    ]
+  }
+}
