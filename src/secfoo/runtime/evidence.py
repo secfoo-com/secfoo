@@ -51,6 +51,12 @@ MAX_COUNT = 2**63 - 1  # SQLite INTEGER; anything larger can't be stored
 
 _FRAME_RE = re.compile(rf"^\S.{{0,{MAX_TEXT - 8}}}:\d+$")
 _CONCRETE_URL_RE = re.compile(r"://|[?#]")
+_NO_REQUEST_ROUTES = ("", "unknown", "startup")
+
+
+def is_request_route(route: str) -> bool:
+    """Return True if `route` represents an inbound request rather than startup/unknown/background job."""
+    return route not in _NO_REQUEST_ROUTES and not route.startswith("job:")
 
 
 class EvidenceError(ValueError):
@@ -64,6 +70,7 @@ class IngestReport:
     hits: int = 0
     skipped: list[tuple[int, str]] = field(default_factory=list)  # (line number, reason)
     unknown_fingerprints: set[str] = field(default_factory=set)
+    hit_fingerprints: set[str] = field(default_factory=set)
 
     @property
     def stored(self) -> int:
@@ -379,6 +386,7 @@ def ingest_events(conn: sqlite3.Connection, project_id: int, lines: Iterable[str
             elif is_finding(event["finding_fingerprint"]):
                 _store_hit(conn, project_id, session_id, event)
                 report.hits += 1
+                report.hit_fingerprints.add(event["finding_fingerprint"])
             else:
                 report.unknown_fingerprints.add(event["finding_fingerprint"])
                 report.skipped.append(
