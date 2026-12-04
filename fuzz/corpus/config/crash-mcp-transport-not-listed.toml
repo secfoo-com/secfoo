@@ -1,0 +1,4 @@
+[[mcp_servers]]
+name = "remote"
+url = "https://mcp.example.com/mcp"
+transport = "streamable-http"
