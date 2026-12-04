@@ -26,10 +26,26 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 
+from secfoo.report.sca import vulnerability_key
+from secfoo.runtime import alerts as alerts_module
 from secfoo.runtime import keys as keys_module
-from secfoo.runtime.evidence import ingest_events
+from secfoo.runtime.alerts import (
+    clear_alert,
+    detect_stale_sensors,
+    dispatch_webhook,
+    emit_alert,
+)
+from secfoo.runtime.evidence import ingest_events, is_request_route
 from secfoo.runtime.watchlist import build_watchlist
 from secfoo.storage.repository import RunRepository
 from secfoo.web.security import is_loopback
@@ -178,6 +194,7 @@ def _with_app_env(lines: list[str], app: str | None, env: str | None) -> list[st
 @router.post("/events")
 async def post_events(
     request: Request,
+    background_tasks: BackgroundTasks,
     who: Annotated[_Caller, Depends(caller)],
     app: str | None = Query(None, max_length=200),
     env: str | None = Query(None, max_length=200),
@@ -186,6 +203,28 @@ async def post_events(
     if len(lines) > MAX_BATCH_LINES:
         raise _error(413, f"batch over {MAX_BATCH_LINES} lines; flush more often")
     report = ingest_events(who.repo.connection, who.project_id, _with_app_env(lines, app, env))
+    queued = False
+    webhook_url = alerts_module.configured_webhook_url()
+    if webhook_url:
+        if report.hit_fingerprints:
+            queued |= _notify_newly_reached(
+                who.repo,
+                who.project_id,
+                hit_fingerprints=report.hit_fingerprints,
+                fallback_app=app,
+                fallback_env=env,
+                background_tasks=background_tasks,
+                webhook_url=webhook_url,
+            )
+        if detect_stale_sensors(
+            who.repo.connection,
+            project_id=who.project_id,
+            webhook_url=webhook_url,
+            sender=lambda u, p: background_tasks.add_task(dispatch_webhook, u, p),
+        ):
+            queued = True
+    if queued:
+        who.repo.connection.commit()
     return {
         "sessions": report.sessions,
         "loads": report.loads,
@@ -194,6 +233,69 @@ async def post_events(
         "skipped_count": len(report.skipped),
         "unknown_fingerprints": sorted(report.unknown_fingerprints)[:100],
     }
+
+
+def _notify_newly_reached(
+    repo: RunRepository,
+    project_id: int,
+    *,
+    hit_fingerprints: set[str],
+    fallback_app: str | None,
+    fallback_env: str | None,
+    background_tasks: BackgroundTasks,
+    webhook_url: str | None = None,
+) -> bool:
+    if not hit_fingerprints:
+        return False
+    resolved_url = webhook_url if webhook_url is not None else alerts_module.configured_webhook_url()
+    if not resolved_url:
+        return False
+    findings_by_fp = {f.fingerprint: f for f in repo.list_sca_findings(project_id=project_id, status="open")}
+    fps = sorted(hit_fingerprints)
+    placeholders = ",".join("?" * len(fps))
+    rows = repo.connection.execute(
+        "SELECT e.finding_fingerprint, e.route, e.symbol, s.app, s.env "
+        "FROM runtime_evidence e "
+        "JOIN runtime_sessions s ON s.id = e.session_id "
+        "LEFT JOIN runtime_alerts_sent a "
+        "  ON a.project_id = e.project_id "
+        " AND a.event_type = 'reached_from_traffic' "
+        " AND a.target_key = e.finding_fingerprint "
+        f"WHERE e.project_id = ? AND a.target_key IS NULL AND e.finding_fingerprint IN ({placeholders}) "  # nosec B608 -- fixed ? binds
+        "ORDER BY COALESCE(e.last_seen, '') DESC, e.id DESC",
+        [project_id, *fps],
+    ).fetchall()
+    claimed_fps: set[str] = set()
+    any_claimed = False
+    for row in rows:
+        fp = row["finding_fingerprint"]
+        if fp in claimed_fps:
+            continue
+        route = row["route"] or ""
+        if not is_request_route(route):
+            continue
+        finding = findings_by_fp.get(fp)
+        link = f"/projects/{project_id}/runtime"
+        if finding is not None:
+            cve_or_issue = finding.cve or finding.issue or ""
+            v_key = vulnerability_key(finding.ecosystem, finding.package, finding.version or "", cve_or_issue)
+            link = f"/activities/sca-reachability/vulnerabilities/{v_key}"
+        if emit_alert(
+            repo.connection,
+            project_id=project_id,
+            event_type="reached_from_traffic",
+            target_key=fp,
+            app=row["app"] or fallback_app,
+            env=row["env"] or fallback_env,
+            finding_fingerprint=fp,
+            link=link,
+            details={"route": route, "symbol": row["symbol"]},
+            webhook_url=resolved_url,
+            sender=lambda u, p: background_tasks.add_task(dispatch_webhook, u, p),
+        ):
+            claimed_fps.add(fp)
+            any_claimed = True
+    return any_claimed
 
 
 def _bounded_text(payload: dict, key: str, *, required: bool = False) -> str | None:
@@ -217,7 +319,11 @@ def _count(payload: dict, key: str) -> int:
 
 
 @router.post("/heartbeat")
-async def post_heartbeat(request: Request, who: Annotated[_Caller, Depends(caller)]):
+async def post_heartbeat(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    who: Annotated[_Caller, Depends(caller)],
+):
     try:
         payload = json.loads(await _read_body(request) or b"{}")
     except (ValueError, RecursionError):  # JSONDecodeError, 4300+ digit ints, deep nesting (#121)
@@ -239,6 +345,12 @@ async def post_heartbeat(request: Request, who: Annotated[_Caller, Depends(calle
         """,
         (who.project_id, sensor_id, _bounded_text(payload, "version"), _bounded_text(payload, "app"),
          _bounded_text(payload, "env"), _count(payload, "instances"), _count(payload, "dropped"), now, now),
+    )
+    clear_alert(conn, project_id=who.project_id, event_type="sensor_stale", target_key=sensor_id)
+    detect_stale_sensors(
+        conn,
+        project_id=who.project_id,
+        sender=lambda u, p: background_tasks.add_task(dispatch_webhook, u, p),
     )
     conn.commit()
     return {"ok": True, "received_at": now}
