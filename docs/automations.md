@@ -30,19 +30,19 @@ secfoo automations doctor
 
 ✓ = supported and verified via fixtures/adapter, ◐ = partial / requires manual UI or cloud allowlist setup, ✗ = not available natively on host.
 
-| Tool (`--tool`) | Block Shell (`commit-guard`) | Turn End (`turn-review`) | Post-Edit / File Save (`dependency-watch`, `design-review`, `ai-feature-review`) | Background Hooks | Cloud / Scheduled | Plugin Bundle | Per-Tool Guide & Config |
+| Tool (`--tool`) | Block Shell (`commit-guard`) | Turn End (`turn-review`) | Post-Edit / File Save (`dependency-watch`, `design-review`, `ai-feature-review`) | Background Hooks | Cloud / Scheduled | Plugin Bundle | Config Entry Point |
 |---|---|---|---|---|---|---|---|
-| Claude Code (`claude-code`) | ✓ `PreToolUse` deny | ✓ `Stop` block (8-cap + loop guard) | ✓ `PostToolUse` | ✓ `async`, `asyncRewake` | ✓ cloud scheduled tasks | ✓ `plugins/secfoo/.claude-plugin/plugin.json` | [Claude Code Guide](automations-claude.md) (`.claude/settings.json`) |
-| Grok Build / Cursor (`grok-build`) | ✓ `beforeShellExecution` deny | ✓ `stop` -> `followup_message` (`loop_limit` 5) | ✓ `afterFileEdit` | ◐ Python background | ✓ Automations (`schedule` + events) | ◐ Customize / `.cursor/rules/` | [Grok Build Guide](automations-grok-build.md) (`.cursor/hooks.json`) |
-| GitHub Copilot (`copilot`) | ✓ `preToolUse` deny | ✓ `agentStop` block (8-cap) | ✓ `postToolUse` | ◐ Python background | ◐ Copilot Coding Agent + GH Actions | ✓ Agent Plugins 1.0 | [Copilot Guide](automations-copilot.md) (`.github/hooks/secfoo.json`) |
-| OpenAI Codex (`codex`) | ✓ `PreToolUse` deny | ✓ `Stop` block | ✓ `PostToolUse` | ✓ `async` | ◐ scheduled tasks (app/web) | ✓ `.agents/skills` | [Codex Guide](automations-codex.md) (`.codex/hooks.json`) |
-| Gemini CLI (`gemini-cli`) | ✓ `BeforeTool` deny | ◐ `AfterAgent` retry (diff-hash loop guard) | ✓ `AfterTool` | ✗ | ✗ | ✓ Gemini extension (`timeout` in ms) | [Gemini & Antigravity Guide](automations-gemini-agy.md) (`.gemini/settings.json`) |
-| Antigravity (`antigravity`) | ✓ `PreToolUse` deny | ◐ `Stop` -> system feedback (cannot force retry) | ✓ `PostToolUse` | ◐ Python background | ◐ `/schedule` cron tool | ✓ plugins dir | [Gemini & Antigravity Guide](automations-gemini-agy.md) (`.agents/hooks.json`) |
-| Devin (`devin`) | ✓ `PreToolUse` exit `2` | ✓ `Stop` block | ✓ `PostToolUse` | ◐ Python background | ✓ Devin Automations + cron + webhook | ◐ reads `.claude/settings.json` too | [Devin Guide](automations-devin.md) (`.devin/hooks.v1.json`) |
-| Factory Droid (`droid`) | ✓ `PreToolUse` deny (`Bash`) | ✓ `Stop` block | ✓ `PostToolUse` (`Create\|Edit\|ApplyPatch`) | ◐ Python background | ✗ | ✗ | [Factory Droid Guide](automations-droid.md) (`.factory/hooks.json`) |
-| OpenCode (`opencode`) | ✓ `tool.execute.before` throw | ✓ `ctx.session.prompt` on `session.idle` | ✓ `tool.execute.after` (`ctx.session.synthetic`) | ✓ JS/TS shim (`spawnSync`) | ✗ | ✓ `@secfoo/opencode-plugin` (`plugins/opencode-secfoo/`) | [OpenCode Guide](automations-opencode.md) (`.opencode/plugins/secfoo.ts`) |
-| Kiro (`kiro`) | ✓ `Pre Tool Use` exit `2` | ◐ `Agent Stop` -> agent context | ✓ `File Save` (15 s path-set debounce) | ◐ Python background | ✗ | ✗ | [Kiro & Cline Guide](automations-kiro-cline.md) (`.kiro/hooks/secfoo-*.json`) |
-| Cline (`cline`) | ✓ `PreToolUse` (`cancel: true`) | ◐ `TaskComplete` -> `contextModification` | ✓ `PostToolUse` (`toolName` + `tool`) | ◐ Python background | ✗ | ✗ | [Kiro & Cline Guide](automations-kiro-cline.md) (`.clinerules/hooks/`, enable in Hooks tab) |
+| Claude Code (`claude-code`) | ✓ `PreToolUse` deny | ✓ `Stop` block (8-cap + loop guard) | ✓ `PostToolUse` | ✓ `async`, `asyncRewake` | ✓ cloud scheduled tasks | ✓ `plugins/secfoo/.claude-plugin/plugin.json` | `.claude/settings.json` |
+| Grok Build / Cursor (`grok-build`) | ✓ `beforeShellExecution` deny | ✓ `stop` -> `followup_message` (`loop_limit` 5) | ✓ `afterFileEdit` | ◐ Python background | ✓ Automations (`schedule` + events) | ◐ Customize / `.cursor/rules/` | `.cursor/hooks.json` |
+| GitHub Copilot (`copilot`) | ✓ `preToolUse` deny | ✓ `agentStop` block (8-cap) | ✓ `postToolUse` | ◐ Python background | ◐ Copilot Coding Agent + GH Actions | ✓ Agent Plugins 1.0 | `.github/hooks/secfoo.json` |
+| OpenAI Codex (`codex`) | ✓ `PreToolUse` deny | ✓ `Stop` block | ✓ `PostToolUse` | ✓ `async` | ◐ scheduled tasks (app/web) | ✓ `.agents/skills` | `.codex/hooks.json` |
+| Gemini CLI (`gemini-cli`) | ✓ `BeforeTool` deny | ◐ `AfterAgent` retry (diff-hash loop guard) | ✓ `AfterTool` | ✗ | ✗ | ✓ Gemini extension (`timeout` in ms) | `.gemini/settings.json` |
+| Antigravity (`antigravity`) | ✓ `PreToolUse` deny | ◐ `Stop` -> system feedback (cannot force retry) | ✓ `PostToolUse` | ◐ Python background | ◐ `/schedule` cron tool | ✓ plugins dir | `.agents/hooks.json` |
+| Devin (`devin`) | ✓ `PreToolUse` exit `2` | ✓ `Stop` block | ✓ `PostToolUse` | ◐ Python background | ✓ Devin Automations + cron + webhook | ◐ reads `.claude/settings.json` too | `.devin/hooks.v1.json` |
+| Factory Droid (`droid`) | ✓ `PreToolUse` deny (`Bash`) | ✓ `Stop` block | ✓ `PostToolUse` (`Create\|Edit\|ApplyPatch`) | ◐ Python background | ✗ | ✗ | `.factory/hooks.json` |
+| OpenCode (`opencode`) | ✓ `tool.execute.before` throw | ✓ `ctx.session.prompt` on `session.idle` | ✓ `tool.execute.after` (`ctx.session.synthetic`) | ✓ JS/TS shim (`spawnSync`) | ✗ | ✓ `@secfoo/opencode-plugin` (`plugins/opencode-secfoo/`) | `.opencode/plugins/secfoo.ts` |
+| Kiro (`kiro`) | ✓ `Pre Tool Use` exit `2` | ◐ `Agent Stop` -> agent context | ✓ `File Save` (15 s path-set debounce) | ◐ Python background | ✗ | ✗ | `.kiro/hooks/secfoo-*.json` |
+| Cline (`cline`) | ✓ `PreToolUse` (`cancel: true`) | ◐ `TaskComplete` -> `contextModification` | ✓ `PostToolUse` (`toolName` + `tool`) | ◐ Python background | ✗ | ✗ | `.clinerules/hooks/` (enable in Hooks tab) |
 
 ## Delegate Mode vs Host Mode
 

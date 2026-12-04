@@ -267,7 +267,7 @@ steps:
 
 ## Learn more
 
-- [docs/automations.md](https://github.com/secfoo-com/secfoo/blob/main/docs/automations.md) — Pre-built hooks and security automations across 11 AI coding tools (`commit-guard`, `turn-review`, `dependency-watch`, `session-brief`)
+- [docs/automations.md](docs/automations.md) — Pre-built hooks and security automations across 11 AI coding tools (`commit-guard`, `turn-review`, `dependency-watch`, `session-brief`)
 - [docs/CI.md](https://github.com/secfoo-com/secfoo/blob/main/docs/CI.md) — GitHub Action, pre-commit, GitLab CI, Docker, SARIF
 - [docs/REFERENCE.md](https://github.com/secfoo-com/secfoo/blob/main/docs/REFERENCE.md) — catalog, dashboards, assessments, config, distribution
 - [Getting started](https://secfoo.com/docs/index.html#quickstart)
