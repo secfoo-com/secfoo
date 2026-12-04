@@ -11,8 +11,8 @@ from secfoo.report.architecture import (
     extract_trust_boundaries,
 )
 from secfoo.report.markdown import read_stored_report
+from secfoo.runtime.evidence import is_request_route as _is_request_route
 from secfoo.storage.repository import RunRepository
-from secfoo.web.sca_runtime import _is_request_route
 
 _HTTP_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY", "*"})
 _SEVERITY_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
