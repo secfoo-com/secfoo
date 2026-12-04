@@ -1,0 +1,9 @@
+{
+  "name": "secfoo",
+  "version": "0.3.3",
+  "description": "Secfoo security skills and local stdio MCP server for GitHub Copilot Agent Plugins.",
+  "repository": "https://github.com/secfoo-com/secfoo",
+  "license": "Apache-2.0",
+  "skills": "skills/",
+  "mcpServers": "mcp.json"
+}

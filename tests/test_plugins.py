@@ -79,6 +79,52 @@ def test_build_plugins_mcpb_archive_helper(tmp_path, monkeypatch):
         assert "manifest.json" in names
 
 
+def test_other_agent_platform_manifests_and_shared_skills():
+    import re
+
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        import tomli as tomllib
+
+    from secfoo.__about__ import __version__
+
+    expected_release = re.sub(r"\.dev\d+$", "", __version__)
+
+    # Gemini CLI extension
+    gem = json.loads((ROOT / "gemini-extension.json").read_text(encoding="utf-8"))
+    assert gem["version"] == expected_release
+    assert gem["mcpServers"]["secfoo"]["args"] == ["secfoo", "mcp", "serve"]
+    assert (ROOT / "GEMINI.md").is_file()
+    assert (ROOT / "skills" / "sast" / "SKILL.md").is_file()
+    toml_cmd = tomllib.loads((ROOT / "commands" / "secfoo" / "sast.toml").read_text(encoding="utf-8"))
+    assert "prompt" in toml_cmd and "description" in toml_cmd
+
+    # Copilot + VS Code / Open VSX
+    cop = json.loads((ROOT / "plugins" / "copilot-secfoo" / "plugin.json").read_text(encoding="utf-8"))
+    assert cop["version"] == expected_release
+    vsc = json.loads((ROOT / "packaging" / "vscode" / "package.json").read_text(encoding="utf-8"))
+    assert vsc["version"] == expected_release
+    assert vsc["contributes"]["mcpServerDefinitionProviders"][0]["id"] == "secfoo.mcp"
+    assert (ROOT / "plugins" / "copilot-secfoo" / "skills" / "sast" / "SKILL.md").is_file()
+
+    # Shared .agents/skills (Codex + Antigravity)
+    assert (ROOT / ".agents" / "skills" / "sast" / "SKILL.md").is_file()
+
+    # Zed + generic client templates
+    zed = tomllib.loads((ROOT / "packaging" / "zed" / "extension.toml").read_text(encoding="utf-8"))
+    assert zed["version"] == expected_release
+    clients = json.loads((ROOT / "packaging" / "mcp-clients" / "clients.json").read_text(encoding="utf-8"))
+    raw_all = json.dumps([gem, cop, vsc, clients])
+    assert "sfc_ingest_" not in raw_all and "sfc_view_" not in raw_all
+
+    # docs/agents.md documents the Where to get secfoo matrix
+    agents_doc = (ROOT / "docs" / "agents.md").read_text(encoding="utf-8")
+    assert "## Where to get secfoo" in agents_doc
+    for platform in ("Official MCP Registry", "VS Code", "Gemini CLI", "OpenAI Codex", "Zed", "Windsurf"):
+        assert platform in agents_doc
+
+
 def test_claude_marketplace_plugin_commands_and_mcpb_bundle(tmp_path):
     import re
     import zipfile

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "secfoo": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["secfoo", "mcp", "serve"]
+    }
+  }
+}

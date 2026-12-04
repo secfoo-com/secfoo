@@ -26,6 +26,21 @@ brackets indicate optional arguments. All CLI processes run in `WORKDIR`.
 are shown above; run `secfoo models` to inspect available models and whether
 validation is live or curated.
 
+## Where to get secfoo
+
+All plugins and editor integrations run `uvx secfoo mcp serve` (local by default, SQLite under `~/.secfoo`). An optional org portal key is read from `secfoo cloud login` or `SECFOO_CLOUD_API_KEY` and is **never** written into any plugin or workspace config.
+
+| Platform | Install / Packaging | Status / Version Checked | Notes |
+|---|---|---|---|
+| **Official MCP Registry** | `server.json` (`com.secfoo/secfoo`, stdio PyPI `secfoo mcp serve`) | Registry manifest ready (`0.3.3`) | Auto-discovered by MCP Registry-aware clients. |
+| **Claude Code & Claude Desktop** | `/plugin marketplace add secfoo-com/secfoo` · `packaging/mcpb/manifest.json` | Verified (`2.1.273 (Claude Code)`) | `.claude-plugin/marketplace.json` + `plugins/secfoo/`. |
+| **Cursor (Grok Build)** | `.cursor-plugin/marketplace.json` or **Add Secfoo to Cursor** link in `README.md` | Verified (`Cursor 3.30.14`) | `plugins/cursor-secfoo/` + `cursor://` deeplink. |
+| **VS Code & GitHub Copilot (+ Open VSX)** | [Install Secfoo MCP in VS Code](vscode:mcp/install?%7B%22name%22%3A%22secfoo%22%2C%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22secfoo%22%2C%22mcp%22%2C%22serve%22%5D%7D) · `packaging/vscode/` · `plugins/copilot-secfoo/` | Manifests generated & schema-checked (`0.3.3`) | Extension registers `secfoo mcp serve`; Copilot Agent Plugin ships generated `skills/`. Publishing to VS Code Marketplace / Open VSX requires publisher token. |
+| **Gemini CLI** | `gemini extensions install https://github.com/secfoo-com/secfoo` | Extension manifest + `commands/secfoo/*.toml` + `skills/` generated (`0.3.3`) | Uses root `gemini-extension.json` & `GEMINI.md` (live CLI install not run on this workstation; verified via generator + smoke test). |
+| **OpenAI Codex & Antigravity (`agy`)** | `secfoo mcp sync --agent codex` + shared `.agents/skills/<name>/SKILL.md` | Shared `.agents/skills/` generated (`0.3.3`) | One shared `SKILL.md` tree discovered natively by both Codex CLI and Antigravity. |
+| **Zed** | `packaging/zed/extension.toml` (`secfoo-mcp`) | Context-server manifest checked (`0.3.3`) | Pending Zed extensions registry PR submission. |
+| **Windsurf / Devin, Cline / Roo Code, JetBrains, OpenCode, Goose, Factory Droid** | Pre-built MCP server entries in `packaging/mcp-clients/clients.json` | JSON snippets verified (`0.3.3`) | Copy-paste or point each client's MCP settings at `uvx secfoo mcp serve` (no keys stored in config). |
+
 ## Real-CLI verification matrix (issue #116)
 
 `✓` means checked against a real installed CLI, with the transcript committed

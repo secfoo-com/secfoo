@@ -1,0 +1,12 @@
+id = "secfoo-mcp"
+name = "Secfoo Security MCP"
+version = "0.3.3"
+schema_version = 1
+authors = ["Secfoo <hello@secfoo.com>"]
+description = "Secfoo local stdio MCP server (`uvx secfoo mcp serve`) context-server extension for Zed."
+repository = "https://github.com/secfoo-com/secfoo"
+
+[context_servers.secfoo-mcp]
+name = "Secfoo"
+command = "uvx"
+args = ["secfoo", "mcp", "serve"]
