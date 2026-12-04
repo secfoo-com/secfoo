@@ -690,6 +690,15 @@ secfoo findings export --format sarif --runtime-priority -o findings.sarif
 secfoo findings check --fail-on reached:high   # CI gate: exit 4 if an open High+ finding is reached in production
 ```
 
+Per-project live sensor health (healthy vs **Stale** after 3 missed heartbeats), function/route coverage, newly loaded packages, version drift, and reached functions are shown at `/projects/<id>/runtime` (linked from each project page, auto-refreshing every 10s while visible). Configure optional webhook alerts in `~/.secfoo/config.toml`:
+
+```toml
+[runtime]
+alert_webhook = "https://hooks.example.com/secfoo"
+```
+
+When set, alerts fire cleanly once per condition for functions first **Reached from traffic**, **new advisories** against running versions, and sensors going **Stale** (holding finding fingerprint, app, env, and link; never stack samples).
+
 Evidence comes from two places, and the stronger state wins:
 
 - **The local store**, for anything ingested here or by a self-hosted
