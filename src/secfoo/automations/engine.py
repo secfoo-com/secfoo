@@ -78,8 +78,8 @@ def _git_changed_staged(root: Path) -> list[str]:
         )
         if res.returncode == 0:
             return [line.strip() for line in res.stdout.splitlines() if line.strip()]
-    except (OSError, subprocess.SubprocessError):
-        pass
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.debug("git staged diff check skipped: %s", exc)
     return []
 
 
@@ -96,8 +96,8 @@ def _git_working_changes(root: Path) -> list[str]:
                     path_part = line[3:].strip().split(" -> ")[-1].strip('"')
                     if path_part:
                         files.append(path_part)
-    except (OSError, subprocess.SubprocessError):
-        pass
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.debug("git status check skipped: %s", exc)
     return files
 
 
@@ -119,8 +119,8 @@ def _git_diff_hash(root: Path, paths: list[str] | None, *, staged: bool = False)
             res = subprocess.run(args, capture_output=True, timeout=5, check=False)  # nosec B603 B607
             if res.returncode == 0:
                 h.update(res.stdout[:131072])
-        except (OSError, subprocess.SubprocessError):
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            logger.debug("git diff hash skipped: %s", exc)
     return h.hexdigest()[:16]
 
 
@@ -172,8 +172,8 @@ def _load_session_state(session_ref: str | None) -> dict[str, Any]:
             data.setdefault("followups", {})
             data.setdefault("bg_notes", [])
             return data
-    except (OSError, ValueError):
-        pass
+    except (OSError, ValueError) as exc:
+        logger.debug("could not read session state %s: %s", path, exc)
     return {"recent": {}, "followups": {}, "bg_notes": []}
 
 
@@ -234,8 +234,8 @@ def _host_has_mcp_configured(host: str, root: Path, env: Mapping[str, str]) -> b
         for srv in effective_servers(load_config().mcp_servers):
             if srv.name == "secfoo":
                 return True
-    except (OSError, ConfigError):
-        pass
+    except (OSError, ConfigError) as exc:
+        logger.debug("MCP config check skipped: %s", exc)
     return False
 
 
@@ -244,8 +244,8 @@ def _default_agent_for_hook() -> str:
         cfg = load_config()
         if cfg.defaults.agent and cfg.defaults.agent in ADAPTERS:
             return cfg.defaults.agent
-    except ConfigError:
-        pass
+    except ConfigError as exc:
+        logger.debug("defaults.agent lookup skipped: %s", exc)
     return "claude"
 
 
