@@ -208,7 +208,7 @@ def _patch(monkeypatch, tmp_path):
     monkeypatch.setattr("secfoo.runner.run_dir", lambda run_uuid: tmp_path / "reports" / run_uuid)
     monkeypatch.setattr("secfoo.runner.ensure_store_dirs", lambda: None)
     monkeypatch.setattr("secfoo.runner.get_adapter", lambda agent_id: _CapturingAdapter())
-    monkeypatch.setattr("secfoo.runner._try_cloud_sync", lambda repo, run_uuid: None)
+    monkeypatch.setattr("secfoo.runner._try_cloud_sync", lambda repo, run_uuid: ("local_only", None))
 
 
 def _target(tmp_path):
