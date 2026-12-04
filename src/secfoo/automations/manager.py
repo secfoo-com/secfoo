@@ -194,6 +194,45 @@ def _merge_claude_like_hooks(doc: dict[str, Any], recipe: AutomationRecipe, host
     return new_doc
 
 
+def _merge_grok_build_hooks(doc: dict[str, Any], recipe: AutomationRecipe, cmd: str, *, enable: bool, adapter_default_timeout: int) -> dict[str, Any]:
+    event_map = {
+        "pre_shell": "beforeShellExecution",
+        "post_edit": "afterFileEdit",
+        "turn_end": "stop",
+        "session_start": "sessionStart",
+        "session_end": "sessionEnd",
+    }
+    ev = event_map.get(recipe.events[0], "beforeShellExecution")
+    new_doc = json.loads(json.dumps(doc)) if doc else {}
+    new_doc.setdefault("version", 1)
+    hooks = new_doc.setdefault("hooks", {})
+    if not isinstance(hooks, dict):
+        hooks = {}
+        new_doc["hooks"] = hooks
+    existing = hooks.get(ev) if isinstance(hooks.get(ev), list) else []
+    kept = [
+        item for item in existing
+        if not (isinstance(item, dict) and item.get(_MANAGED_TAG) == recipe.id)
+        and not (isinstance(item, dict) and f"hook {recipe.id} " in str(item.get("command") or ""))
+    ]
+    if enable:
+        entry: dict[str, Any] = {
+            "command": cmd,
+            "timeout": max(adapter_default_timeout, recipe.budget_seconds + 15),
+            _MANAGED_TAG: recipe.id,
+        }
+        if ev == "stop":
+            entry["loop_limit"] = 2
+        if recipe.shell_match:
+            entry["matcher"] = recipe.shell_match
+        kept.append(entry)
+    if kept:
+        hooks[ev] = kept
+    else:
+        hooks.pop(ev, None)
+    return new_doc
+
+
 def generate_plugin_hooks_json(host_id: str = "claude-code", *, enabled: bool = False) -> dict[str, Any]:
     """Generate clean `hooks/hooks.json` payload directly from built-in recipes (#242 item 10)."""
     recipes = load_all_recipes()
@@ -230,9 +269,14 @@ def enable_automation(
 
     old_text = path.read_text(encoding="utf-8") if path.is_file() else ""
     old_doc = _read_json_doc(path)
-    new_doc = _merge_claude_like_hooks(
-        old_doc, recipe, adapter.host_id, cmd, enable=True, adapter_default_timeout=adapter.default_timeout_seconds,
-    )
+    if adapter.host_id == "grok-build":
+        new_doc = _merge_grok_build_hooks(
+            old_doc, recipe, cmd, enable=True, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
+    else:
+        new_doc = _merge_claude_like_hooks(
+            old_doc, recipe, adapter.host_id, cmd, enable=True, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
     new_text = json.dumps(new_doc, indent=2) + "\n"
     diff = "".join(
         difflib.unified_diff(
@@ -268,9 +312,14 @@ def disable_automation(
 
     old_text = path.read_text(encoding="utf-8")
     old_doc = _read_json_doc(path)
-    new_doc = _merge_claude_like_hooks(
-        old_doc, recipe, adapter.host_id, "", enable=False, adapter_default_timeout=adapter.default_timeout_seconds,
-    )
+    if adapter.host_id == "grok-build":
+        new_doc = _merge_grok_build_hooks(
+            old_doc, recipe, "", enable=False, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
+    else:
+        new_doc = _merge_claude_like_hooks(
+            old_doc, recipe, adapter.host_id, "", enable=False, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
     new_text = json.dumps(new_doc, indent=2) + "\n" if new_doc else "{}\n"
     diff = "".join(
         difflib.unified_diff(
@@ -316,6 +365,10 @@ def list_enabled_recipes(tool: str, *, project_root: Path | None = None) -> set[
                         tag = h.get(_MANAGED_TAG)
                         if isinstance(tag, str) and not h.get("enabled") is False:
                             enabled.add(tag)
+                if not isinstance(grp.get("hooks"), list):
+                    tag = grp.get(_MANAGED_TAG)
+                    if isinstance(tag, str) and not grp.get("enabled") is False:
+                        enabled.add(tag)
     return enabled
 
 

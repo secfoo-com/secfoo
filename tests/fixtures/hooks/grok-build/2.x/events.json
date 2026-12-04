@@ -1,0 +1,48 @@
+{
+  "beforeShellExecution": {
+    "conversation_id": "conv-grok-999",
+    "workspace_roots": ["/tmp/example-repo"],
+    "cursor_version": "2.1.0",
+    "user_email": "developer@sensitive.example",
+    "transcript_path": "/Users/dev/.cursor/transcripts/conv-grok-999.jsonl",
+    "hook_event_name": "beforeShellExecution",
+    "command": "git commit -m \"feat: checkout\""
+  },
+  "preToolUse": {
+    "conversation_id": "conv-grok-999",
+    "workspace_roots": ["/tmp/example-repo"],
+    "cursor_version": "2.1.0",
+    "hook_event_name": "preToolUse",
+    "tool_name": "Shell",
+    "tool_input": {"command": "git push origin main"}
+  },
+  "afterFileEdit": {
+    "conversation_id": "conv-grok-999",
+    "workspace_roots": ["/tmp/example-repo"],
+    "cursor_version": "2.1.0",
+    "hook_event_name": "afterFileEdit",
+    "file_path": "/tmp/example-repo/package-lock.json"
+  },
+  "stop_completed": {
+    "conversation_id": "conv-grok-999",
+    "workspace_roots": ["/tmp/example-repo"],
+    "cursor_version": "2.1.0",
+    "hook_event_name": "stop",
+    "status": "completed",
+    "loop_count": 0
+  },
+  "stop_loop_capped": {
+    "conversation_id": "conv-grok-999",
+    "workspace_roots": ["/tmp/example-repo"],
+    "cursor_version": "2.1.0",
+    "hook_event_name": "stop",
+    "status": "completed",
+    "loop_count": 5
+  },
+  "sessionStart": {
+    "conversation_id": "conv-grok-999",
+    "workspace_roots": ["/tmp/example-repo"],
+    "cursor_version": "2.1.0",
+    "hook_event_name": "sessionStart"
+  }
+}
