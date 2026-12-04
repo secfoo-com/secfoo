@@ -1,0 +1,21 @@
+{
+  "name": "@secfoo/opencode-plugin",
+  "version": "0.1.0",
+  "description": "Thin dependency-free OpenCode plugin shim forwarding automation hooks to `secfoo hook`.",
+  "type": "module",
+  "main": "./secfoo.ts",
+  "exports": {
+    ".": "./secfoo.ts"
+  },
+  "files": [
+    "secfoo.ts",
+    "README.md"
+  ],
+  "license": "Apache-2.0",
+  "keywords": [
+    "secfoo",
+    "opencode",
+    "security",
+    "hooks"
+  ]
+}

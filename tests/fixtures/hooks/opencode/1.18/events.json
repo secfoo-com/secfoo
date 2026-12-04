@@ -1,0 +1,46 @@
+{
+  "tool_execute_before_commit": {
+    "plugin_source": "opencode",
+    "opencode_version": "1.18.34",
+    "hook": "tool.execute.before",
+    "tool": "bash",
+    "sessionID": "ses_opencode_01",
+    "directory": "/repo",
+    "args": {
+      "command": "git commit -m \"feat: opencode auth\""
+    }
+  },
+  "tool_execute_after_edit": {
+    "plugin_source": "opencode",
+    "opencode_version": "1.18.34",
+    "hook": "tool.execute.after",
+    "tool": "edit",
+    "sessionID": "ses_opencode_01",
+    "directory": "/repo",
+    "args": {
+      "filePath": "package.json"
+    }
+  },
+  "session_created": {
+    "plugin_source": "opencode",
+    "opencode_version": "1.18.34",
+    "hook": "session.created",
+    "sessionID": "ses_opencode_01",
+    "directory": "/repo"
+  },
+  "session_idle": {
+    "plugin_source": "opencode",
+    "opencode_version": "1.18.34",
+    "hook": "session.idle",
+    "sessionID": "ses_opencode_01",
+    "directory": "/repo",
+    "status": "completed"
+  },
+  "session_deleted": {
+    "plugin_source": "opencode",
+    "opencode_version": "1.18.34",
+    "hook": "session.deleted",
+    "sessionID": "ses_opencode_01",
+    "directory": "/repo"
+  }
+}
