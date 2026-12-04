@@ -130,10 +130,13 @@ def _gzip_ndjson(lines: list[dict[str, Any]]) -> bytes:
     return gzip.compress(payload)
 
 
-def _restrictive_chmod(path: Path, mode: int) -> None:
+def _restrictive_chmod(path: Path, *, directory: bool = False) -> None:
     if os.name == "posix":
         with contextlib.suppress(OSError):
-            os.chmod(path, mode)
+            if directory:
+                os.chmod(path, 0o700)
+            else:
+                os.chmod(path, 0o600)
 
 
 class EventBuffer:
@@ -238,7 +241,7 @@ class DiskSpool:
         self._seq = 0
         self.dropped_batches = 0
         self.directory.mkdir(parents=True, exist_ok=True)
-        _restrictive_chmod(self.directory, 0o700)
+        _restrictive_chmod(self.directory, directory=True)
 
     def _files(self) -> list[Path]:
         return sorted(p for p in self.directory.iterdir() if p.is_file() and p.name.endswith(".ndjson.gz"))
@@ -267,7 +270,7 @@ class DiskSpool:
             dest = self.directory / name
             tmp = self.directory / f".{name}.tmp"
             tmp.write_bytes(payload_gz)
-            _restrictive_chmod(tmp, 0o600)
+            _restrictive_chmod(tmp)
             os.replace(tmp, dest)
             return True
 
@@ -378,7 +381,7 @@ class SensorDaemon:
             family = socket.AF_UNIX
             srv = socket.socket(family, socket.SOCK_STREAM)
             srv.bind(str(sock_path))
-            _restrictive_chmod(sock_path, 0o600)
+            _restrictive_chmod(sock_path)
             bound = str(sock_path)
         else:
             host, port = target
@@ -683,7 +686,7 @@ class SensorDaemon:
         self.watchlist_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.watchlist_path.with_suffix(".tmp")
         tmp.write_bytes(raw)
-        _restrictive_chmod(tmp, 0o640)
+        _restrictive_chmod(tmp)
         os.replace(tmp, self.watchlist_path)
         self._watchlist_etag = etag
         if isinstance(doc, dict) and isinstance(doc.get("version"), int):
