@@ -1,0 +1,102 @@
+{
+  "hooks": {
+    "AfterTool": [
+      {
+        "sequential": true,
+        "hooks": [
+          {
+            "type": "command",
+            "name": "secfoo-ai-feature-review",
+            "command": "secfoo hook ai-feature-review --host gemini-cli",
+            "timeout": 195000,
+            "_secfoo_managed": "ai-feature-review"
+          }
+        ],
+        "matcher": "write_file|replace"
+      },
+      {
+        "sequential": true,
+        "hooks": [
+          {
+            "type": "command",
+            "name": "secfoo-dependency-watch",
+            "command": "secfoo hook dependency-watch --host gemini-cli",
+            "timeout": 195000,
+            "_secfoo_managed": "dependency-watch"
+          }
+        ],
+        "matcher": "write_file|replace"
+      },
+      {
+        "sequential": true,
+        "hooks": [
+          {
+            "type": "command",
+            "name": "secfoo-design-review",
+            "command": "secfoo hook design-review --host gemini-cli",
+            "timeout": 255000,
+            "_secfoo_managed": "design-review"
+          }
+        ],
+        "matcher": "write_file|replace"
+      }
+    ],
+    "BeforeTool": [
+      {
+        "sequential": true,
+        "hooks": [
+          {
+            "type": "command",
+            "name": "secfoo-commit-guard",
+            "command": "secfoo hook commit-guard --host gemini-cli",
+            "timeout": 135000,
+            "_secfoo_managed": "commit-guard"
+          }
+        ],
+        "matcher": "run_shell_command"
+      }
+    ],
+    "SessionStart": [
+      {
+        "sequential": true,
+        "hooks": [
+          {
+            "type": "command",
+            "name": "secfoo-session-brief",
+            "command": "secfoo hook session-brief --host gemini-cli",
+            "timeout": 60000,
+            "_secfoo_managed": "session-brief"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "sequential": true,
+        "hooks": [
+          {
+            "type": "command",
+            "name": "secfoo-session-flush",
+            "command": "secfoo hook session-flush --host gemini-cli",
+            "timeout": 60000,
+            "_secfoo_managed": "session-flush"
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "sequential": true,
+        "hooks": [
+          {
+            "type": "command",
+            "name": "secfoo-turn-review",
+            "command": "secfoo hook turn-review --host gemini-cli",
+            "timeout": 105000,
+            "_secfoo_managed": "turn-review"
+          }
+        ]
+      }
+    ]
+  }
+}

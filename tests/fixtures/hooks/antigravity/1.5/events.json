@@ -1,0 +1,40 @@
+{
+  "PreToolUse": {
+    "session_id": "agy-sess-1",
+    "cwd": "/tmp/example-repo",
+    "agy_version": "1.5.3",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "run_command",
+    "tool_input": {"CommandLine": "git push origin main"}
+  },
+  "PostToolUse": {
+    "session_id": "agy-sess-1",
+    "cwd": "/tmp/example-repo",
+    "agy_version": "1.5.3",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "write_to_file",
+    "tool_input": {"TargetFile": "/tmp/example-repo/package-lock.json"}
+  },
+  "Stop": {
+    "session_id": "agy-sess-1",
+    "cwd": "/tmp/example-repo",
+    "agy_version": "1.5.3",
+    "hook_event_name": "Stop",
+    "continuationActive": false,
+    "fullyIdle": true
+  },
+  "Stop_continuing": {
+    "session_id": "agy-sess-1",
+    "cwd": "/tmp/example-repo",
+    "agy_version": "1.5.3",
+    "hook_event_name": "Stop",
+    "continuationActive": true,
+    "fullyIdle": false
+  },
+  "SessionStart": {
+    "session_id": "agy-sess-1",
+    "cwd": "/tmp/example-repo",
+    "agy_version": "1.5.3",
+    "hook_event_name": "SessionStart"
+  }
+}

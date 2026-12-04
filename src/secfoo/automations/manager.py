@@ -194,6 +194,102 @@ def _merge_claude_like_hooks(doc: dict[str, Any], recipe: AutomationRecipe, host
     return new_doc
 
 
+def _merge_gemini_cli_hooks(doc: dict[str, Any], recipe: AutomationRecipe, cmd: str, *, enable: bool, adapter_default_timeout: int, root_has_wrapper: bool = True) -> dict[str, Any]:
+    event_map = {
+        "pre_shell": "BeforeTool",
+        "post_edit": "AfterTool",
+        "turn_end": "AfterAgent",
+        "session_start": "SessionStart",
+        "session_end": "SessionEnd",
+    }
+    ev = event_map.get(recipe.events[0], "BeforeTool")
+    new_doc = json.loads(json.dumps(doc)) if doc else {}
+    hooks = new_doc.setdefault("hooks", {}) if root_has_wrapper else new_doc
+    existing = hooks.get(ev) if isinstance(hooks.get(ev), list) else []
+    kept = []
+    for grp in existing:
+        if not isinstance(grp, dict):
+            kept.append(grp)
+            continue
+        inner = grp.get("hooks") if isinstance(grp.get("hooks"), list) else []
+        filtered = [h for h in inner if not (isinstance(h, dict) and h.get(_MANAGED_TAG) == recipe.id)]
+        if filtered:
+            grp_copy = dict(grp)
+            grp_copy["hooks"] = filtered
+            kept.append(grp_copy)
+    if enable:
+        timeout_ms = max(adapter_default_timeout, recipe.budget_seconds + 15) * 1000
+        grp_new: dict[str, Any] = {
+            "sequential": True,
+            "hooks": [{
+                "type": "command",
+                "name": f"secfoo-{recipe.id}",
+                "command": cmd,
+                "timeout": timeout_ms,
+                _MANAGED_TAG: recipe.id,
+            }],
+        }
+        if ev in {"BeforeTool", "AfterTool"}:
+            grp_new["matcher"] = "run_shell_command" if ev == "BeforeTool" else "write_file|replace"
+        kept.append(grp_new)
+    if kept:
+        hooks[ev] = kept
+    else:
+        hooks.pop(ev, None)
+    if root_has_wrapper and not hooks:
+        new_doc.pop("hooks", None)
+    return new_doc
+
+
+def _merge_antigravity_hooks(doc: dict[str, Any], recipe: AutomationRecipe, cmd: str, *, enable: bool, adapter_default_timeout: int) -> dict[str, Any]:
+    event_map = {
+        "pre_shell": "PreToolUse",
+        "post_edit": "PostToolUse",
+        "turn_end": "Stop",
+        "session_start": "SessionStart",
+        "session_end": "SessionEnd",
+    }
+    ev = event_map.get(recipe.events[0], "PreToolUse")
+    new_doc = json.loads(json.dumps(doc)) if doc else {}
+    hooks = new_doc.setdefault("hooks", {})
+    existing = hooks.get(ev) if isinstance(hooks.get(ev), list) else []
+    kept = [
+        item for item in existing
+        if not (isinstance(item, dict) and item.get(_MANAGED_TAG) == recipe.id)
+    ]
+    if enable:
+        entry: dict[str, Any] = {
+            "command": cmd,
+            "timeout": max(adapter_default_timeout, recipe.budget_seconds + 15),
+            "enabled": True,
+            _MANAGED_TAG: recipe.id,
+        }
+        if ev in {"PreToolUse", "PostToolUse"}:
+            entry["matcher"] = "run_command" if ev == "PreToolUse" else "replace_file_content|write_to_file"
+        kept.append(entry)
+    if kept:
+        hooks[ev] = kept
+    else:
+        hooks.pop(ev, None)
+    if not hooks:
+        new_doc.pop("hooks", None)
+    return new_doc
+
+
+def generate_gemini_extension_hooks_json() -> dict[str, Any]:
+    """Generate `hooks/hooks.json` for the Gemini CLI extension (#247)."""
+    recipes = load_all_recipes()
+    doc: dict[str, Any] = {}
+    for recipe in sorted(recipes.values(), key=lambda r: r.id):
+        if recipe.events[0] in {"manual", "schedule"}:
+            continue
+        doc = _merge_gemini_cli_hooks(
+            doc, recipe, f"secfoo hook {recipe.id} --host gemini-cli",
+            enable=True, adapter_default_timeout=60, root_has_wrapper=False,
+        )
+    return {"hooks": doc}
+
+
 def generate_plugin_hooks_json(host_id: str = "claude-code", *, enabled: bool = False) -> dict[str, Any]:
     """Generate clean `hooks/hooks.json` payload directly from built-in recipes (#242 item 10)."""
     recipes = load_all_recipes()
@@ -230,9 +326,18 @@ def enable_automation(
 
     old_text = path.read_text(encoding="utf-8") if path.is_file() else ""
     old_doc = _read_json_doc(path)
-    new_doc = _merge_claude_like_hooks(
-        old_doc, recipe, adapter.host_id, cmd, enable=True, adapter_default_timeout=adapter.default_timeout_seconds,
-    )
+    if adapter.host_id == "gemini-cli":
+        new_doc = _merge_gemini_cli_hooks(
+            old_doc, recipe, cmd, enable=True, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
+    elif adapter.host_id == "antigravity":
+        new_doc = _merge_antigravity_hooks(
+            old_doc, recipe, cmd, enable=True, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
+    else:
+        new_doc = _merge_claude_like_hooks(
+            old_doc, recipe, adapter.host_id, cmd, enable=True, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
     new_text = json.dumps(new_doc, indent=2) + "\n"
     diff = "".join(
         difflib.unified_diff(
@@ -268,9 +373,18 @@ def disable_automation(
 
     old_text = path.read_text(encoding="utf-8")
     old_doc = _read_json_doc(path)
-    new_doc = _merge_claude_like_hooks(
-        old_doc, recipe, adapter.host_id, "", enable=False, adapter_default_timeout=adapter.default_timeout_seconds,
-    )
+    if adapter.host_id == "gemini-cli":
+        new_doc = _merge_gemini_cli_hooks(
+            old_doc, recipe, "", enable=False, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
+    elif adapter.host_id == "antigravity":
+        new_doc = _merge_antigravity_hooks(
+            old_doc, recipe, "", enable=False, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
+    else:
+        new_doc = _merge_claude_like_hooks(
+            old_doc, recipe, adapter.host_id, "", enable=False, adapter_default_timeout=adapter.default_timeout_seconds,
+        )
     new_text = json.dumps(new_doc, indent=2) + "\n" if new_doc else "{}\n"
     diff = "".join(
         difflib.unified_diff(
@@ -316,6 +430,10 @@ def list_enabled_recipes(tool: str, *, project_root: Path | None = None) -> set[
                         tag = h.get(_MANAGED_TAG)
                         if isinstance(tag, str) and not h.get("enabled") is False:
                             enabled.add(tag)
+                if not isinstance(grp.get("hooks"), list):
+                    tag = grp.get(_MANAGED_TAG)
+                    if isinstance(tag, str) and not grp.get("enabled") is False:
+                        enabled.add(tag)
     return enabled
 
 

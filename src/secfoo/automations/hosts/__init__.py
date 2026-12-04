@@ -6,13 +6,17 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from secfoo.automations.hosts.antigravity import AntigravityHostAdapter
 from secfoo.automations.hosts.base import HostHookAdapter
 from secfoo.automations.hosts.claude_code import ClaudeCodeHostAdapter
+from secfoo.automations.hosts.gemini_cli import GeminiCLIHostAdapter
 
 logger = logging.getLogger(__name__)
 
 HOSTS: dict[str, HostHookAdapter] = {
     "claude-code": ClaudeCodeHostAdapter(),
+    "gemini-cli": GeminiCLIHostAdapter(),
+    "antigravity": AntigravityHostAdapter(),
 }
 
 

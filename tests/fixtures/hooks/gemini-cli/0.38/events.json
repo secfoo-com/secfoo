@@ -1,0 +1,30 @@
+{
+  "BeforeTool": {
+    "session_id": "gem-sess-1",
+    "cwd": "/tmp/example-repo",
+    "gemini_cli_version": "0.38.1",
+    "hook_event_name": "BeforeTool",
+    "tool_name": "run_shell_command",
+    "tool_input": {"command": "git commit -m \"feat: gem\""}
+  },
+  "AfterTool": {
+    "session_id": "gem-sess-1",
+    "cwd": "/tmp/example-repo",
+    "gemini_cli_version": "0.38.1",
+    "hook_event_name": "AfterTool",
+    "tool_name": "write_file",
+    "tool_input": {"file_path": "/tmp/example-repo/pyproject.toml"}
+  },
+  "AfterAgent": {
+    "session_id": "gem-sess-1",
+    "cwd": "/tmp/example-repo",
+    "gemini_cli_version": "0.38.1",
+    "hook_event_name": "AfterAgent"
+  },
+  "SessionStart": {
+    "session_id": "gem-sess-1",
+    "cwd": "/tmp/example-repo",
+    "gemini_cli_version": "0.38.1",
+    "hook_event_name": "SessionStart"
+  }
+}
