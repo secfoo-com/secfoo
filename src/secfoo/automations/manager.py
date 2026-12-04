@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import logging
 import os
 import shlex
 import shutil
@@ -11,6 +12,7 @@ import sqlite3
 import subprocess  # nosec B404 -- fixed version probe argv, no shell=True
 import sys
 from dataclasses import dataclass
+from operator import attrgetter
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,8 @@ from secfoo.automations.hosts import HOSTS, get_host_adapter
 from secfoo.automations.recipes import AutomationRecipe, load_all_recipes, load_recipe
 from secfoo.config import write_private_text
 from secfoo.storage.repository import RunRepository
+
+logger = logging.getLogger(__name__)
 
 _MANAGED_TAG = "_secfoo_managed"
 _EVENT_TO_CLAUDE = {
@@ -199,7 +203,7 @@ def generate_plugin_hooks_json(host_id: str = "claude-code", *, enabled: bool = 
     recipes = load_all_recipes()
     adapter = get_host_adapter(host_id)
     hooks: dict[str, list[dict[str, Any]]] = {}
-    for recipe in sorted(recipes.values(), key=lambda r: r.id):
+    for recipe in sorted(recipes.values(), key=attrgetter("id")):
         if recipe.events[0] in {"manual", "schedule"}:
             continue
         cmd = f"secfoo hook {recipe.id} --host {host_id}"
@@ -335,8 +339,8 @@ def collect_automation_status(*, project_root: Path | None = None) -> dict[str, 
                         "run_uuid": r.run_uuid,
                     }
             queued_count = len(repo.list_unsynced_runs(include_all_outcomes=True))
-    except (OSError, sqlite3.Error):
-        pass
+    except (OSError, sqlite3.Error) as exc:
+        logger.debug("status repository read skipped: %s", exc)
     return {
         "recipes": sorted(recipes),
         "enabled_by_tool": enabled_by_tool,
@@ -391,8 +395,8 @@ def run_doctor(*, tool: str | None = None, project_root: Path | None = None) -> 
                             warnings.append(f"{p}: disableAllHooks=true turns secfoo hooks off.")
                         if doc.get("allowManagedHooksOnly"):
                             warnings.append(f"{p}: allowManagedHooksOnly=true ignores user/project hooks.")
-                    except (OSError, ValueError):
-                        pass
+                    except (OSError, ValueError) as exc:
+                        logger.debug("ignoring unreadable claude settings %s: %s", p, exc)
         checks.append({
             "host": hid,
             "installed": installed,
