@@ -348,11 +348,13 @@ def update_secret_findings(
     """update_sast_findings' lifecycle for the Secret Scanning register."""
     seen_fingerprints = []
     for row in secret_report.findings_with_fingerprints(report_text, workdir=workdir):
-        old_fp = row.get("pre_112_fingerprint")
-        if old_fp and old_fp != row["fingerprint"]:
-            repo.rekey_open_secret_fingerprint(
-                project_id=project_id, old_fingerprint=old_fp, new_fingerprint=row["fingerprint"]
-            )
+        # legacy: stored without a region hash (e.g. a dot-path before the
+        # leading dot was kept); pre-#112: a ranged or multi-site cell.
+        for old_fp in (row.get("legacy_fingerprint"), row.get("pre_112_fingerprint")):
+            if old_fp and old_fp != row["fingerprint"]:
+                repo.rekey_open_secret_fingerprint(
+                    project_id=project_id, old_fingerprint=old_fp, new_fingerprint=row["fingerprint"]
+                )
         repo.upsert_secret_finding(
             project_id=project_id,
             fingerprint=row["fingerprint"],
