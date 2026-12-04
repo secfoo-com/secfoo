@@ -77,3 +77,49 @@ def test_build_plugins_mcpb_archive_helper(tmp_path, monkeypatch):
     with zipfile.ZipFile(out_file, "r") as zf:
         names = set(zf.namelist())
         assert "manifest.json" in names
+
+
+def test_claude_marketplace_plugin_commands_and_mcpb_bundle(tmp_path):
+    import re
+    import zipfile
+
+    from secfoo.__about__ import __version__
+
+    expected_release = re.sub(r"\.dev\d+$", "", __version__)
+
+    marketplace = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    assert marketplace["name"] == "secfoo"
+    assert marketplace["metadata"]["version"] == expected_release
+    assert any(
+        p["name"] == "secfoo" and p["source"] == "./plugins/secfoo" and p["version"] == expected_release
+        for p in marketplace["plugins"]
+    )
+
+    plugin_dir = ROOT / "plugins" / "secfoo"
+    plugin_meta = json.loads((plugin_dir / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert plugin_meta["name"] == "secfoo"
+    assert plugin_meta["version"] == expected_release
+    assert plugin_meta["mcpServers"] == "./.mcp.json"
+
+    mcp_raw = (plugin_dir / ".mcp.json").read_text(encoding="utf-8")
+    assert "sfc_" not in mcp_raw
+    assert "SECFOO_CLOUD_API_KEY" not in mcp_raw
+    mcp_cfg = json.loads(mcp_raw)
+    assert mcp_cfg["mcpServers"]["secfoo"] == {"command": "uvx", "args": ["secfoo", "mcp", "serve"]}
+
+    for cmd in ("scan.md", "threat-model.md", "findings.md", "connect.md"):
+        assert (plugin_dir / "commands" / cmd).is_file()
+
+    mcpb_meta = json.loads((ROOT / "packaging" / "mcpb" / "manifest.json").read_text(encoding="utf-8"))
+    assert mcpb_meta["manifest_version"] == "0.4"
+    assert mcpb_meta["version"] == expected_release
+    key_cfg = mcpb_meta["user_config"]["SECFOO_CLOUD_API_KEY"]
+    assert key_cfg["sensitive"] is True
+    assert key_cfg["required"] is False
+    assert mcpb_meta["server"]["mcp_config"]["args"] == ["secfoo", "mcp", "serve"]
+
+    real_out = tmp_path / "secfoo-real.mcpb"
+    built = build_plugins.build_mcpb_archive(real_out)
+    assert built.is_file()
+    with zipfile.ZipFile(built, "r") as zf:
+        assert "manifest.json" in zf.namelist()
