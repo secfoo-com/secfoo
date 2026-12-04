@@ -140,7 +140,7 @@ def _build_claude_entry(recipe: AutomationRecipe, host_id: str, cmd: str, *, ada
         "timeout": explicit_timeout,
         _MANAGED_TAG: recipe.id,
     }
-    if not recipe.blocking and event_key == "PostToolUse":
+    if not recipe.blocking and event_key == "PostToolUse" and host_id == "claude-code":
         if recipe.id == "dependency-watch":
             hook_def["asyncRewake"] = True
         else:

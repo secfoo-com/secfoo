@@ -1,0 +1,31 @@
+{
+  "PreToolUse": {
+    "session_id": "droid-sess-1",
+    "cwd": "/tmp/example-repo",
+    "droid_version": "0.227.0",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Bash",
+    "tool_input": {"command": "git commit -m \"feat: droid\""}
+  },
+  "PostToolUse": {
+    "session_id": "droid-sess-1",
+    "cwd": "/tmp/example-repo",
+    "droid_version": "0.227.0",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "ApplyPatch",
+    "tool_input": {"file_path": "/tmp/example-repo/pyproject.toml"}
+  },
+  "Stop": {
+    "session_id": "droid-sess-1",
+    "cwd": "/tmp/example-repo",
+    "droid_version": "0.227.0",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false
+  },
+  "SessionStart": {
+    "session_id": "droid-sess-1",
+    "cwd": "/tmp/example-repo",
+    "droid_version": "0.227.0",
+    "hook_event_name": "SessionStart"
+  }
+}
