@@ -6,13 +6,14 @@ import threading
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from secfoo.context_sources import ContextSource
 from secfoo.runner import execute_runs
 from secfoo.runtime.correlation import correlate_project_traffic
 from secfoo.settings import ConfigError, load_config
 from secfoo.storage.repository import RunRepository
+from secfoo.web import runtime_dashboard
 from secfoo.web.templating import ordered_skills, templates
 
 router = APIRouter()
@@ -27,6 +28,7 @@ def project_detail(request: Request, project_id: int, tm_rerun: str | None = Non
         runs = repo.list_runs(project_id=project_id, limit=200)
         coverage = repo.project_activity_coverage(project_id)
         tm_correlation = correlate_project_traffic(repo, project_id)
+        runtime_dash = runtime_dashboard.build(repo, project_id)
 
     # Every known activity, covered or not -- an activity this project has
     # never had run is exactly the gap worth showing.
@@ -44,6 +46,7 @@ def project_detail(request: Request, project_id: int, tm_rerun: str | None = Non
             "activities": activities,
             "tm_correlation": tm_correlation,
             "tm_rerun": tm_rerun,
+            "runtime_dash": runtime_dash,
         },
     )
 
@@ -96,3 +99,25 @@ def project_rerun_threat_modeling(project_id: int):
 
     threading.Thread(target=_run_and_cleanup, daemon=True).start()
     return RedirectResponse(f"/projects/{project_id}?tm_rerun=started", status_code=303)
+
+
+@router.get("/projects/{project_id}/runtime")
+def project_runtime(request: Request, project_id: int):
+    with RunRepository() as repo:
+        dash = runtime_dashboard.build(repo, project_id)
+    if dash is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return templates.TemplateResponse(
+        request,
+        "projects_runtime.html",
+        {"dash": dash},
+    )
+
+
+@router.get("/projects/{project_id}/runtime.json")
+def project_runtime_json(project_id: int):
+    with RunRepository() as repo:
+        dash = runtime_dashboard.build(repo, project_id)
+    if dash is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return JSONResponse(dash.as_json())
