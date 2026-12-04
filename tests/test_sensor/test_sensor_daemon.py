@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import secrets
 import socket
+import stat
 import sys
 import tempfile
 import threading
@@ -110,6 +112,8 @@ def test_event_buffer_coalesces_hits_and_disk_spool_evicts_fifo(tmp_path):
     assert {h["finding_fingerprint"]: h["count"] for h in hits} == {"fp-1": 9, "fp-2": 4}
 
     spool = DiskSpool(tmp_path / "spool", max_bytes=1200)
+    if os.name == "posix":
+        assert stat.S_IMODE(spool.directory.stat().st_mode) == 0o700
     assert spool.enqueue_gz(b"x" * 2000) is False  # single item bigger than max_bytes
     assert spool.dropped_batches == 1
 
@@ -119,6 +123,8 @@ def test_event_buffer_coalesces_hits_and_disk_spool_evicts_fifo(tmp_path):
     # FIFO drain returns surviving oldest item first
     first = spool.peek()
     assert first is not None
+    if os.name == "posix":
+        assert stat.S_IMODE(first.stat().st_mode) == 0o600
     spool.ack(first)
 
 
@@ -198,6 +204,8 @@ def test_daemon_tcp_multi_probe_auth_watchlist_etag_spool_and_recovery(tmp_path)
         # Watchlist ETag initial 200 + unchanged 304 + updated 200
         assert daemon.poll_watchlist_once() is True
         assert wl_path.is_file()
+        if os.name == "posix":
+            assert stat.S_IMODE(wl_path.stat().st_mode) == 0o600
         assert json.loads(wl_path.read_text(encoding="utf-8"))["entries"][0]["package"] == "pyyaml"
         assert daemon.poll_watchlist_once() is True
         assert state["watchlist_calls"] == 2
