@@ -27,7 +27,10 @@ Deliberately NOT passed:
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
+
+_logger = logging.getLogger(__name__)
 
 from secfoo.agents.base import AgentAdapter, Usage
 from secfoo.agents.models import ModelInfo, fetch_anthropic_models
@@ -141,8 +144,8 @@ class ClaudeAdapter(AgentAdapter):
         try:
             write_private_text(nohooks_path, '{"disableAllHooks": true}\n')
             cmd += ["--settings", str(nohooks_path)]
-        except OSError:
-            pass
+        except OSError as exc:
+            _logger.debug("could not write %s: %s", nohooks_path, exc)
         if mcp_config_path:
             cmd += ["--mcp-config", str(mcp_config_path)]
         return cmd
