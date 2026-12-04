@@ -59,7 +59,7 @@ def test_adversarial_paths_sanitized_to_workspace_only(tmp_path):
     outside.mkdir()
     (outside / "secret.py").write_text("SECRET\n", encoding="utf-8")
 
-    poisoned = json.loads((FIXTURES / "adversarial" / "hooks_poisoned.json").read_text(encoding="utf-8"))
+    poisoned = json.loads((FIXTURES / "hooks" / "adversarial" / "hooks_poisoned.json").read_text(encoding="utf-8"))
     cleaned = sanitize_hook_paths(poisoned["edited_paths"] + [poisoned["tool_input"]["file_path"]], (root,))
     assert "src/normal.py" in cleaned
     assert all(".." not in p and "shadow" not in p and "passwd" not in p and "\n" not in p for p in cleaned)
@@ -108,7 +108,11 @@ def test_recursion_guard_dedupe_loop_guard_and_claude_adapter_nohooks(monkeypatc
 
     # 2. ClaudeAdapter passes disableAllHooks --settings without breaking setting-sources
     monkeypatch.setattr("secfoo.agents.claude.CLAUDE_NOHOOKS_PATH", tmp_path / "store" / "claude-nohooks.json")
-    monkeypatch.setattr("secfoo.agents.claude.load_config", lambda: type("C", (), {"mcp_servers": []})())
+
+    def _no_mcp_cfg():
+        return type("C", (), {"mcp_servers": []})()
+
+    monkeypatch.setattr("secfoo.agents.claude.load_config", _no_mcp_cfg)
     cmd = ClaudeAdapter().build_command("prompt", workdir=tmp_path)
     assert "--settings" in cmd
     assert json.loads((tmp_path / "store" / "claude-nohooks.json").read_text(encoding="utf-8"))["disableAllHooks"] is True
@@ -122,11 +126,10 @@ def test_recursion_guard_dedupe_loop_guard_and_claude_adapter_nohooks(monkeypatc
         "tool_name": "Bash",
         "tool_input": {"command": "git commit -m test"},
     }
-    calls = 0
+    calls: list[int] = []
 
     def _fake_runner(**kwargs):
-        nonlocal calls
-        calls += 1
+        calls.append(1)
         with RunRepository() as r:
             pid = r.upsert_project(str(repo_dir), "repo", "local")
             ru = r.create_run(project_id=pid, skill_id="sast", skill_name="SAST", agent_id="claude", confluence_urls=[], trigger=kwargs.get("trigger"))
@@ -140,12 +143,12 @@ def test_recursion_guard_dedupe_loop_guard_and_claude_adapter_nohooks(monkeypatc
         ]
 
     out1 = run_hook(recipe_id="commit-guard", host="claude-code", stdin_text=json.dumps(payload), env={}, cwd=repo_dir, runner_fn=_fake_runner)
-    assert out1.decision == "deny" and calls == 1
+    assert out1.decision == "deny" and len(calls) == 1
     assert "permissionDecision" in out1.stdout
 
     # Repeat invocation within dedupe TTL does not re-run
     out2 = run_hook(recipe_id="commit-guard", host="claude-code", stdin_text=json.dumps(payload), env={}, cwd=repo_dir, runner_fn=_fake_runner)
-    assert out2.decision == "allow" and calls == 1
+    assert out2.decision == "allow" and len(calls) == 1
 
     # 4. Turn-review respects stop_hook_active and diff-hash loop guard
     stop_payload = {"session_id": "s-turn", "cwd": str(repo_dir), "hook_event_name": "Stop", "stop_hook_active": True}
@@ -175,13 +178,13 @@ def test_budget_expiry_fails_open_and_host_mode_to_session_flush(monkeypatch, tm
     assert res_err.exit_code == 0 and res_err.decision == "allow" and res_err.status == "failed"
 
     # 2. Budget timeout fails open
-    monkeypatch.setattr(
-        "secfoo.automations.engine.load_recipe",
-        lambda rid: load_all_recipes()["commit-guard"].__class__(
+    def _fast_timeout_recipe(_rid):
+        return load_all_recipes()["commit-guard"].__class__(
             id="commit-guard", version=1, description="d", skills=("sast",), events=("pre_shell",),
             shell_match=r"^\s*git\s+commit\b", scope="staged", blocking=True, fail_on="high", budget_seconds=0.05,
-        ),
-    )
+        )
+
+    monkeypatch.setattr("secfoo.automations.engine.load_recipe", _fast_timeout_recipe)
 
     def _slow_runner(**kwargs):
         time.sleep(0.3)
