@@ -1,0 +1,96 @@
+"""Host adapter registry for supported AI coding tools (#242)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from typing import Any
+
+from secfoo.automations.hosts import claude
+from secfoo.automations.hosts.base import HookEvent, HookResult
+
+
+def _parse_generic(stdin_json: Mapping[str, Any], env: Mapping[str, str]) -> HookEvent:
+    ev = claude.parse(stdin_json, env)
+    loop_active = (
+        ev.loop_active
+        or bool(stdin_json.get("continuationActive", False))
+        or int(stdin_json.get("loop_count", 0) or 0) > 0
+    )
+    cmd = ev.command or str(stdin_json.get("command") or "")
+    if not cmd and isinstance(stdin_json.get("toolArgs"), Mapping):
+        cmd = str(stdin_json["toolArgs"].get("command") or "")
+    return HookEvent(
+        event=ev.event,
+        tool_name=ev.tool_name or str(stdin_json.get("toolName") or ""),
+        command=cmd,
+        edited_paths=ev.edited_paths,
+        session_id=ev.session_id,
+        workspace_roots=ev.workspace_roots,
+        loop_active=loop_active,
+        host_version=str(
+            env.get("CURSOR_VERSION")
+            or env.get("GEMINI_CLI_VERSION")
+            or env.get("DROID_VERSION")
+            or ev.host_version
+        ),
+    )
+
+
+def _render_cursor(result: HookResult) -> tuple[str, int]:
+    if result.decision == "deny":
+        if result.event == "stop":
+            return json.dumps({"followup_message": result.reason or result.message}), 0
+        return (
+            json.dumps(
+                {
+                    "permission": "deny",
+                    "user_message": result.reason or result.message,
+                    "agent_message": result.reason or result.message,
+                }
+            ),
+            0,
+        )
+    if result.message:
+        return json.dumps({"user_message": result.message, "agent_message": result.message}), 0
+    return json.dumps({"permission": "allow"}), 0
+
+
+def _render_copilot(result: HookResult) -> tuple[str, int]:
+    if result.decision == "deny":
+        return json.dumps({"permissionDecision": "deny", "reason": result.reason or result.message}), 0
+    return json.dumps({"permissionDecision": "allow"}), 0
+
+
+def _render_decision(result: HookResult, *, allow_word: str = "allow") -> tuple[str, int]:
+    if result.decision == "deny":
+        return json.dumps({"decision": "deny", "reason": result.reason or result.message}), 0
+    if result.event == "stop":
+        return json.dumps({"decision": "continue", "message": result.message}), 0
+    return json.dumps({"decision": allow_word, "message": result.message}), 0
+
+
+def _render_kiro(result: HookResult) -> tuple[str, int]:
+    if result.decision == "deny":
+        return (result.reason or result.message or "Blocked by secfoo"), 2
+    return (result.message or ""), 0
+
+
+def parse_for_host(host: str, stdin_json: Mapping[str, Any], env: Mapping[str, str]) -> HookEvent:
+    if host == "claude":
+        return claude.parse(stdin_json, env)
+    return _parse_generic(stdin_json, env)
+
+
+def render_for_host(host: str, result: HookResult) -> tuple[str, int]:
+    if host == "claude":
+        return claude.render(result)
+    if host == "cursor":
+        return _render_cursor(result)
+    if host == "copilot":
+        return _render_copilot(result)
+    if host in ("gemini", "antigravity"):
+        return _render_decision(result)
+    if host == "kiro":
+        return _render_kiro(result)
+    return claude.render(result)
