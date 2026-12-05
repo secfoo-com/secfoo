@@ -16,7 +16,12 @@ from typer.testing import CliRunner
 
 from secfoo.agents.base import AgentResult
 from secfoo.cli import EXIT_GATE_FAILED, app
-from secfoo.report.baseline import check_baseline, load_baseline, write_baseline
+from secfoo.report.baseline import (
+    BaselineError,
+    check_baseline,
+    load_baseline,
+    write_baseline,
+)
 from secfoo.report.sarif import findings_to_sarif
 from secfoo.runner import execute_runs
 from secfoo.skills.loader import load_skill
@@ -382,3 +387,11 @@ def test_model_scope_tag_cannot_downgrade_a_finding_in_a_changed_file():
     assert classify_finding_scope([], changed) == "changed"
     # A full scan has no context findings.
     assert classify_finding_scope(["app/b.py"], None, explicit_scope="context") == "changed"
+
+
+@pytest.mark.parametrize("version", ["abc", [1], {"v": 1}])
+def test_load_baseline_rejects_non_integer_version(tmp_path, version):
+    path = tmp_path / "baseline.json"
+    path.write_text(json.dumps({"version": version, "entries": []}), encoding="utf-8")
+    with pytest.raises(BaselineError, match="version"):
+        load_baseline(path)
