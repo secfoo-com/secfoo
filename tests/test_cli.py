@@ -629,6 +629,11 @@ def test_mcp_sync_codex_is_supported(monkeypatch):
     assert result.exit_code == 0
     assert dispatched == ["codex"]
 
+    dispatched.clear()
+    result_oc = runner.invoke(app, ["mcp", "sync", "--agent", "opencode"])
+    assert result_oc.exit_code == 0
+    assert dispatched == ["opencode"]
+
 
 def test_mcp_sync_without_agent_syncs_available_agents(monkeypatch):
     servers = [MCPServerConfig(name="s", command="npx")]
