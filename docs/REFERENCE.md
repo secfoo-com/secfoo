@@ -1242,3 +1242,10 @@ revision, trial, capture profile and corpus digest separately; API tool-policy
 measurements are marked not applicable because that adapter exposes no tools.
 Fresh measurements are separate from offline regressions. Tool grants and
 source boundaries do not establish isolation or immunity to prompt injection.
+
+## Automation Reporting, Provenance, and Outbox (#241)
+
+- **Trigger provenance (`trigger`)**: Recorded on runs (`trigger_json` column) and included in `push_run()` payloads with `source`, `host`, `host_version`, `recipe`, `recipe_version`, `event`, `mode`, `decision`, and salted SHA-256 `session_ref`. Prompts, transcripts, `user_email`, tool arguments, and file contents are never sent.
+- **Outcome statuses**: Terminal statuses include `success`, `failed`, `timeout`, `skipped`, `not_submitted`, `binary_not_found`, and `not_configured`. Non-success runs are pushed only when the portal advertises `run_outcomes_v1` in `GET /api/v1/whoami` `capabilities`, and never close local or portal findings.
+- **Outbox & retry**: Failed pushes record `sync_attempts`, redacted `last_sync_error`, and exponential-backoff `next_sync_at`. `flush_outbox()` opportunistically drains queued runs within a 2 s wall-clock budget, and `secfoo cloud status` groups queued runs by last error.
+- **Env-var credentials**: `SECFOO_CLOUD_API_KEY`, `SECFOO_API_KEY`, or `SECFOO_API_KEY_FILE` (plus `SECFOO_CLOUD_PORTAL_URL` / `SECFOO_SERVER`) enable cloud reporting in non-interactive hosts; `sfc_view_*` keys are always refused for uploads.
