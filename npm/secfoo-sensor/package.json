@@ -1,10 +1,14 @@
 {
   "name": "@rakfortltd/secfoo-sensor",
   "version": "0.1.0",
-  "description": "In-process Node.js request, job, and auth attribution middleware for Secfoo runtime reachability (#69).",
+  "description": "In-process Node.js live sensor (--require / --import) and request attribution middleware for Secfoo runtime reachability (#56, #69).",
   "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./register": "./register.mjs"
+  },
   "scripts": {
-    "test": "node --test test/middleware.test.js"
+    "test": "node --test test/middleware.test.js test/probe_cjs.test.js test/probe_esm.test.mjs"
   },
   "engines": {
     "node": ">=18"

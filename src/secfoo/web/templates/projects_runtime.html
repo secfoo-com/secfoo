@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}{{ dash.project_display_name }} — Runtime — secfoo{% endblock %}
+{% block content %}
+<a href="/projects/{{ dash.project_id }}" class="ds-caption">&larr; Back to {{ dash.project_display_name }}</a>
+<span class="ds-overline u-d-block u-mt-4">Runtime monitoring</span>
+<div class="u-d-flex u-justify-space-between u-items-center u-gap-3 u-flex-wrap" data-runtime-poll-url="/projects/{{ dash.project_id }}/runtime.json" id="runtime-root">
+  <h1 class="u-m-0">{{ dash.project_display_name }}</h1>
+  <span class="ds-caption u-color-text-muted" id="runtime-poll-status">Live refresh every 10s while visible</span>
+</div>
+
+<div class="stat-card-grid u-mt-6">
+  <div class="stat-card">
+    <span class="stat-card__value" id="runtime-healthy-count">{{ dash.healthy_count }}</span>
+    <span class="stat-card__label">Healthy sensors</span>
+  </div>
+  <div class="stat-card{% if dash.stale_count %} stat-card--error u-border-t-error{% endif %}">
+    <span class="stat-card__value{% if dash.stale_count %} u-color-error{% endif %}" id="runtime-stale-count">{{ dash.stale_count }}</span>
+    <span class="stat-card__label">Stale sensors (&gt;3 missed heartbeats)</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-card__value" id="runtime-coverage-pct">{% if dash.coverage_pct is not none %}{{ dash.coverage_pct }}%{% else %}—{% endif %}</span>
+    <span class="stat-card__label">Functions executed (<span id="runtime-coverage-counts">{{ dash.functions_executed }} / {{ dash.functions_total }}</span>)</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-card__value" id="runtime-routes-count">{{ dash.routes_seen | length }}</span>
+    <span class="stat-card__label">Routes observed</span>
+  </div>
+</div>
+
+<h2 class="u-mt-8">Connected apps &amp; sensors</h2>
+{% if dash.sensors %}
+<div class="table-wrap u-mt-3">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>App</th><th>Env</th><th>Version</th><th>Instances</th><th>Health</th><th>Last heartbeat</th><th>Events/min</th><th>Dropped</th><th>Window</th>
+      </tr>
+    </thead>
+    <tbody id="runtime-sensors-body">
+      {% for s in dash.sensors %}
+      <tr>
+        <td><strong>{{ s.app }}</strong><br><span class="ds-caption">{{ s.sensor_id }}</span></td>
+        <td>{{ s.env }}</td>
+        <td><code>{{ s.version }}</code></td>
+        <td>{{ s.instances }}</td>
+        <td>
+          {% if s.status == "healthy" %}<span class="badge badge--success">Healthy</span>
+          {% else %}<span class="badge badge--error">Stale</span>{% endif %}
+        </td>
+        <td>{{ s.last_heartbeat_at | fmt_time }}</td>
+        <td>{{ s.events_per_minute }}</td>
+        <td>{{ s.dropped_total }}</td>
+        <td>{{ s.observation_window }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="alert alert--info u-mt-4" role="status">
+  <div>No runtime sensor has connected for this project yet. Issue a runtime key with <code>secfoo serve key create</code> to stream live telemetry.</div>
+</div>
+{% endif %}
+
+<div class="u-d-grid u-cols-2 u-gap-6 u-mt-8">
+  <div class="card">
+    <h4 class="card__title">Routes seen</h4>
+    {% if dash.routes_seen %}
+    <div class="table-wrap u-mt-3">
+      <table class="table">
+        <thead><tr><th>Route</th><th>Hits</th><th>Auth</th><th>Findings</th></tr></thead>
+        <tbody id="runtime-routes-body">
+          {% for r in dash.routes_seen %}
+          <tr>
+            <td><code>{{ r.route }}</code></td>
+            <td>{{ r.hits }}</td>
+            <td>{{ r.auth_states | join(", ") or "unknown" }}</td>
+            <td>{{ r.findings_count }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="ds-body-sm u-color-text-muted u-mt-3">No request routes recorded yet.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h4 class="card__title">Newly loaded packages</h4>
+    {% if dash.newly_loaded_packages %}
+    <div class="table-wrap u-mt-3">
+      <table class="table">
+        <thead><tr><th>Package</th><th>Version</th><th>App / Env</th><th>First seen</th></tr></thead>
+        <tbody>
+          {% for p in dash.newly_loaded_packages %}
+          <tr class="run-row" data-href="{{ p.link }}" tabindex="0">
+            <td><code>{{ p.package }}</code> <span class="ds-caption">({{ p.ecosystem }})</span></td>
+            <td>{{ p.version }}</td>
+            <td>{{ p.app }} / {{ p.env }}</td>
+            <td>{{ p.first_seen | fmt_time if p.first_seen else "—" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="ds-body-sm u-color-text-muted u-mt-3">No loaded runtime packages reported yet.</p>
+    {% endif %}
+  </div>
+</div>
+
+<h2 class="u-mt-8">Recent runtime activity &amp; alerts</h2>
+{% if dash.reached_functions %}
+<h3 class="u-mt-4">Newly reached vulnerable functions</h3>
+<div class="table-wrap u-mt-2">
+  <table class="table">
+    <thead><tr><th>Package</th><th>Severity</th><th>Symbol</th><th>Route</th><th>Auth</th><th>Hits</th></tr></thead>
+    <tbody>
+      {% for f in dash.reached_functions %}
+      <tr class="run-row" data-href="{{ f.link }}" tabindex="0">
+        <td><a href="{{ f.link }}">{{ f.package }}</a></td>
+        <td><span class="badge {{ f.severity | severity_badge }}">{{ f.severity }}</span></td>
+        <td><code>{{ f.symbol }}</code></td>
+        <td><code>{{ f.route }}</code></td>
+        <td>{{ f.auth }}</td>
+        <td>{{ f.count }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if dash.runtime_findings %}
+<h3 class="u-mt-6">Version drift, unscanned packages &amp; new advisories</h3>
+<div class="table-wrap u-mt-2">
+  <table class="table">
+    <thead><tr><th>Type</th><th>Package</th><th>Running</th><th>Scanned</th><th>Advisory</th><th>Apps</th></tr></thead>
+    <tbody>
+      {% for rf in dash.runtime_findings %}
+      <tr class="run-row" data-href="{{ rf.link }}" tabindex="0">
+        <td>
+          {% if rf.kind == "new_advisory" %}<span class="badge badge--error">New advisory</span>
+          {% elif rf.kind == "drift" %}<span class="badge badge--warning">Version drift</span>
+          {% else %}<span class="badge badge--neutral">Unscanned</span>{% endif %}
+        </td>
+        <td><a href="{{ rf.link }}">{{ rf.package }}</a> <span class="ds-caption">({{ rf.ecosystem }})</span></td>
+        <td><code>{{ rf.version }}</code></td>
+        <td>{{ rf.scanned_versions }}</td>
+        <td><code>{{ rf.advisory }}</code></td>
+        <td>{{ rf.apps }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% elif not dash.reached_functions %}
+<div class="alert alert--info u-mt-4" role="status">
+  <div>No drift, unscanned packages, new advisories, or reached vulnerable functions reported yet.</div>
+</div>
+{% endif %}
+
+<script src="/static/js/runtime-live.js"></script>
+{% endblock %}
