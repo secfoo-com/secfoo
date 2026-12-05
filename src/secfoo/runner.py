@@ -188,7 +188,7 @@ def _try_cloud_sync(repo: RunRepository, run_uuid: str) -> dict[str, str | None]
         redacted = cloud.redact_key_text(str(exc))
         with contextlib.suppress(Exception):
             repo.record_sync_failure(run_uuid, redacted)
-        logger.debug("cloud sync queued for run %s: %s", run_uuid, redacted)
+        logger.debug("cloud sync skipped for run %s (queued): %s", run_uuid, redacted)
         return {"state": "queued", "error": redacted}
 
 
