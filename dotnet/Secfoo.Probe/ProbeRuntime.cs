@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 
@@ -21,7 +22,7 @@ internal sealed class ProbeRuntime : IControlListener
     private readonly Transport _transport;
 
     private readonly string _sessionId = Guid.NewGuid().ToString();
-    private readonly string _startedAt = DateTime.UtcNow.ToString("O");
+    private readonly string _startedAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ", CultureInfo.InvariantCulture);
     private readonly ConcurrentDictionary<HitKey, HitStats> _hits = new();
     private readonly ConcurrentDictionary<string, long> _routesSeen = new(StringComparer.Ordinal);
     private readonly List<InventoryCollector.PackageInfo> _recordedLoads = new();
@@ -148,7 +149,7 @@ internal sealed class ProbeRuntime : IControlListener
             }
 
             IReadOnlyList<string> frames = CaptureStackSample();
-            string now = DateTime.UtcNow.ToString("O");
+            string now = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ", CultureInfo.InvariantCulture);
             var created = new HitStats
             {
                 Count = 0,
@@ -255,7 +256,7 @@ internal sealed class ProbeRuntime : IControlListener
         }
         if (ended)
         {
-            session["ended_at"] = DateTime.UtcNow.ToString("O");
+            session["ended_at"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ", CultureInfo.InvariantCulture);
         }
         if (!_routesSeen.IsEmpty)
         {
@@ -263,7 +264,7 @@ internal sealed class ProbeRuntime : IControlListener
         }
         events.Add(session);
 
-        string now = DateTime.UtcNow.ToString("O");
+        string now = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ", CultureInfo.InvariantCulture);
         lock (_recordedLoads)
         {
             foreach (var pkg in _recordedLoads)
