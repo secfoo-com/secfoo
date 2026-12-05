@@ -2,6 +2,8 @@ package com.secfoo.probe;
 
 import java.lang.instrument.Instrumentation;
 import java.time.Instant;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -34,7 +36,11 @@ public final class ProbeRuntime implements Transport.ControlListener {
     private final Transport transport;
 
     private final String sessionId = UUID.randomUUID().toString();
-    private final String startedAt = Instant.now().toString();
+    private static String utcNowIso() {
+        return DateTimeFormatter.ISO_INSTANT.format(Instant.now().truncatedTo(ChronoUnit.MICROS));
+    }
+
+    private final String startedAt = utcNowIso();
 
     private final AtomicBoolean active = new AtomicBoolean(false);
     private final AtomicBoolean broken = new AtomicBoolean(false);
@@ -132,6 +138,7 @@ public final class ProbeRuntime implements Transport.ControlListener {
             activeInstance = this;
             watchlist.reloadIfNeeded(true);
             active.set(true);
+            retransformClassesByName(watchlist.current().byClassAndMethod.keySet());
             flushThread = new Thread(new Runnable() {
                 @Override
                 public void run() {
@@ -256,14 +263,14 @@ public final class ProbeRuntime implements Transport.ControlListener {
         if (frame == null && symbolId >= 0 && symbolId < FAST_TABLE_CAPACITY) {
             fastCounts[symbolId].increment();
             if (fastStackCaptured[symbolId].compareAndSet(false, true)) {
-                String now = Instant.now().toString();
+                String now = utcNowIso();
                 fastFirstSeen[symbolId] = now;
                 fastLastSeen[symbolId] = now;
                 StackSample sample = captureStackSample(watchlist.byId(symbolId));
                 fastEntryFrame[symbolId] = sample.entryFrame;
                 fastStackSample[symbolId] = sample.frames;
             } else {
-                fastLastSeen[symbolId] = Instant.now().toString();
+                fastLastSeen[symbolId] = utcNowIso();
             }
             return;
         }
@@ -280,7 +287,7 @@ public final class ProbeRuntime implements Transport.ControlListener {
             stats = prev != null ? prev : fresh;
         }
         stats.count.increment();
-        String now = Instant.now().toString();
+        String now = utcNowIso();
         if (stats.stackCaptured.compareAndSet(false, true)) {
             stats.firstSeen = now;
             stats.lastSeen = now;
@@ -319,7 +326,11 @@ public final class ProbeRuntime implements Transport.ControlListener {
 
     private void checkWatchlistReload() {
         Set<String> addedClasses = watchlist.reloadIfNeeded(false);
-        if (addedClasses.isEmpty() || instrumentation == null || !instrumentation.isRetransformClassesSupported()) {
+        retransformClassesByName(addedClasses);
+    }
+
+    private void retransformClassesByName(Set<String> internalNames) {
+        if (internalNames == null || internalNames.isEmpty() || instrumentation == null || !instrumentation.isRetransformClassesSupported()) {
             return;
         }
         List<Class<?>> toRetransform = new ArrayList<Class<?>>();
@@ -328,7 +339,7 @@ public final class ProbeRuntime implements Transport.ControlListener {
                 continue;
             }
             String internal = loaded.getName().replace('.', '/');
-            if (addedClasses.contains(internal)) {
+            if (internalNames.contains(internal)) {
                 toRetransform.add(loaded);
             }
         }
@@ -367,7 +378,7 @@ public final class ProbeRuntime implements Transport.ControlListener {
         events.add(buildSessionEvent(ended));
 
         synchronized (recordedLoads) {
-            String now = Instant.now().toString();
+            String now = utcNowIso();
             for (InventoryExtractor.PackageInfo pkg : recordedLoads) {
                 Map<String, Object> load = new LinkedHashMap<String, Object>();
                 load.put("type", "load");
@@ -466,7 +477,7 @@ public final class ProbeRuntime implements Transport.ControlListener {
         session.put("sensor_version", ProbeConfig.PROBE_VERSION);
         session.put("started_at", startedAt);
         if (ended) {
-            session.put("ended_at", Instant.now().toString());
+            session.put("ended_at", utcNowIso());
         }
         if (!routesSeen.isEmpty()) {
             Map<String, Long> routesMap = new LinkedHashMap<String, Long>();
