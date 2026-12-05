@@ -15,6 +15,10 @@ against each `--help` output, Aug 2026):
   use per-run `-c` overrides: command, URL and header values would appear in the
   process table (`ps`). `secfoo mcp sync` instead merges them into config.toml
   (comments and formatting preserved) with 0600 permissions.
+- opencode: reads `$OPENCODE_CONFIG` or `~/.config/opencode/opencode.json`
+  (`mcp.servers.<name>`, verified against `opencode v2.2.5`). `secfoo mcp sync`
+  merges local (`type: "local"`, `command: [...]`, `environment`) and remote
+  (`type: "remote"`, `url`, `headers`) entries with 0600 permissions.
 - agy (Antigravity): agy 1.5.3 exposes an `agy mcp` subcommand, but secfoo does
   not yet automate syncing with agy's configuration. `secfoo mcp sync --agent agy`
   refuses with a clear error.
@@ -44,6 +48,9 @@ CURSOR_MCP_CONFIG_PATH = Path.home() / ".cursor" / "mcp.json"
 # None = resolve at call time from $CODEX_HOME (Codex's own override), falling
 # back to ~/.codex. Tests set this to a fixed path.
 CODEX_CONFIG_PATH: Path | None = None
+# None = resolve at call time from $OPENCODE_CONFIG / $XDG_CONFIG_HOME, falling
+# back to ~/.config/opencode/opencode.json. Tests set this to a fixed path.
+OPENCODE_CONFIG_PATH: Path | None = None
 
 
 def codex_config_path() -> Path:
@@ -53,7 +60,20 @@ def codex_config_path() -> Path:
     home = os.environ.get("CODEX_HOME")
     return (Path(home).expanduser() if home else Path.home() / ".codex") / "config.toml"
 
-SYNC_SUPPORTED_AGENTS = {"gemini", "agent", "codex"}
+
+def opencode_config_path() -> Path:
+    """The opencode.json OpenCode reads: $OPENCODE_CONFIG, then $XDG_CONFIG_HOME/opencode/opencode.json."""
+    if OPENCODE_CONFIG_PATH is not None:
+        return OPENCODE_CONFIG_PATH
+    explicit = os.environ.get("OPENCODE_CONFIG")
+    if explicit:
+        return Path(explicit).expanduser()
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg).expanduser() if xdg else Path.home() / ".config"
+    return base / "opencode" / "opencode.json"
+
+
+SYNC_SUPPORTED_AGENTS = {"gemini", "agent", "codex", "opencode"}
 
 
 @dataclass
@@ -98,8 +118,8 @@ CANONICAL_MCP_SUPPORT: dict[str, AgentMCPSupport] = {
     ),
     "opencode": AgentMCPSupport(
         agent_id="opencode",
-        mechanism="none",
-        guidance="Not yet automated in secfoo mcp sync (planned for follow-up)",
+        mechanism="sync",
+        guidance="Run `secfoo mcp sync --agent opencode` once to register persistently in ~/.config/opencode/opencode.json",
     ),
     "droid": AgentMCPSupport(
         agent_id="droid",
@@ -376,6 +396,74 @@ def sync_codex(servers: list[MCPServerConfig]) -> list[SyncResult]:
     return results
 
 
+# ---------- opencode: persistent, via opencode.json merge ----------
+
+
+def _server_to_opencode_shape(server: MCPServerConfig) -> dict:
+    """OpenCode `mcp.servers.<name>` entry shape (verified against opencode v2.2.5)."""
+    if server.command:
+        entry: dict = {"type": "local", "command": [server.command, *server.args]}
+        if server.env:
+            entry["environment"] = dict(server.env)
+        return entry
+    entry = {"type": "remote", "url": server.url}
+    if server.headers:
+        entry["headers"] = dict(server.headers)
+    return entry
+
+
+def sync_opencode(servers: list[MCPServerConfig]) -> list[SyncResult]:
+    if shutil.which("opencode") is None:
+        return [SyncResult("*", False, "opencode isn't installed (not found on PATH)")]
+
+    config_path = opencode_config_path()
+    root: dict = {}
+    if config_path.exists():
+        try:
+            parsed = json.loads(config_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError) as exc:
+            return [SyncResult("*", False, f"{config_path} is not valid JSON: {exc}")]
+        if not isinstance(parsed, dict):
+            return [SyncResult("*", False, f"{config_path} is not a JSON object")]
+        root = parsed
+
+    mcp_section = root.get("mcp")
+    if mcp_section is None:
+        mcp_section = {}
+        root["mcp"] = mcp_section
+    elif not isinstance(mcp_section, dict):
+        return [SyncResult("*", False, f"{config_path} has a non-object mcp entry")]
+
+    existing = mcp_section.get("servers")
+    if existing is None:
+        existing = {}
+        mcp_section["servers"] = existing
+    elif not isinstance(existing, dict):
+        return [SyncResult("*", False, f"{config_path} has a non-object mcp.servers entry")]
+
+    results = []
+    newly_added = False
+    for server in servers:
+        if server.name in existing:
+            results.append(SyncResult(server.name, True, "already configured, skipped"))
+            continue
+        if not server.command and not server.url:
+            results.append(SyncResult(server.name, False, "server must define either 'command' or 'url'"))
+            continue
+        existing[server.name] = _server_to_opencode_shape(server)
+        newly_added = True
+        results.append(SyncResult(server.name, True, f"added to {config_path}"))
+
+    if newly_added:
+        write_private_text(config_path, json.dumps(root, indent=2))
+    elif os.name == "posix" and config_path.exists():
+        try:
+            config_path.resolve().chmod(0o600)
+        except OSError as exc:
+            logger.debug("could not tighten permissions on %s: %s", config_path, exc)
+    return results
+
+
 def sync(agent_id: str, servers: list[MCPServerConfig]) -> list[SyncResult]:
     if agent_id == "gemini":
         return sync_gemini(servers)
@@ -383,6 +471,8 @@ def sync(agent_id: str, servers: list[MCPServerConfig]) -> list[SyncResult]:
         return sync_cursor(servers)
     if agent_id == "codex":
         return sync_codex(servers)
+    if agent_id == "opencode":
+        return sync_opencode(servers)
     raise ValueError(
         f"secfoo mcp sync isn't supported for {agent_id!r}.\n\n"
         f"Agent MCP support:\n\n"
