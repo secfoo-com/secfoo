@@ -14,10 +14,13 @@ user-authored TOML.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import secrets
 import sys
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -36,12 +39,27 @@ from secfoo.storage.repository import RunRepository
 
 DEFAULT_PORTAL_URL = "https://app.secfoo.com"
 REQUEST_TIMEOUT_SECONDS = 15
+OUTBOX_FLUSH_BUDGET_SECONDS = 2.0
 
 # Portal keys are `sfc_ingest_` or `sfc_view_` plus url-safe token material.
 # Sync may use only the ingest form.
 # A view key logs into the browser and must never upload a report.
 _INGEST_KEY_RE = re.compile(r"^sfc_ingest_[A-Za-z0-9_-]+$")
 _VIEW_KEY_RE = re.compile(r"^sfc_view_[A-Za-z0-9_-]+$")
+_ANY_KEY_RE = re.compile(r"sfc_(?:ingest|view)_[A-Za-z0-9_-]+")
+_TRIGGER_ALLOWED_KEYS = frozenset(
+    {
+        "source",
+        "host",
+        "host_version",
+        "recipe",
+        "recipe_version",
+        "event",
+        "mode",
+        "decision",
+        "session_ref",
+    }
+)
 
 
 class CloudError(RuntimeError):
@@ -80,9 +98,64 @@ def _toml_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
+def redact_key_text(text: str) -> str:
+    """Strip any portal API key from error strings before storing or displaying."""
+    return _ANY_KEY_RE.sub("sfc_***", text or "")
+
+
+def _install_salt_path() -> Path:
+    return CLOUD_CONFIG_PATH.parent / "session-salt"
+
+
+def _get_or_create_salt(salt_path: Path | None = None) -> str:
+    target = salt_path or _install_salt_path()
+    try:
+        if target.is_file():
+            existing = target.read_text(encoding="utf-8").strip()
+            if existing:
+                return existing
+        target.parent.mkdir(parents=True, exist_ok=True)
+        salt = secrets.token_hex(16)
+        write_private_text(target, salt + "\n")
+        return salt
+    except OSError:
+        return "secfoo-ephemeral-salt"
+
+
+def sanitize_trigger(
+    raw: dict[str, object] | None,
+    *,
+    raw_session_id: str | None = None,
+    salt_path: Path | None = None,
+) -> dict[str, object] | None:
+    """Return a clean trigger provenance dict without any PII, prompts, or transcripts (#241)."""
+    if raw is None and not raw_session_id:
+        return None
+    src = dict(raw or {})
+    cleaned: dict[str, object] = {k: src[k] for k in _TRIGGER_ALLOWED_KEYS if k in src}
+    sess = raw_session_id or src.get("session_id")
+    if isinstance(sess, str) and sess.strip() and "session_ref" not in cleaned:
+        salt = _get_or_create_salt(salt_path)
+        cleaned["session_ref"] = hashlib.sha256(f"{salt}:{sess.strip()}".encode()).hexdigest()
+    return cleaned or None
+
+
 def _env_credentials() -> tuple[str | None, str]:
     key = (os.environ.get("SECFOO_CLOUD_API_KEY") or "").strip() or None
-    portal = (os.environ.get("SECFOO_CLOUD_PORTAL_URL") or "").strip() or DEFAULT_PORTAL_URL
+    if key is None:
+        key = (os.environ.get("SECFOO_API_KEY") or "").strip() or None
+    if key is None:
+        key_file = (os.environ.get("SECFOO_API_KEY_FILE") or "").strip()
+        if key_file:
+            try:
+                key = Path(key_file).read_text(encoding="utf-8").strip() or None
+            except OSError:
+                key = None
+    portal = (
+        (os.environ.get("SECFOO_CLOUD_PORTAL_URL") or "").strip()
+        or (os.environ.get("SECFOO_SERVER") or "").strip()
+        or DEFAULT_PORTAL_URL
+    )
     return key, portal
 
 
@@ -252,6 +325,31 @@ def push_run(
             "Sync refused: the portal did not accept this key as an ingest key. "
             "The report was not uploaded."
         )
+    capabilities = identity.get("capabilities") or []
+    if run.status != "success" and "run_outcomes_v1" not in capabilities:
+        raise CloudError(
+            f"Portal does not advertise run_outcomes_v1 capability; keeping non-success run ({run.status}) local."
+        )
+
+    run_payload: dict[str, object] = {
+        "skill_id": run.skill_id,
+        "skill_name": run.skill_name,
+        "agent_id": run.agent_id,
+        "status": run.status,
+        "exit_code": run.exit_code,
+        "started_at": run.started_at,
+        "finished_at": run.finished_at,
+        "duration_seconds": run.duration_seconds,
+        "input_tokens": run.input_tokens,
+        "output_tokens": run.output_tokens,
+        "cost_usd": run.cost_usd,
+        "confluence_urls": run.confluence_urls,
+        # Memory Bank: an incremental run's file scope, so the portal's
+        # findings lifecycle closes only what this run actually scanned.
+        "scan_scope": run.scan_scope,
+    }
+    if run.trigger is not None:
+        run_payload["trigger"] = sanitize_trigger(run.trigger)
 
     payload = {
         "client_run_uuid": run.run_uuid,
@@ -260,23 +358,7 @@ def push_run(
             "display_name": run.project_display_name or project_identifier,
             "kind": project_kind,
         },
-        "run": {
-            "skill_id": run.skill_id,
-            "skill_name": run.skill_name,
-            "agent_id": run.agent_id,
-            "status": run.status,
-            "exit_code": run.exit_code,
-            "started_at": run.started_at,
-            "finished_at": run.finished_at,
-            "duration_seconds": run.duration_seconds,
-            "input_tokens": run.input_tokens,
-            "output_tokens": run.output_tokens,
-            "cost_usd": run.cost_usd,
-            "confluence_urls": run.confluence_urls,
-            # Memory Bank: an incremental run's file scope, so the portal's
-            # findings lifecycle closes only what this run actually scanned.
-            "scan_scope": run.scan_scope,
-        },
+        "run": run_payload,
         "report_markdown": report_markdown,
         "cli_version": _cli_version(),
     }
@@ -329,3 +411,36 @@ def sync_run(repo: RunRepository, run_uuid: str, config: CloudConfig) -> None:
         assessment=assessment,
     )
     repo.mark_run_synced(run_uuid)
+
+
+def flush_outbox(
+    repo: RunRepository,
+    *,
+    time_budget_seconds: float = OUTBOX_FLUSH_BUDGET_SECONDS,
+    limit: int = 10,
+) -> tuple[int, int]:
+    """Opportunistically push queued unsynced runs within a wall-clock budget.
+
+    Never raises and never exposes API keys in errors (#241).
+    Returns `(synced_count, failed_count)`.
+    """
+    try:
+        config = load_cloud_config()
+    except CloudError:
+        return 0, 0
+    if config is None:
+        return 0, 0
+
+    deadline = time.monotonic() + max(0.05, time_budget_seconds)
+    synced = 0
+    failed = 0
+    for run in repo.list_unsynced_runs(limit=limit, include_outcomes=True, respect_backoff=True):
+        if time.monotonic() >= deadline:
+            break
+        try:
+            sync_run(repo, run.run_uuid, config)
+            synced += 1
+        except Exception as exc:  # noqa: BLE001 -- outbox must never fail caller
+            failed += 1
+            repo.record_sync_failure(run.run_uuid, redact_key_text(str(exc)))
+    return synced, failed

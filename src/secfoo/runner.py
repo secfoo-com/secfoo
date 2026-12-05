@@ -165,19 +165,31 @@ def _project_display_name(resolved: ResolvedTarget) -> str:
     return Path(resolved.display_name).name or resolved.display_name
 
 
-def _try_cloud_sync(repo: RunRepository, run_uuid: str) -> None:
-    """Best-effort push to the enterprise portal, if `secfoo cloud login`
-    has configured one. A portal outage, missing config, or any other
-    failure here must never fail the local run -- `secfoo cloud status`
-    and `secfoo cloud sync` are how a user checks/retries, not this hook.
+def _try_cloud_sync(repo: RunRepository, run_uuid: str) -> dict[str, str | None]:
+    """Best-effort push to the enterprise portal (#241).
+
+    On outage or portal error, queues the run in the outbox with redacted
+    error + exponential backoff so the next command/hook can flush it.
     """
+    import contextlib
+
     try:
-        config = cloud.load_cloud_config()
+        try:
+            config = cloud.load_cloud_config()
+        except cloud.CloudError:
+            _, status = cloud.resolve_cloud_status()
+            state = "refused" if status.get("key_kind") == "view" else "local_only"
+            return {"state": state, "error": None}
         if config is None:
-            return
+            return {"state": "local_only", "error": None}
         cloud.sync_run(repo, run_uuid, config)
-    except Exception:  # broad on purpose: any sync failure must not fail the local run
-        logger.debug("cloud sync skipped for run %s", run_uuid, exc_info=True)
+        return {"state": "synced", "error": None}
+    except Exception as exc:  # noqa: BLE001 -- any sync failure must not fail the local run
+        redacted = cloud.redact_key_text(str(exc))
+        with contextlib.suppress(Exception):
+            repo.record_sync_failure(run_uuid, redacted)
+        logger.debug("cloud sync queued for run %s: %s", run_uuid, redacted)
+        return {"state": "queued", "error": redacted}
 
 
 def _try_osv_enrich(repo: RunRepository, report_text: str) -> None:
@@ -396,6 +408,7 @@ def _mark_run_crashed(repo: RunRepository, run_uuid: str, *, duration_seconds: f
             prompt_path=None,
             stderr_excerpt=f"secfoo crashed during this run:\n{traceback.format_exc()}"[-STDERR_EXCERPT_LIMIT:],
         )
+        _try_cloud_sync(repo, run_uuid)
     except Exception:
         logger.exception("Failed to mark crashed run %s as failed", run_uuid)
 
@@ -758,8 +771,8 @@ def _run_single_skill(
                 logger.exception("Failed to record documentation coverage for run %s", run_uuid)
 
         run_findings: list[dict[str, str]] = []
+        _try_cloud_sync(repo, run_uuid)
         if result.status == "success":
-            _try_cloud_sync(repo, run_uuid)
             output_type = skill.output_type  # #79: a custom skill may reuse a built-in's lifecycle
             if output_type == SCA_SKILL_ID:
                 _try_osv_enrich(repo, report_text)

@@ -1953,17 +1953,22 @@ def cloud_status() -> None:
         return
 
     with RunRepository() as repo:
-        unsynced = repo.list_unsynced_runs()
+        unsynced = repo.list_unsynced_runs(include_outcomes=True)
+        grouped = repo.queued_sync_summary(include_outcomes=True)
 
     try:
         info = cloud_module.whoami(config)
     except CloudError as exc:
         err_console.print(f"[yellow]Connected to {config.portal_url}, but couldn't reach it just now:[/] {exc}")
         console.print(f"Unsynced local runs: {len(unsynced)}")
+        for reason, count in grouped.items():
+            console.print(f"  - {count}: {reason}")
         return
 
     console.print(f"Connected to [bold]{info.get('tenant_display_name', info.get('tenant_slug'))}[/] at {config.portal_url}.")
     console.print(f"Unsynced local runs: {len(unsynced)}")
+    for reason, count in grouped.items():
+        console.print(f"  - {count}: {reason}")
 
 
 @cloud_app.command(name="sync")
