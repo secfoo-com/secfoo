@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-05T07:40:32Z",
+  "generated_at": "2026-12-05T20:26:19Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -181,13 +181,13 @@
     },
     {
       "login": "SriRamkunamsetty",
-      "points": 62,
+      "points": 74,
       "counts": {
         "hard": 5,
-        "medium": 2,
+        "medium": 4,
         "low": 0
       },
-      "merged_prs": 7,
+      "merged_prs": 10,
       "awards": [
         {
           "pr": 213,
@@ -265,6 +265,28 @@
           "merged_at": "2026-12-04T22:00:36Z",
           "difficulty": "hard",
           "points": 10
+        },
+        {
+          "pr": 230,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/230",
+          "issue": 225,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/225",
+          "issue_title": "Claude plugin: install Secfoo from the Claude Code marketplace (plus Desktop extension and claude.ai connector), local or with an API key",
+          "contributor": "SriRamkunamsetty",
+          "merged_at": "2026-12-05T13:25:12Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 231,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/231",
+          "issue": 226,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/226",
+          "issue_title": "Cursor plugin: Secfoo in the Cursor Marketplace and an Add-to-Cursor install link, local or with an API key",
+          "contributor": "SriRamkunamsetty",
+          "merged_at": "2026-12-05T13:37:29Z",
+          "difficulty": "medium",
+          "points": 6
         }
       ],
       "rank": 2,
@@ -329,6 +351,42 @@
       "level": "Bronze"
     },
     {
+      "login": "Sanjai-Gopal",
+      "points": 20,
+      "counts": {
+        "hard": 2,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 3,
+      "awards": [
+        {
+          "pr": 269,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/269",
+          "issue": 78,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/78",
+          "issue_title": "PHP probe: observer-API extension + no-extension mode",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-05T12:32:39Z",
+          "difficulty": "hard",
+          "points": 10
+        },
+        {
+          "pr": 261,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/261",
+          "issue": 77,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/77",
+          "issue_title": "Ruby probe (TracePoint): Rails, Sinatra, Rack",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-05T12:44:51Z",
+          "difficulty": "hard",
+          "points": 10
+        }
+      ],
+      "rank": 4,
+      "level": null
+    },
+    {
       "login": "kushaldave002",
       "points": 18,
       "counts": {
@@ -372,7 +430,7 @@
           "points": 6
         }
       ],
-      "rank": 4,
+      "rank": 5,
       "level": null
     },
     {
@@ -430,7 +488,7 @@
           "points": 6
         }
       ],
-      "rank": 5,
+      "rank": 6,
       "level": null
     },
     {
@@ -510,7 +568,7 @@
           "points": 3
         }
       ],
-      "rank": 6,
+      "rank": 7,
       "level": null
     },
     {
@@ -546,7 +604,7 @@
           "points": 6
         }
       ],
-      "rank": 7,
+      "rank": 8,
       "level": null
     },
     {
@@ -593,7 +651,7 @@
           "points": 3
         }
       ],
-      "rank": 8,
+      "rank": 9,
       "level": null
     },
     {
@@ -618,7 +676,7 @@
           "points": 10
         }
       ],
-      "rank": 9,
+      "rank": 10,
       "level": null
     },
     {
@@ -643,7 +701,7 @@
           "points": 6
         }
       ],
-      "rank": 10,
+      "rank": 11,
       "level": null
     },
     {
@@ -668,7 +726,7 @@
           "points": 6
         }
       ],
-      "rank": 11,
+      "rank": 12,
       "level": null
     },
     {
@@ -693,7 +751,7 @@
           "points": 6
         }
       ],
-      "rank": 12,
+      "rank": 13,
       "level": null
     },
     {
@@ -718,7 +776,7 @@
           "points": 3
         }
       ],
-      "rank": 13,
+      "rank": 14,
       "level": null
     },
     {
@@ -743,7 +801,7 @@
           "points": 3
         }
       ],
-      "rank": 14,
+      "rank": 15,
       "level": null
     },
     {
@@ -768,7 +826,7 @@
           "points": 3
         }
       ],
-      "rank": 15,
+      "rank": 16,
       "level": null
     },
     {
@@ -793,7 +851,7 @@
           "points": 3
         }
       ],
-      "rank": 16,
+      "rank": 17,
       "level": null
     },
     {
@@ -818,7 +876,7 @@
           "points": 3
         }
       ],
-      "rank": 17,
+      "rank": 18,
       "level": null
     },
     {
@@ -831,7 +889,7 @@
       },
       "merged_prs": 38,
       "awards": [],
-      "rank": 18,
+      "rank": 19,
       "level": null
     },
     {
@@ -844,7 +902,7 @@
       },
       "merged_prs": 9,
       "awards": [],
-      "rank": 19,
+      "rank": 20,
       "level": null
     },
     {
@@ -857,7 +915,7 @@
       },
       "merged_prs": 7,
       "awards": [],
-      "rank": 20,
+      "rank": 21,
       "level": null
     },
     {
@@ -870,7 +928,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 21,
+      "rank": 22,
       "level": null
     },
     {
@@ -883,24 +941,11 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 22,
-      "level": null
-    },
-    {
-      "login": "Melwinjoel20",
-      "points": 0,
-      "counts": {
-        "hard": 0,
-        "medium": 0,
-        "low": 0
-      },
-      "merged_prs": 1,
-      "awards": [],
       "rank": 23,
       "level": null
     },
     {
-      "login": "Sanjai-Gopal",
+      "login": "Melwinjoel20",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -927,6 +972,50 @@
     }
   ],
   "awards": [
+    {
+      "pr": 231,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/231",
+      "issue": 226,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/226",
+      "issue_title": "Cursor plugin: Secfoo in the Cursor Marketplace and an Add-to-Cursor install link, local or with an API key",
+      "contributor": "SriRamkunamsetty",
+      "merged_at": "2026-12-05T13:37:29Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 230,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/230",
+      "issue": 225,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/225",
+      "issue_title": "Claude plugin: install Secfoo from the Claude Code marketplace (plus Desktop extension and claude.ai connector), local or with an API key",
+      "contributor": "SriRamkunamsetty",
+      "merged_at": "2026-12-05T13:25:12Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 261,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/261",
+      "issue": 77,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/77",
+      "issue_title": "Ruby probe (TracePoint): Rails, Sinatra, Rack",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-05T12:44:51Z",
+      "difficulty": "hard",
+      "points": 10
+    },
+    {
+      "pr": 269,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/269",
+      "issue": 78,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/78",
+      "issue_title": "PHP probe: observer-API extension + no-extension mode",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-05T12:32:39Z",
+      "difficulty": "hard",
+      "points": 10
+    },
     {
       "pr": 236,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/236",
