@@ -123,3 +123,40 @@ def test_claude_marketplace_plugin_commands_and_mcpb_bundle(tmp_path):
     assert built.is_file()
     with zipfile.ZipFile(built, "r") as zf:
         assert "manifest.json" in zf.namelist()
+
+
+def test_cursor_marketplace_plugin_and_readme_deeplink():
+    import base64
+    import re
+    from urllib.parse import parse_qs, urlsplit
+
+    from secfoo.__about__ import __version__
+
+    expected_release = re.sub(r"\.dev\d+$", "", __version__)
+
+    marketplace = json.loads((ROOT / ".cursor-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    assert marketplace["name"] == "secfoo-marketplace"
+    assert any(p["name"] == "secfoo" and p["source"] == "plugins/cursor-secfoo" for p in marketplace["plugins"])
+
+    plugin_dir = ROOT / "plugins" / "cursor-secfoo"
+    plugin_meta = json.loads((plugin_dir / ".cursor-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert plugin_meta["name"] == "secfoo"
+    assert plugin_meta["version"] == expected_release
+    assert plugin_meta["mcpServers"] == "./.mcp.json"
+
+    mcp_raw = (plugin_dir / ".mcp.json").read_text(encoding="utf-8")
+    assert "sfc_" not in mcp_raw
+    assert "SECFOO_CLOUD_API_KEY" not in mcp_raw
+    mcp_cfg = json.loads(mcp_raw)
+    assert mcp_cfg["mcpServers"]["secfoo"] == {"command": "uvx", "args": ["secfoo", "mcp", "serve"]}
+
+    for cmd in ("scan.md", "threat-model.md", "findings.md", "connect.md"):
+        assert (plugin_dir / "commands" / cmd).is_file()
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    match = re.search(r"cursor://anysphere\.cursor-deeplink/mcp/install\?[^\s)]+", readme)
+    assert match is not None
+    query = parse_qs(urlsplit(match.group(0)).query)
+    assert query["name"] == ["secfoo"]
+    decoded = json.loads(base64.b64decode(query["config"][0]).decode("utf-8"))
+    assert decoded == {"command": "uvx", "args": ["secfoo", "mcp", "serve"]}
