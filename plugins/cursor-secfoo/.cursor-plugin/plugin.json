@@ -1,0 +1,23 @@
+{
+  "name": "secfoo",
+  "displayName": "Secfoo Security Workbench",
+  "version": "0.3.3",
+  "description": "AI security engineering workflows powered by Secfoo (SAST, threat modeling, SCA reachability, secret scanning, deployment readiness, prompt review, Responsible AI, and optional cloud sync).",
+  "author": {
+    "name": "secfoo-com",
+    "url": "https://github.com/secfoo-com/secfoo"
+  },
+  "homepage": "https://github.com/secfoo-com/secfoo",
+  "repository": "https://github.com/secfoo-com/secfoo",
+  "license": "MIT",
+  "keywords": [
+    "security",
+    "sast",
+    "threat-modeling",
+    "secrets",
+    "sca",
+    "mcp"
+  ],
+  "category": "Developer Tools",
+  "mcpServers": "./.mcp.json"
+}

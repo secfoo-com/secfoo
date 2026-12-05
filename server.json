@@ -1,0 +1,40 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.secfoo/secfoo",
+  "title": "Secfoo Security Review MCP Server",
+  "description": "AI-powered SAST, SCA reachability, secret scanning, threat modeling, and architecture review. Local by default; optional API key syncs to app.secfoo.com.",
+  "version": "0.3.3",
+  "repository": {
+    "url": "https://github.com/secfoo-com/secfoo",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "secfoo",
+      "version": "0.3.3",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        },
+        {
+          "type": "positional",
+          "value": "serve"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "SECFOO_CLOUD_API_KEY",
+          "description": "Optional Secfoo ingest key (sfc_ingest_...) to sync submitted runs to app.secfoo.com. Omit for local-only mode.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

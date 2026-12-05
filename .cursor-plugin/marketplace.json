@@ -1,0 +1,16 @@
+{
+  "name": "secfoo-marketplace",
+  "owner": {
+    "name": "secfoo-com"
+  },
+  "metadata": {
+    "description": "Secfoo AI security review, threat modeling, and local/cloud finding management plugins for Cursor."
+  },
+  "plugins": [
+    {
+      "name": "secfoo",
+      "source": "plugins/cursor-secfoo",
+      "description": "Local-first AI security engineering skills and stdio MCP server for Cursor (optional app.secfoo.com sync via env or secfoo cloud login)."
+    }
+  ]
+}

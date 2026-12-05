@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "secfoo": {
+      "command": "uvx",
+      "args": [
+        "secfoo",
+        "mcp",
+        "serve"
+      ]
+    }
+  }
+}
