@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 
@@ -126,6 +127,18 @@ def test_query_osv_wraps_url_error(fake_urlopen):
         osv.query_osv("PyPI", "aiohttp", "3.8.0")
 
 
+@pytest.mark.parametrize(
+    "error",
+    [TimeoutError("timed out"), ConnectionResetError("reset by peer"), http.client.IncompleteRead(b"{")],
+)
+def test_query_osv_wraps_errors_urlopen_does_not(fake_urlopen, error):
+    # urlopen raises these bare, not as URLError, once the request is sent:
+    # e.g. a response slower than REQUEST_TIMEOUT_SECONDS.
+    fake_urlopen(raises=error)
+    with pytest.raises(osv.OsvError):
+        osv.query_osv("PyPI", "aiohttp", "3.8.0")
+
+
 # ---------------------------------------------------------------------------
 # enrich_lookups
 # ---------------------------------------------------------------------------
@@ -223,6 +236,16 @@ def test_enrich_lookups_aborts_pass_on_first_connection_failure(tmp_path, fake_u
 
 def test_enrich_lookups_http_error_also_aborts_pass(tmp_path, fake_urlopen):
     calls = fake_urlopen(sequence=[urllib.error.HTTPError("url", 503, "Unavailable", {}, None)])
+    repo = _repo(tmp_path)
+    keys = [("PyPI", f"pkg{i}", "1.0.0") for i in range(5)]
+    hit_failure = osv.enrich_lookups(repo, keys)
+    assert hit_failure is True
+    assert len(calls) == 1
+    repo.close()
+
+
+def test_enrich_lookups_response_timeout_aborts_pass(tmp_path, fake_urlopen):
+    calls = fake_urlopen(sequence=[TimeoutError("timed out")])
     repo = _repo(tmp_path)
     keys = [("PyPI", f"pkg{i}", "1.0.0") for i in range(5)]
     hit_failure = osv.enrich_lookups(repo, keys)

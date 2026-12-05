@@ -12,6 +12,7 @@ HTTP dependency.
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -84,6 +85,10 @@ def query_osv(ecosystem: str, package: str, version: str) -> list[dict]:
         raise OsvError(f"OSV.dev returned {exc.code}: {detail or exc.reason}") from exc
     except urllib.error.URLError as exc:
         raise OsvError(f"Could not reach OSV.dev: {exc.reason}") from exc
+    except (OSError, http.client.HTTPException) as exc:
+        # urlopen wraps only connect/send errors in URLError: a timeout
+        # waiting for the response, a reset or a truncated body arrives bare.
+        raise OsvError(f"Could not reach OSV.dev: {exc}") from exc
     return data.get("vulns", [])
 
 
