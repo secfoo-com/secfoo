@@ -1,0 +1,41 @@
+{
+  "$schema": "https://raw.githubusercontent.com/anthropics/mcpb/main/schemas/mcpb-manifest-v0.4.schema.json",
+  "manifest_version": "0.4",
+  "name": "secfoo",
+  "display_name": "Secfoo Security Workbench",
+  "version": "0.3.3",
+  "description": "Local-first AI security scanning, threat modeling, and findings workbench via MCP.",
+  "author": {
+    "name": "secfoo-com",
+    "url": "https://github.com/secfoo-com/secfoo"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/secfoo-com/secfoo"
+  },
+  "license": "MIT",
+  "server": {
+    "type": "binary",
+    "entry_point": "uvx",
+    "mcp_config": {
+      "command": "uvx",
+      "args": [
+        "secfoo",
+        "mcp",
+        "serve"
+      ],
+      "env": {
+        "SECFOO_CLOUD_API_KEY": "${user_config.SECFOO_CLOUD_API_KEY}"
+      }
+    }
+  },
+  "user_config": {
+    "SECFOO_CLOUD_API_KEY": {
+      "type": "string",
+      "title": "Secfoo Cloud API key (optional)",
+      "description": "Optional sfc_ingest_* key for app.secfoo.com org sync. Leave blank for strictly local mode (~/.secfoo).",
+      "sensitive": true,
+      "required": false
+    }
+  }
+}

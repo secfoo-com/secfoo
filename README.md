@@ -220,6 +220,18 @@ Universal install scripts, standalone binaries, CI flags, spend tracking,
 and configuration live in [docs/REFERENCE.md](https://github.com/secfoo-com/secfoo/blob/main/docs/REFERENCE.md#install).
 Developing this repo: `pip install -e ".[dev]"`.
 
+### Claude Code, Claude Desktop & claude.ai
+
+- **Prerequisite (`uv`):** Plugin MCP configs run `uvx secfoo mcp serve` (requires [uv](https://docs.astral.sh/uv/getting-started/installation/), e.g. `curl -LsSf https://astral.sh/uv/install.sh | sh`, or use `pipx run secfoo mcp serve` as a fallback).
+- **Claude Code marketplace:**
+  ```
+  /plugin marketplace add secfoo-com/secfoo
+  /plugin install secfoo@secfoo
+  ```
+  Ships all 9 built-in skills (`sast`, `sca-reachability`, `secret-scanning`, `threat-modeling`, `security-architecture-review`, `deployment-readiness`, `prompt-review`, `responsible-ai-compliance`, `third-party-risk-assessment`) plus slash commands (`/secfoo:scan`, `/secfoo:threat-model`, `/secfoo:findings`, `/secfoo:connect`).
+- **Claude Desktop (`.mcpb` extension):** Package `dist/secfoo-*.mcpb` via `python scripts/build_plugins.py --target claude --mcpb` (or configure stdio command `uvx secfoo mcp serve` in `claude_desktop_config.json`). Optional `SECFOO_CLOUD_API_KEY` is marked sensitive so Desktop stores it in your OS keychain rather than plaintext.
+- **claude.ai:** `claude.ai` web requires a hosted remote MCP connector, which is planned (`#225`) and not available yet; local workflows use Claude Code or Claude Desktop.
+
 ## What it found on OWASP NodeGoat
 
 One real, unedited run against [OWASP/NodeGoat](https://github.com/OWASP/NodeGoat)

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "secfoo",
+  "owner": {
+    "name": "secfoo-com",
+    "url": "https://github.com/secfoo-com/secfoo"
+  },
+  "metadata": {
+    "description": "Secfoo security scanning, threat modeling, and local/cloud finding management for Claude Code.",
+    "version": "0.3.3"
+  },
+  "plugins": [
+    {
+      "name": "secfoo",
+      "source": "./plugins/secfoo",
+      "description": "Local-first AI security engineering skills and stdio MCP server with optional app.secfoo.com sync.",
+      "version": "0.3.3",
+      "category": "security",
+      "homepage": "https://github.com/secfoo-com/secfoo",
+      "repository": "https://github.com/secfoo-com/secfoo",
+      "license": "MIT",
+      "keywords": [
+        "security",
+        "sast",
+        "threat-modeling",
+        "secrets",
+        "sca",
+        "mcp"
+      ]
+    }
+  ]
+}
