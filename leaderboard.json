@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-04T20:47:07Z",
+  "generated_at": "2026-12-05T07:40:32Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -181,13 +181,13 @@
     },
     {
       "login": "SriRamkunamsetty",
-      "points": 52,
+      "points": 62,
       "counts": {
-        "hard": 4,
+        "hard": 5,
         "medium": 2,
         "low": 0
       },
-      "merged_prs": 6,
+      "merged_prs": 7,
       "awards": [
         {
           "pr": 213,
@@ -254,6 +254,17 @@
           "merged_at": "2026-12-04T13:48:35Z",
           "difficulty": "medium",
           "points": 6
+        },
+        {
+          "pr": 236,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/236",
+          "issue": 56,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/56",
+          "issue_title": "Node.js live sensor (`--require` hook)",
+          "contributor": "SriRamkunamsetty",
+          "merged_at": "2026-12-04T22:00:36Z",
+          "difficulty": "hard",
+          "points": 10
         }
       ],
       "rank": 2,
@@ -889,7 +900,7 @@
       "level": null
     },
     {
-      "login": "Theankitmishra",
+      "login": "Sanjai-Gopal",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -900,9 +911,33 @@
       "awards": [],
       "rank": 24,
       "level": null
+    },
+    {
+      "login": "Theankitmishra",
+      "points": 0,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 1,
+      "awards": [],
+      "rank": 25,
+      "level": null
     }
   ],
   "awards": [
+    {
+      "pr": 236,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/236",
+      "issue": 56,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/56",
+      "issue_title": "Node.js live sensor (`--require` hook)",
+      "contributor": "SriRamkunamsetty",
+      "merged_at": "2026-12-04T22:00:36Z",
+      "difficulty": "hard",
+      "points": 10
+    },
     {
       "pr": 212,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/212",

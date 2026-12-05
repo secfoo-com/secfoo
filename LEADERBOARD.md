@@ -1,13 +1,13 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-12-04 20:47:07 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-12-05 07:40:32 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
 | # | Contributor | Points | Level | Hard | Medium | Low | Merged PRs |
 |---:|---|---:|---|---:|---:|---:|---:|
 | 1 | [@karthickmk2001](https://github.com/karthickmk2001) | **88** | Silver | 4 | 7 | 2 | 20 |
-| 2 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **52** | Silver | 4 | 2 | 0 | 6 |
+| 2 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **62** | Silver | 5 | 2 | 0 | 7 |
 | 3 | [@aaas72](https://github.com/aaas72) | **28** | Bronze | 1 | 3 | 0 | 4 |
 | 4 | [@kushaldave002](https://github.com/kushaldave002) | **18** | — | 0 | 3 | 0 | 3 |
 | 5 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 5 |
@@ -24,7 +24,7 @@ _Updated 2026-12-04 20:47:07 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 16 | [@niharika3715](https://github.com/niharika3715) | **3** | — | 0 | 0 | 1 | 1 |
 | 17 | [@onetwothird](https://github.com/onetwothird) | **3** | — | 0 | 0 | 1 | 1 |
 
-Merged PRs but no scored issues yet: [@vsn411](https://github.com/vsn411), [@Varunpoojari](https://github.com/Varunpoojari), [@AmirNCI](https://github.com/AmirNCI), [@deba310984](https://github.com/deba310984), [@geet038](https://github.com/geet038), [@Melwinjoel20](https://github.com/Melwinjoel20), [@Theankitmishra](https://github.com/Theankitmishra).
+Merged PRs but no scored issues yet: [@vsn411](https://github.com/vsn411), [@Varunpoojari](https://github.com/Varunpoojari), [@AmirNCI](https://github.com/AmirNCI), [@deba310984](https://github.com/deba310984), [@geet038](https://github.com/geet038), [@Melwinjoel20](https://github.com/Melwinjoel20), [@Sanjai-Gopal](https://github.com/Sanjai-Gopal), [@Theankitmishra](https://github.com/Theankitmishra).
 
 ## How points work
 
@@ -48,6 +48,7 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-12-04 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#236](https://github.com/secfoo-com/secfoo/pull/236) | [#56](https://github.com/secfoo-com/secfoo/issues/56) Node.js live sensor (`--require` hook) | hard | +10 |
 | 2026-12-04 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#212](https://github.com/secfoo-com/secfoo/pull/212) | [#72](https://github.com/secfoo-com/secfoo/issues/72) Runtime page: sensor health, live activity and alerts | medium | +6 |
 | 2026-11-30 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#210](https://github.com/secfoo-com/secfoo/pull/210) | [#92](https://github.com/secfoo-com/secfoo/issues/92) Dashboard for custom skills: render any skill's output dynamically | hard | +10 |
 | 2026-11-30 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#228](https://github.com/secfoo-com/secfoo/pull/228) | [#69](https://github.com/secfoo-com/secfoo/issues/69) Attribute runtime hits to live traffic (route, auth state) | hard | +10 |
@@ -72,7 +73,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-11-21 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | [#182](https://github.com/secfoo-com/secfoo/pull/182) | [#171](https://github.com/secfoo-com/secfoo/issues/171) Security: write ~/.cursor/mcp.json with 0600 permissions (it holds MCP auth headers) | low | +3 |
 | 2026-11-20 | [@cnYui](https://github.com/cnYui) | [#181](https://github.com/secfoo-com/secfoo/pull/181) | [#169](https://github.com/secfoo-com/secfoo/issues/169) Bug: `secfoo mcp sync` shows a traceback when gemini or Cursor's agent CLI isn't installed | low | +3 |
 | 2026-11-20 | [@aaas72](https://github.com/aaas72) | [#162](https://github.com/secfoo-com/secfoo/pull/162) | [#153](https://github.com/secfoo-com/secfoo/issues/153) Overall risk rating: accept the rating line small models actually write (30 of 32 fresh evaluation runs failed on it) | medium | +6 |
-| 2026-11-20 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | [#158](https://github.com/secfoo-com/secfoo/pull/158) | [#120](https://github.com/secfoo-com/secfoo/issues/120) Docs and packaging drift: `secfoo[api]` extra is obsolete, public version says 0.3.0 while PyPI is 0.3.1, install scripts point at another repo | low | +3 |
 
 ## Needs a difficulty label
 
