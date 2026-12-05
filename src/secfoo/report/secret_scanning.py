@@ -196,6 +196,10 @@ def findings_with_fingerprints(
         line_bucket = None
         if region_hash is None and groups[key] > 1 and line is not None:
             line_bucket = str(int(line) // 20)
+        # The key this row had with no region hash -- e.g. a dot-path stored
+        # before code_region kept the leading dot. update_secret_findings
+        # rekeys an open row from it, so upgrading isn't "fixed + new".
+        legacy_bucket = str(int(line) // 20) if groups[key] > 1 and line is not None else None
         results.append(
             {
                 **row,
@@ -207,6 +211,9 @@ def findings_with_fingerprints(
                 "construct": constructs.get(row["id"], ""),
                 "fingerprint": fingerprint_for_row(
                     row, file_path=file_path, region_hash=region_hash, line_bucket=line_bucket
+                ),
+                "legacy_fingerprint": fingerprint_for_row(
+                    row, file_path=file_path, region_hash=None, line_bucket=legacy_bucket
                 ),
                 "pre_112_fingerprint": pre_112_fingerprint(row),
             }
