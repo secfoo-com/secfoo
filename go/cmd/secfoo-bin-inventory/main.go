@@ -37,7 +37,7 @@ func main() {
 		targetPID = os.Getpid()
 	}
 
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000000Z")
 	sessionID := fmt.Sprintf("go-bin-%d-%d", targetPID, time.Now().UnixNano())
 	slashPath := filepath.ToSlash(binPath)
 	enc := json.NewEncoder(os.Stdout)

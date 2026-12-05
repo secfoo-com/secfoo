@@ -124,7 +124,7 @@ func (p *Probe) Hit(ctx context.Context, symbol string) {
 		"package":             pkg,
 		"symbol":              symbol,
 		"count":               total,
-		"ts":                  now.Format(time.RFC3339Nano),
+		"ts":                  now.Format("2006-01-02T15:04:05.000000Z"),
 	}
 	if frame := captureCallerFrame(); frame != "" {
 		ev["frame"] = frame
@@ -203,7 +203,7 @@ func (p *Probe) emitSession() {
 		"language":   "go",
 		"runtime":    runtime.Version(),
 		"pid":        os.Getpid(),
-		"started_at": time.Now().UTC().Format(time.RFC3339Nano),
+		"started_at": time.Now().UTC().Format("2006-01-02T15:04:05.000000Z"),
 	})
 }
 
@@ -216,7 +216,7 @@ func (p *Probe) emitBuildInfoInventory() {
 	if exePath != "" {
 		exePath = filepath.ToSlash(exePath)
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000000Z")
 	if info.Main.Path != "" {
 		ver := info.Main.Version
 		if ver == "" || ver == "(devel)" {
