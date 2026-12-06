@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "secfoo": {
+      "type": "stdio",
+      "command": "secfoo",
+      "args": ["mcp", "serve"]
+    }
+  }
+}

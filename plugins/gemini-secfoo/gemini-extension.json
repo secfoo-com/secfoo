@@ -1,0 +1,12 @@
+{
+  "name": "secfoo",
+  "version": "0.3.3",
+  "description": "Secfoo security assessments (SAST, SCA reachability, secret scanning, threat modeling) via MCP.",
+  "contextFileName": "GEMINI.md",
+  "mcpServers": {
+    "secfoo": {
+      "command": "secfoo",
+      "args": ["mcp", "serve"]
+    }
+  }
+}

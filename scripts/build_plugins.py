@@ -4,7 +4,7 @@ Reads built-in skills from `src/secfoo/skills/definitions/*.md` and renders plat
 files cleanly without duplicating skill prompts across plugin directories.
 
 Usage:
-    python scripts/build_plugins.py [--target all|claude|cursor] [--check] [--mcpb]
+    python scripts/build_plugins.py [--target all|claude|cursor|vscode|gemini|codex] [--check] [--mcpb]
 """
 
 from __future__ import annotations
@@ -31,8 +31,21 @@ from secfoo.skills.renderer import (
 
 CLAUDE_SKILLS_DIR = ROOT / "plugins" / "secfoo" / "skills"
 CURSOR_SKILLS_DIR = ROOT / "plugins" / "cursor-secfoo" / "skills"
+VSCODE_SKILLS_DIR = ROOT / "plugins" / "vscode-secfoo" / "skills"
+GEMINI_SKILLS_DIR = ROOT / "plugins" / "gemini-secfoo" / "skills"
+CODEX_SKILLS_DIR = ROOT / "plugins" / "codex-secfoo" / "skills"
 MCPB_MANIFEST_PATH = ROOT / "packaging" / "mcpb" / "manifest.json"
 DEFAULT_MCPB_OUT = ROOT / "dist" / f"secfoo-{__version__}.mcpb"
+
+def _platform_skill_targets() -> tuple[tuple[str, Path, str], ...]:
+    """Resolve platform skill targets dynamically so tests can monkeypatch *_SKILLS_DIR."""
+    return (
+        ("claude", CLAUDE_SKILLS_DIR, "Claude Code"),
+        ("cursor", CURSOR_SKILLS_DIR, "Cursor"),
+        ("vscode", VSCODE_SKILLS_DIR, "VS Code / GitHub Copilot"),
+        ("gemini", GEMINI_SKILLS_DIR, "Gemini CLI"),
+        ("codex", CODEX_SKILLS_DIR, "OpenAI Codex"),
+    )
 
 
 def _builtin_skills() -> list[Skill]:
@@ -65,12 +78,10 @@ def expected_outputs(target: str) -> dict[Path, str]:
     """Return mapping of `{output_path: expected_content}` for existing/requested targets."""
     outputs: dict[Path, str] = {}
     skills = _builtin_skills()
-    if target in ("all", "claude") and (CLAUDE_SKILLS_DIR.parent.exists() or target == "claude"):
-        for skill in skills:
-            outputs[CLAUDE_SKILLS_DIR / skill.id / "SKILL.md"] = render_skill_file(skill, host_label="Claude Code")
-    if target in ("all", "cursor") and (CURSOR_SKILLS_DIR.parent.exists() or target == "cursor"):
-        for skill in skills:
-            outputs[CURSOR_SKILLS_DIR / skill.id / "SKILL.md"] = render_skill_file(skill, host_label="Cursor")
+    for name, skills_dir, host_label in _platform_skill_targets():
+        if target in ("all", name) and (skills_dir.parent.exists() or target == name):
+            for skill in skills:
+                outputs[skills_dir / skill.id / "SKILL.md"] = render_skill_file(skill, host_label=host_label)
     return outputs
 
 
@@ -131,7 +142,11 @@ def run(*, target: str = "all", check: bool = False, mcpb: bool = False, mcpb_ou
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build or validate Secfoo editor plugin files.")
-    parser.add_argument("--target", choices=("all", "claude", "cursor"), default="all")
+    parser.add_argument(
+        "--target",
+        choices=("all", "claude", "cursor", "vscode", "gemini", "codex"),
+        default="all",
+    )
     parser.add_argument("--check", action="store_true", help="Exit non-zero if generated files are out of date.")
     parser.add_argument("--mcpb", action="store_true", help="Build Claude Desktop .mcpb bundle.")
     parser.add_argument("--mcpb-out", type=Path, default=None, help="Optional output path for .mcpb archive.")
