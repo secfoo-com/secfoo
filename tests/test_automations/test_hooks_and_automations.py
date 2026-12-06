@@ -160,33 +160,105 @@ def test_host_mismatch_recursion_loop_dedup_nonblocking_budget_and_fail_open(tmp
 
 
 def test_default_delegate_runner_executes_runner_and_blocks_on_findings(tmp_path: Path):
-    edit_payload = json.dumps(
+    from secfoo.automations.engine import _default_delegate_runner
+    from secfoo.automations.recipes import get_recipe
+
+    recipe = get_recipe("secret-on-edit", user_dir=tmp_path / "none")
+    assert recipe is not None
+    event = parse_for_host(
+        "claude",
         {
             "hook_event_name": "PostToolUse",
             "tool_name": "Write",
             "tool_input": {"file_path": str(tmp_path / "app.py")},
             "cwd": str(tmp_path),
             "session_id": "sess-real-runner",
-        }
+        },
+        {},
     )
-    # Seed a high-severity finding from execute_runs -> secret-on-edit warns!
     fake_outcome = SimpleNamespace(
+        status="success",
         critical_count=0,
         high_count=1,
         medium_count=0,
         low_count=0,
     )
     with patch.object(secfoo_runner, "execute_runs", return_value=[fake_outcome]) as run_mock:
-        out, code, _ = execute_hook(
-            "secret-on-edit",
-            declared_host="claude",
-            stdin_text=edit_payload,
-            env={"CLAUDE_PROJECT_DIR": str(tmp_path)},
-            dedup_dir=tmp_path / "dedup-real",
+        res = _default_delegate_runner(recipe, event, [str(tmp_path / "app.py")], agent_id="codex")
+    assert res.passed is False
+    assert res.findings_count == 1
+    assert "1 medium+ issue(s)" in res.summary
+    assert run_mock.call_args.kwargs["agent_id"] == "codex"
+
+
+@pytest.mark.parametrize("bad_status", ["failed", "timeout", "binary_not_found", "not_configured"])
+def test_incomplete_run_status_warns_instead_of_reporting_clean(tmp_path: Path, bad_status: str):
+    from secfoo.automations.engine import _evaluate_outcomes
+    from secfoo.automations.recipes import get_recipe
+
+    recipe = get_recipe("commit-guard", user_dir=tmp_path / "none")
+    assert recipe is not None
+    outcome = _evaluate_outcomes(
+        [{"status": bad_status, "severity": {"critical": 0, "high": 0, "medium": 0, "low": 0}}],
+        recipe,
+        ["app.py"],
+    )
+    assert outcome.passed is False
+    assert outcome.incomplete is True
+    assert f"secfoo scan did not complete: {bad_status}" in outcome.summary
+
+
+def test_agent_resolution_uses_cli_recipe_and_config_default(tmp_path: Path, monkeypatch):
+    from secfoo.automations.engine import _resolve_hook_agent
+
+    r_default = Recipe(id="r1", version=1, description="", skills=("sast",), events=("pre_shell",))
+    r_custom = Recipe(id="r2", version=1, description="", skills=("sast",), events=("pre_shell",), agent="cursor")
+    monkeypatch.setattr("secfoo.settings.load_config", lambda: SimpleNamespace(defaults=SimpleNamespace(agent="gemini")))
+
+    assert _resolve_hook_agent(r_default, None) == "gemini"
+    assert _resolve_hook_agent(r_custom, None) == "cursor"
+    assert _resolve_hook_agent(r_custom, "claude") == "claude"
+
+
+def test_subprocess_timeout_returns_immediately_without_blocking_interpreter(tmp_path: Path):
+    import subprocess
+    import sys
+
+    from secfoo.automations.engine import _run_subprocess_with_budget
+
+    recipe = Recipe(
+        id="slow",
+        version=1,
+        description="",
+        skills=("sast",),
+        events=("pre_shell",),
+        budget_seconds=0,
+    )
+    started = time.monotonic()
+    with patch(
+        "secfoo.automations.engine._build_detached_run_argv",
+        return_value=[sys.executable, "-c", "import time; time.sleep(3)"],
+    ):
+        outcome, timed_out = _run_subprocess_with_budget(
+            recipe, str(tmp_path), ["a.py"], agent_id="claude", budget_seconds=0.15
         )
-    assert code == 0
-    assert run_mock.called
-    assert "1 medium+ issue(s)" in json.loads(out)["systemMessage"]
+    elapsed = time.monotonic() - started
+    assert timed_out is True
+    assert outcome is None
+    assert elapsed < 1.0
+    # Verify a child Python process running execute_hook exits immediately too (no atexit thread join)
+    script = (
+        "import sys, time; from unittest.mock import patch; "
+        "from secfoo.automations.engine import _run_subprocess_with_budget; "
+        "from secfoo.automations.recipes import Recipe; "
+        "r = Recipe(id='s', version=1, description='', skills=('sast',), events=('pre_shell',), budget_seconds=0); "
+        "p = patch('secfoo.automations.engine._build_detached_run_argv', return_value=[sys.executable, '-c', 'import time; time.sleep(3)']); "
+        "p.start(); _run_subprocess_with_budget(r, '.', ['a.py'], agent_id='claude', budget_seconds=0.1); p.stop()"
+    )
+    t0 = time.monotonic()
+    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=10, check=False)
+    assert proc.returncode == 0, proc.stderr
+    assert (time.monotonic() - t0) < 1.5
 
 
 def test_automations_enable_disable_idempotent_dry_run_and_cli(tmp_path: Path):

@@ -31,6 +31,7 @@ class Recipe:
     budget_seconds: int = 120
     max_cost: float = 0.50
     default_mode: str = "delegate"
+    agent: str | None = None
     source_path: Path | None = None
 
     def matches_shell(self, command: str) -> bool:
@@ -57,6 +58,7 @@ def _parse_recipe(path: Path) -> Recipe:
         budget_seconds=int(data.get("budget_seconds", 120)),
         max_cost=float(data.get("max_cost", 0.50)),
         default_mode=str(data.get("default_mode", "delegate")),
+        agent=str(data["agent"]) if data.get("agent") else None,
         source_path=path,
     )
 
