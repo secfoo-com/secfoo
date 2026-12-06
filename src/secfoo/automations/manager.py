@@ -114,7 +114,8 @@ def _enable_opencode(
                     if isinstance(loaded, dict):
                         recipe_map = {str(k): str(v) for k, v in loaded.items()}
                 except json.JSONDecodeError:
-                    pass
+                    # Treat malformed plugin map as empty so enable re-writes cleanly.
+                    recipe_map = {}
     event_slot = "post_edit" if "post_edit" in recipe.events else ("stop" if "stop" in recipe.events else "pre_shell")
     if recipe_map.get(event_slot) == recipe_id:
         return AutomationChange(recipe_id, "opencode", cfg_path, False, dry_run, "unchanged")
