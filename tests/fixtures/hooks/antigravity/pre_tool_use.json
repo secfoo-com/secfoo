@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "PreToolUse",
+  "tool_name": "run_command",
+  "tool_input": {
+    "CommandLine": "git push --force"
+  },
+  "cwd": "/repo",
+  "session_id": "agy-sess-1"
+}
