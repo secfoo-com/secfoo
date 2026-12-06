@@ -1,0 +1,42 @@
+{
+  "family": "web-app-with-secfoo-sensor",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "512",
+  "memory": "1024",
+  "containerDefinitions": [
+    {
+      "name": "web-app",
+      "image": "your-registry/web-app:latest",
+      "essential": true,
+      "environment": [
+        { "name": "SECFOO_SENSOR", "value": "1" },
+        { "name": "SECFOO_SENSOR_ADDR", "value": "tcp://127.0.0.1:7461" },
+        { "name": "SECFOO_PROJECT", "value": "my-org/web-app" },
+        { "name": "SECFOO_APP", "value": "web-app" },
+        { "name": "SECFOO_ENV", "value": "production" }
+      ],
+      "dependsOn": [
+        { "containerName": "secfoo-sensor", "condition": "START" }
+      ]
+    },
+    {
+      "name": "secfoo-sensor",
+      "image": "ghcr.io/secfoo-com/secfoo:latest",
+      "essential": false,
+      "readonlyRootFilesystem": true,
+      "command": ["secfoo", "sensor", "run", "--listen", "tcp://127.0.0.1:7461"],
+      "environment": [
+        { "name": "SECFOO_PROJECT", "value": "my-org/web-app" },
+        { "name": "SECFOO_APP", "value": "web-app" },
+        { "name": "SECFOO_ENV", "value": "production" }
+      ],
+      "secrets": [
+        {
+          "name": "SECFOO_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:REGION:ACCOUNT:secret:secfoo/api-key"
+        }
+      ]
+    }
+  ]
+}

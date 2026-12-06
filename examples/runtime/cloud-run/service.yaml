@@ -1,0 +1,54 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: web-app
+  labels:
+    secfoo.com/sensor: enabled
+spec:
+  template:
+    spec:
+      volumes:
+        - name: secfoo-sock
+          emptyDir:
+            medium: Memory
+      containers:
+        - name: web-app
+          image: REGION-docker.pkg.dev/PROJECT/REPO/web-app:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SECFOO_SENSOR
+              value: "1"
+            - name: SECFOO_SENSOR_ADDR
+              value: "unix:///var/run/secfoo/sensor.sock"
+            - name: SECFOO_PROJECT
+              value: "my-org/web-app"
+            - name: SECFOO_APP
+              value: "web-app"
+            - name: SECFOO_ENV
+              value: "production"
+          volumeMounts:
+            - name: secfoo-sock
+              mountPath: /var/run/secfoo
+        - name: secfoo-sensor
+          image: ghcr.io/secfoo-com/secfoo:latest
+          args:
+            - "sensor"
+            - "run"
+            - "--listen"
+            - "unix:///var/run/secfoo/sensor.sock"
+          env:
+            - name: SECFOO_PROJECT
+              value: "my-org/web-app"
+            - name: SECFOO_APP
+              value: "web-app"
+            - name: SECFOO_ENV
+              value: "production"
+            - name: SECFOO_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secfoo-api-key
+                  key: latest
+          volumeMounts:
+            - name: secfoo-sock
+              mountPath: /var/run/secfoo
