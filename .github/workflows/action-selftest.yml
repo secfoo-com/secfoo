@@ -1,0 +1,117 @@
+name: Action Self-Test
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  exit-0-clean:
+    name: Action self-test (exit 0 clean)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: secfoo
+        uses: ./
+        env:
+          SECFOO_FAKE_AGENT: "1"
+          SECFOO_FAKE_REPORT_FILE: tests/fixtures/ci/canned_report_clean.md
+          SECFOO_FAKE_COST_USD: "0.02"
+        with:
+          skills: sast
+          target: examples/sample-output/nodegoat
+          agent: fake
+          version: local
+          fail-on: high
+          max-cost: "0.50"
+          upload-sarif: "false"
+          comment: "false"
+          cache: "false"
+      - name: Assert outputs and SARIF 2.1.0
+        run: |
+          python - <<'PY'
+          import json, os
+          assert os.environ["OUT_EXIT"] == "0"
+          assert os.environ["OUT_HIGH"] == "0"
+          assert os.environ["OUT_COST"] == "0.02"
+          sarif = json.load(open("secfoo.sarif", encoding="utf-8"))
+          assert sarif["version"] == "2.1.0"
+          assert "runs" in sarif
+          PY
+        env:
+          OUT_EXIT: ${{ steps.secfoo.outputs.exit-code }}
+          OUT_HIGH: ${{ steps.secfoo.outputs.high }}
+          OUT_COST: ${{ steps.secfoo.outputs.cost-usd }}
+
+  exit-1-failed:
+    name: Action self-test (exit 1 run failure)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: secfoo
+        continue-on-error: true
+        uses: ./
+        env:
+          SECFOO_FAKE_AGENT: "1"
+          SECFOO_FAKE_STATUS: failed
+        with:
+          skills: sast
+          target: examples/sample-output/nodegoat
+          agent: fake
+          version: local
+          upload-sarif: "false"
+          comment: "false"
+          cache: "false"
+      - name: Assert exit code 1
+        run: test "${{ steps.secfoo.outputs.exit-code }}" = "1"
+
+  exit-2-findings:
+    name: Action self-test (exit 2 findings gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: secfoo
+        continue-on-error: true
+        uses: ./
+        env:
+          SECFOO_FAKE_AGENT: "1"
+          SECFOO_FAKE_REPORT_FILE: tests/fixtures/ci/canned_report_high.md
+        with:
+          skills: sast
+          target: examples/sample-output/nodegoat
+          agent: fake
+          version: local
+          fail-on: high
+          upload-sarif: "false"
+          comment: "false"
+          cache: "false"
+      - name: Assert exit code 2 and high=1
+        run: |
+          test "${{ steps.secfoo.outputs.exit-code }}" = "2"
+          test "${{ steps.secfoo.outputs.high }}" = "1"
+
+  exit-3-cost:
+    name: Action self-test (exit 3 cost gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: secfoo
+        continue-on-error: true
+        uses: ./
+        env:
+          SECFOO_FAKE_AGENT: "1"
+          SECFOO_FAKE_REPORT_FILE: tests/fixtures/ci/canned_report_clean.md
+          SECFOO_FAKE_COST_USD: "1.25"
+        with:
+          skills: sast
+          target: examples/sample-output/nodegoat
+          agent: fake
+          version: local
+          max-cost: "0.50"
+          upload-sarif: "false"
+          comment: "false"
+          cache: "false"
+      - name: Assert exit code 3
+        run: test "${{ steps.secfoo.outputs.exit-code }}" = "3"
