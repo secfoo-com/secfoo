@@ -3183,8 +3183,8 @@ def mcp_sync(
         help="Which agent's MCP config to update. If omitted, syncs all installed sync-supported agents.",
     ),
 ) -> None:
-    """Register configured MCP servers persistently into gemini, Cursor, Codex, or OpenCode config.
-    claude doesn't need this -- it picks up ~/.secfoo/config.toml automatically on every run.
+    """Register configured MCP servers persistently into gemini, Cursor, Codex, OpenCode, Droid, or Devin config.
+    claude and copilot don't need this -- they load ~/.secfoo/config.toml automatically on every run.
     Other agents are not yet supported for automated sync.
 
     Existing same-named servers are preserved and skipped to prevent overwriting user edits.
@@ -3225,8 +3225,8 @@ def mcp_sync(
             raise typer.Exit(code=1)
         return
 
-    if agent.value == "claude":
-        console.print("[yellow]claude doesn't need syncing[/] -- it loads MCP servers automatically on every run.")
+    if agent.value in ("claude", "copilot"):
+        console.print(f"[yellow]{agent.value} doesn't need syncing[/] -- it loads MCP servers automatically on every run.")
         return
 
     try:
