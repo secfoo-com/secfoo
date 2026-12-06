@@ -12,7 +12,8 @@ from secfoo.automations.recipes import Recipe, load_recipes
 
 HOST_CONFIG_PATHS: dict[str, tuple[str, str]] = {
     "claude": (".claude/settings.json", "PreToolUse"),
-    "cursor": (".cursor/hooks.json", "preToolUse"),
+    "cursor": (".cursor/hooks.json", "beforeShellExecution"),
+    "grok-build": (".cursor/hooks.json", "beforeShellExecution"),
     "gemini": (".gemini/hooks.json", "BeforeTool"),
     "antigravity": (".agents/hooks.json", "PreToolUse"),
     "copilot": (".github/hooks/secfoo.json", "preToolUse"),
@@ -44,6 +45,12 @@ def _event_key_for_host(host: str, recipe: Recipe) -> str:
         if "session_end" in recipe.events:
             return "SessionEnd"
         return "PreToolUse"
+    if host in ("cursor", "grok-build"):
+        if "post_edit" in recipe.events:
+            return "afterFileEdit"
+        if "stop" in recipe.events:
+            return "stop"
+        return "beforeShellExecution"
     return HOST_CONFIG_PATHS.get(host, (".claude/settings.json", "PreToolUse"))[1]
 
 
@@ -131,7 +138,13 @@ def enable_recipe(
     if already_present:
         return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
 
-    if host in ("claude", "droid"):
+    if host in ("cursor", "grok-build"):
+        data.setdefault("version", 1)
+        entry: dict[str, Any] = {"command": cmd, "timeout": timeout_s, "secfoo_recipe": recipe_id}
+        if event_key == "stop":
+            entry["loop_limit"] = 2
+        entries.append(entry)
+    elif host in ("claude", "droid"):
         entries.append(
             {
                 "matcher": "Bash" if "pre_shell" in recipe.events else "Write|Edit",
