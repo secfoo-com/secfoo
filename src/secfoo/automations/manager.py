@@ -20,6 +20,7 @@ HOST_CONFIG_PATHS: dict[str, tuple[str, str]] = {
     "droid": (".factory/settings.json", "PreToolUse"),
     "codex": (".codex/hooks.json", "PreToolUse"),
     "opencode": (".opencode/hooks.json", "preToolUse"),
+    "devin": (".devin/hooks.v1.json", "PreToolUse"),
 }
 
 
@@ -33,8 +34,30 @@ class AutomationChange:
     action: str  # "enabled" | "disabled" | "unchanged"
 
 
+def _devin_config_path(project_dir: Path, *, scope: str = "project", home_dir: Path | None = None) -> Path:
+    if scope == "user":
+        appdata = os.environ.get("APPDATA")
+        if appdata and home_dir is None:
+            return Path(appdata) / "devin" / "config.json"
+        base = home_dir if home_dir is not None else Path.home()
+        return base / ".config" / "devin" / "config.json"
+    return project_dir / ".devin" / "hooks.v1.json"
+
+
+def _claude_already_covers_recipe(project_dir: Path, recipe_id: str) -> bool:
+    expected = _hook_command(recipe_id, "claude")
+    for rel in (".claude/settings.json", ".claude/settings.local.json"):
+        claude_cfg = project_dir / rel
+        if not claude_cfg.is_file():
+            continue
+        raw = claude_cfg.read_text(encoding="utf-8")
+        if expected in raw or "secfoo automations hook" in raw:
+            return True
+    return False
+
+
 def _event_key_for_host(host: str, recipe: Recipe) -> str:
-    if host == "claude":
+    if host in ("claude", "devin"):
         if "post_edit" in recipe.events:
             return "PostToolUse"
         if "stop" in recipe.events:
@@ -104,12 +127,20 @@ def enable_recipe(
         raise ValueError(f"Unsupported host {host!r}")
 
     recipe = recipes[recipe_id]
-    cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
-    data = _read_json(cfg_path)
-    hooks = data.setdefault("hooks", {})
+    if host == "devin":
+        cfg_path = _devin_config_path(project_dir, scope=scope, home_dir=home_dir)
+        if scope == "project" and _claude_already_covers_recipe(project_dir, recipe_id):
+            return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "covered_by_claude")
+        data = _read_json(cfg_path)
+        hooks = data if scope == "project" else data.setdefault("hooks", {})
+    else:
+        cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
+        data = _read_json(cfg_path)
+        hooks = data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         hooks = {}
-        data["hooks"] = hooks
+        if host != "devin" or scope != "project":
+            data["hooks"] = hooks
 
     event_key = _event_key_for_host(host, recipe)
     entries = hooks.setdefault(event_key, [])
@@ -131,7 +162,7 @@ def enable_recipe(
     if already_present:
         return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
 
-    if host in ("claude", "droid"):
+    if host in ("claude", "droid", "devin"):
         entries.append(
             {
                 "matcher": "Bash" if "pre_shell" in recipe.events else "Write|Edit",
@@ -202,7 +233,7 @@ def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
         if not cfg_path.is_file():
             continue
         data = _read_json(cfg_path)
-        hooks = data.get("hooks")
+        hooks = data if host == "devin" else data.get("hooks")
         if not isinstance(hooks, dict):
             continue
         for event_key, entries in hooks.items():
@@ -226,9 +257,20 @@ def doctor_automations(
         if not cfg_path.is_file():
             continue
         try:
-            _read_json(cfg_path)
+            data = _read_json(cfg_path)
         except ValueError as exc:
             issues.append(f"{host}: invalid JSON in {cfg_path}: {exc}")
+            continue
+        if host == "devin":
+            for event_key, entries in data.items():
+                if not isinstance(entries, list):
+                    continue
+                for entry in entries:
+                    if not isinstance(entry, dict):
+                        continue
+                    for h in entry.get("hooks", []):
+                        if isinstance(h, dict) and "timeout" not in h:
+                            issues.append(f"devin: hook in {event_key} should set an explicit timeout (hooks do not run in Restricted Mode)")
 
     # Check Claude Code settings files for admin/global hook-disabling flags (#243)
     claude_paths = (
