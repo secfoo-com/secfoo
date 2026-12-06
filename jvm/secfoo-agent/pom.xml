@@ -15,7 +15,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.source>8</maven.compiler.source>
     <maven.compiler.target>8</maven.compiler.target>
-    <asm.version>9.7</asm.version>
+    <asm.version>9.11.1</asm.version>
     <junit.version>5.11.3</junit.version>
   </properties>
 
