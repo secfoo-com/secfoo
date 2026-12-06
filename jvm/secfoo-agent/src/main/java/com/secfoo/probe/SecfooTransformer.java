@@ -69,8 +69,9 @@ public final class SecfooTransformer implements ClassFileTransformer {
             ProbingClassVisitor cv = new ProbingClassVisitor(cw, className, snap, isWatched, isRouteHookTarget, maybeJaxRs);
             cr.accept(cv, ClassReader.EXPAND_FRAMES);
             return cv.modified ? cw.toByteArray() : null;
-        } catch (Throwable ignored) {
-            // Fail-open: never break class loading
+        } catch (Throwable t) {
+            // Fail-open: never break class loading, but surface unexpected transformer errors
+            System.err.println("[secfoo-jvm-probe] transform failed for " + className + ": " + t);
             return null;
         }
     }
