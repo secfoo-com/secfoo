@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-05T20:26:19Z",
+  "generated_at": "2026-12-06T07:27:52Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -293,6 +293,53 @@
       "level": "Silver"
     },
     {
+      "login": "Sanjai-Gopal",
+      "points": 30,
+      "counts": {
+        "hard": 3,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 4,
+      "awards": [
+        {
+          "pr": 269,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/269",
+          "issue": 78,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/78",
+          "issue_title": "PHP probe: observer-API extension + no-extension mode",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-05T12:32:39Z",
+          "difficulty": "hard",
+          "points": 10
+        },
+        {
+          "pr": 261,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/261",
+          "issue": 77,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/77",
+          "issue_title": "Ruby probe (TracePoint): Rails, Sinatra, Rack",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-05T12:44:51Z",
+          "difficulty": "hard",
+          "points": 10
+        },
+        {
+          "pr": 271,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/271",
+          "issue": 76,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/76",
+          "issue_title": "Go, Rust and native binaries: inventory from build metadata, hits via uprobes",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-05T21:23:14Z",
+          "difficulty": "hard",
+          "points": 10
+        }
+      ],
+      "rank": 3,
+      "level": "Bronze"
+    },
+    {
       "login": "aaas72",
       "points": 28,
       "counts": {
@@ -347,44 +394,8 @@
           "points": 6
         }
       ],
-      "rank": 3,
-      "level": "Bronze"
-    },
-    {
-      "login": "Sanjai-Gopal",
-      "points": 20,
-      "counts": {
-        "hard": 2,
-        "medium": 0,
-        "low": 0
-      },
-      "merged_prs": 3,
-      "awards": [
-        {
-          "pr": 269,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/269",
-          "issue": 78,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/78",
-          "issue_title": "PHP probe: observer-API extension + no-extension mode",
-          "contributor": "Sanjai-Gopal",
-          "merged_at": "2026-12-05T12:32:39Z",
-          "difficulty": "hard",
-          "points": 10
-        },
-        {
-          "pr": 261,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/261",
-          "issue": 77,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/77",
-          "issue_title": "Ruby probe (TracePoint): Rails, Sinatra, Rack",
-          "contributor": "Sanjai-Gopal",
-          "merged_at": "2026-12-05T12:44:51Z",
-          "difficulty": "hard",
-          "points": 10
-        }
-      ],
       "rank": 4,
-      "level": null
+      "level": "Bronze"
     },
     {
       "login": "kushaldave002",
@@ -762,7 +773,7 @@
         "medium": 0,
         "low": 1
       },
-      "merged_prs": 4,
+      "merged_prs": 5,
       "awards": [
         {
           "pr": 182,
@@ -945,7 +956,7 @@
       "level": null
     },
     {
-      "login": "Melwinjoel20",
+      "login": "goul4rt",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -958,7 +969,7 @@
       "level": null
     },
     {
-      "login": "Theankitmishra",
+      "login": "Melwinjoel20",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -969,9 +980,33 @@
       "awards": [],
       "rank": 25,
       "level": null
+    },
+    {
+      "login": "Theankitmishra",
+      "points": 0,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 1,
+      "awards": [],
+      "rank": 26,
+      "level": null
     }
   ],
   "awards": [
+    {
+      "pr": 271,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/271",
+      "issue": 76,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/76",
+      "issue_title": "Go, Rust and native binaries: inventory from build metadata, hits via uprobes",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-05T21:23:14Z",
+      "difficulty": "hard",
+      "points": 10
+    },
     {
       "pr": 231,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/231",
