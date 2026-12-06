@@ -1,0 +1,9 @@
+id = "secfoo"
+name = "Secfoo Security"
+description = "Security assessments, reachability, and secret scanning via Secfoo MCP."
+version = "0.3.3"
+schema_version = 1
+
+[context_servers.secfoo]
+command = "secfoo"
+args = ["mcp", "serve"]
