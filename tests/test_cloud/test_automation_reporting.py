@@ -103,7 +103,7 @@ def test_outcomes_gated_on_portal_capability_and_findings_untouched(tmp_path: Pa
         pushed_payloads: list[dict] = []
 
         # 1. Without run_outcomes_v1 capability -> non-success runs stay local
-        def fake_request_no_cap(url: str, *, api_key: str, payload: dict | None = None) -> dict:
+        def fake_request_no_cap(url: str, *, api_key: str, payload: dict | None = None, timeout: float | None = None) -> dict:
             if url.endswith("/api/v1/whoami"):
                 return {"scope": "ingest", "capabilities": []}
             pushed_payloads.append(payload or {})
@@ -116,7 +116,7 @@ def test_outcomes_gated_on_portal_capability_and_findings_untouched(tmp_path: Pa
         assert pushed_payloads == []
 
         # 2. With run_outcomes_v1 capability -> failed & skipped push cleanly with trigger
-        def fake_request_with_cap(url: str, *, api_key: str, payload: dict | None = None) -> dict:
+        def fake_request_with_cap(url: str, *, api_key: str, payload: dict | None = None, timeout: float | None = None) -> dict:
             if url.endswith("/api/v1/whoami"):
                 return {"scope": "ingest", "capabilities": ["run_outcomes_v1"]}
             pushed_payloads.append(payload or {})
@@ -233,3 +233,53 @@ def test_execute_runs_flushes_outbox_and_sets_cli_trigger(tmp_path: Path, monkey
         assert flushed == [1]
         rec = repo.get_run(outcomes[0].run_uuid)
         assert rec is not None and rec.trigger == {"source": "cli", "event": "manual"}
+
+
+def _ingest_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for k in ("SECFOO_CLOUD_API_KEY", "SECFOO_API_KEY", "SECFOO_API_KEY_FILE", "SECFOO_CLOUD_PORTAL_URL", "SECFOO_SERVER"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(cloud, "CLOUD_CONFIG_PATH", tmp_path / "missing-cloud.toml")
+    monkeypatch.setenv("SECFOO_API_KEY", "sfc_ingest_outbox_token_123")
+
+
+def test_outbox_never_uploads_runs_that_were_never_attempted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # A run recorded before `secfoo cloud login` (or while logged out) was never
+    # pushed; the automatic outbox must leave it for an explicit `secfoo cloud sync`.
+    _ingest_env(tmp_path, monkeypatch)
+    with RunRepository(db_path=tmp_path / "db.sqlite") as repo:
+        pid = repo.upsert_project("https://github.com/acme/api", "api", "github")
+        run_uuid = _create_terminal_run(repo, pid=pid, status="success")
+        assert repo.get_run(run_uuid).sync_attempts == 0
+
+        with patch.object(cloud, "_request") as req_mock:
+            assert cloud.flush_outbox(repo) == (0, 0)
+        assert req_mock.call_count == 0
+        assert repo.get_run(run_uuid).cloud_synced_at is None
+        # The explicit path still sees it.
+        assert [r.run_uuid for r in repo.list_unsynced_runs()] == [run_uuid]
+
+
+def test_outbox_caps_each_request_timeout_by_the_remaining_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # A hung portal must not stall `secfoo run` for REQUEST_TIMEOUT_SECONDS:
+    # every socket timeout the outbox uses has to fit in its wall-clock budget.
+    _ingest_env(tmp_path, monkeypatch)
+    with RunRepository(db_path=tmp_path / "db.sqlite") as repo:
+        pid = repo.upsert_project("https://github.com/acme/api", "api", "github")
+        run_uuid = _create_terminal_run(repo, pid=pid, status="success")
+        repo.record_sync_failure(run_uuid, "portal unreachable", backoff_seconds=0)
+        repo._conn.execute("UPDATE runs SET next_sync_at = '2020-01-01T00:00:00Z' WHERE run_uuid = ?", (run_uuid,))
+        repo._conn.commit()
+
+        timeouts: list[float | None] = []
+
+        def fake_request(url: str, **kw):
+            timeouts.append(kw.get("timeout"))
+            if url.endswith("/api/v1/whoami"):
+                return {"scope": "ingest", "capabilities": ["run_outcomes_v1"]}
+            return {"ok": True}
+
+        with patch.object(cloud, "_request", side_effect=fake_request):
+            assert cloud.flush_outbox(repo, time_budget_seconds=1.0) == (1, 0)
+
+    assert len(timeouts) == 2  # whoami + upload
+    assert all(t is not None and 0 < t <= 1.0 for t in timeouts)

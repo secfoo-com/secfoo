@@ -789,6 +789,7 @@ class RunRepository:
         *,
         include_outcomes: bool = False,
         respect_backoff: bool = False,
+        attempted_only: bool = False,
     ) -> list[RunRecord]:
         """Runs never pushed to the portal (`secfoo cloud sync` / outbox flush)."""
         if include_outcomes:
@@ -800,6 +801,11 @@ class RunRepository:
         if respect_backoff:
             backoff_clause = " AND (runs.next_sync_at IS NULL OR runs.next_sync_at <= ?)"
             params.append(_now())
+        if attempted_only:
+            # The automatic outbox only retries runs whose push already failed;
+            # never-attempted runs (e.g. from before `cloud login`) need an
+            # explicit `secfoo cloud sync`.
+            backoff_clause += " AND runs.sync_attempts > 0"
         params.append(limit)
         rows = self._conn.execute(
             "SELECT runs.*, projects.display_name FROM runs "

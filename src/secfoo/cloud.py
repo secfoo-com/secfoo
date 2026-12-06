@@ -264,7 +264,7 @@ def _portal_origin(url: str) -> str:
         raise CloudError(str(exc)) from exc
 
 
-def _request(url: str, *, api_key: str, payload: dict | None = None) -> dict:
+def _request(url: str, *, api_key: str, payload: dict | None = None, timeout: float | None = None) -> dict:
     parts = urlsplit(url)
     url = _portal_origin(f"{parts.scheme}://{parts.netloc}") + (parts.path or "")
     headers = {"Authorization": f"Bearer {api_key}"}
@@ -274,7 +274,7 @@ def _request(url: str, *, api_key: str, payload: dict | None = None) -> dict:
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=data, headers=headers)  # nosec B310 -- user-configured portal URL
     try:
-        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:  # nosec B310 -- user-configured portal URL, same trust as MCP settings
+        with urllib.request.urlopen(request, timeout=timeout or REQUEST_TIMEOUT_SECONDS) as response:  # nosec B310 -- user-configured portal URL, same trust as MCP settings
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
@@ -283,12 +283,12 @@ def _request(url: str, *, api_key: str, payload: dict | None = None) -> dict:
         raise CloudError(f"Could not reach the portal: {exc.reason}") from exc
 
 
-def whoami(config: CloudConfig) -> dict:
+def whoami(config: CloudConfig, *, timeout: float | None = None) -> dict:
     """Validates a key against the portal -- used interactively by
     `secfoo cloud login`/`status`, where a failure should be reported to
     the user, unlike push_run's silent-failure contract.
     """
-    return _request(f"{config.portal_url.rstrip('/')}/api/v1/whoami", api_key=config.api_key)
+    return _request(f"{config.portal_url.rstrip('/')}/api/v1/whoami", api_key=config.api_key, timeout=timeout)
 
 
 def push_run(
@@ -299,6 +299,7 @@ def push_run(
     project_kind: str,
     report_markdown: str,
     assessment: AssessmentRecord | None = None,
+    timeout: float | None = None,
 ) -> None:
     """Pushes one completed run to the portal. Raises CloudError on any
     failure -- callers that must never fail the local run over this
@@ -319,7 +320,7 @@ def push_run(
     """
     api_key = _require_ingest_key(config.api_key)
     confirmed = CloudConfig(api_key=api_key, portal_url=config.portal_url)
-    identity = whoami(confirmed)
+    identity = whoami(confirmed, timeout=timeout)
     if identity.get("scope") != "ingest":
         raise CloudError(
             "Sync refused: the portal did not accept this key as an ingest key. "
@@ -373,7 +374,7 @@ def push_run(
             "review_date": assessment.review_date,
             "notes": assessment.notes,
         }
-    _request(f"{confirmed.portal_url.rstrip('/')}/api/v1/runs", api_key=api_key, payload=payload)
+    _request(f"{confirmed.portal_url.rstrip('/')}/api/v1/runs", api_key=api_key, payload=payload, timeout=timeout)
 
 
 def _cli_version() -> str:
@@ -382,7 +383,7 @@ def _cli_version() -> str:
     return __version__
 
 
-def sync_run(repo: RunRepository, run_uuid: str, config: CloudConfig) -> None:
+def sync_run(repo: RunRepository, run_uuid: str, config: CloudConfig, *, timeout: float | None = None) -> None:
     """Pushes one already-completed local run to the portal and marks it
     synced on success. Raises CloudError (from push_run) or ValueError (if
     the run/project can't be found locally) -- never swallows anything
@@ -409,6 +410,7 @@ def sync_run(repo: RunRepository, run_uuid: str, config: CloudConfig) -> None:
         project_kind=project.kind,
         report_markdown=report_markdown,
         assessment=assessment,
+        timeout=timeout,
     )
     repo.mark_run_synced(run_uuid)
 
@@ -423,6 +425,12 @@ def flush_outbox(
 
     Never raises and never exposes API keys in errors (#241).
     Returns `(synced_count, failed_count)`.
+
+    Only retries runs whose push was already attempted and failed
+    (`sync_attempts > 0`). Runs recorded before `secfoo cloud login`, or while
+    logged out, stay local until the user runs `secfoo cloud sync` explicitly.
+    Each request's socket timeout is capped by the remaining budget, so a hung
+    portal can't stall the caller for the full REQUEST_TIMEOUT_SECONDS.
     """
     try:
         config = load_cloud_config()
@@ -434,11 +442,14 @@ def flush_outbox(
     deadline = time.monotonic() + max(0.05, time_budget_seconds)
     synced = 0
     failed = 0
-    for run in repo.list_unsynced_runs(limit=limit, include_outcomes=True, respect_backoff=True):
-        if time.monotonic() >= deadline:
+    for run in repo.list_unsynced_runs(
+        limit=limit, include_outcomes=True, respect_backoff=True, attempted_only=True
+    ):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             break
         try:
-            sync_run(repo, run.run_uuid, config)
+            sync_run(repo, run.run_uuid, config, timeout=remaining)
             synced += 1
         except Exception as exc:  # noqa: BLE001 -- outbox must never fail caller
             failed += 1
