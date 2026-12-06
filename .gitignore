@@ -42,6 +42,10 @@ node_modules/
 # does not pin dependencies that way.
 uv.lock
 
+# JVM probe Maven build artifacts
+jvm/**/target/
+jvm/**/*.jar
+
 # .NET probe build artifacts
 dotnet/**/bin/
 dotnet/**/obj/
