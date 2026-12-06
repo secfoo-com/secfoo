@@ -1,0 +1,5 @@
+{
+  "trigger": "AgentStop",
+  "cwd": "/repo",
+  "session_id": "kiro-sess-3"
+}

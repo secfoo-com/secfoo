@@ -20,6 +20,7 @@ HOST_CONFIG_PATHS: dict[str, tuple[str, str]] = {
     "droid": (".factory/settings.json", "PreToolUse"),
     "codex": (".codex/hooks.json", "PreToolUse"),
     "opencode": (".opencode/hooks.json", "preToolUse"),
+    "cline": (".clinerules/hooks/PreToolUse", "PreToolUse"),
 }
 
 
@@ -31,6 +32,33 @@ class AutomationChange:
     changed: bool
     dry_run: bool
     action: str  # "enabled" | "disabled" | "unchanged"
+    note: str = ""
+
+
+def should_run_debounced(
+    key: str,
+    *,
+    window_seconds: float = 5.0,
+    state_dir: Path | None = None,
+    now: float | None = None,
+) -> bool:
+    """Return True if *key* has not fired within *window_seconds* (File Save debounce)."""
+    import hashlib
+    import time
+
+    ts = time.time() if now is None else now
+    base = state_dir if state_dir is not None else Path(".secfoo/debounce")
+    base.mkdir(parents=True, exist_ok=True)
+    stamp = base / f"{hashlib.sha256(key.encode('utf-8')).hexdigest()[:16]}.ts"
+    if stamp.is_file():
+        try:
+            prev = float(stamp.read_text(encoding="utf-8").strip())
+            if (ts - prev) < window_seconds:
+                return False
+        except ValueError:
+            pass
+    stamp.write_text(str(ts), encoding="utf-8")
+    return True
 
 
 def _event_key_for_host(host: str, recipe: Recipe) -> str:
@@ -104,6 +132,53 @@ def enable_recipe(
         raise ValueError(f"Unsupported host {host!r}")
 
     recipe = recipes[recipe_id]
+    cmd = _hook_command(recipe_id, host)
+    timeout_s = max(recipe.budget_seconds + 30, 60)
+
+    if host == "kiro":
+        base = (home_dir if home_dir is not None else Path.home()) / ".kiro" / "hooks" if scope == "user" else project_dir / ".kiro" / "hooks"
+        cfg_path = base / f"secfoo-{recipe_id}.json"
+        if cfg_path.is_file():
+            return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
+        trigger = "FileSave" if "post_edit" in recipe.events else ("AgentStop" if "stop" in recipe.events else "PreToolUse")
+        payload = {
+            "version": "v1",
+            "hooks": [
+                {
+                    "name": f"secfoo-{recipe_id}",
+                    "trigger": trigger,
+                    "matcher": "*" if trigger == "FileSave" else "Bash",
+                    "action": {"type": "command", "command": cmd},
+                    "timeout": timeout_s,
+                    "enabled": True,
+                }
+            ],
+        }
+        if not dry_run:
+            _write_json_atomic(cfg_path, payload)
+        return AutomationChange(recipe_id, host, cfg_path, True, dry_run, "enabled")
+
+    if host == "cline":
+        event_name = "PostToolUse" if "post_edit" in recipe.events else ("TaskComplete" if "stop" in recipe.events else "PreToolUse")
+        base = (home_dir if home_dir is not None else Path.home()) / "Documents" / "Cline" / "Hooks" if scope == "user" else project_dir / ".clinerules" / "hooks"
+        cfg_path = base / event_name
+        if cfg_path.is_file() and cmd in cfg_path.read_text(encoding="utf-8"):
+            return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
+        script = f"#!/usr/bin/env sh\nexec {cmd}\n"
+        if not dry_run:
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            cfg_path.write_text(script, encoding="utf-8")
+            cfg_path.chmod(0o755)
+        return AutomationChange(
+            recipe_id,
+            host,
+            cfg_path,
+            True,
+            dry_run,
+            "enabled",
+            note="Enable hooks in the Cline Hooks tab so this script runs.",
+        )
+
     cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
     data = _read_json(cfg_path)
     hooks = data.setdefault("hooks", {})
@@ -201,6 +276,10 @@ def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
         cfg_path = project_dir / rel_path
         if not cfg_path.is_file():
             continue
+        if host == "cline":
+            if "secfoo hook " in cfg_path.read_text(encoding="utf-8"):
+                found.append({"host": host, "event": cfg_path.name, "path": str(cfg_path)})
+            continue
         data = _read_json(cfg_path)
         hooks = data.get("hooks")
         if not isinstance(hooks, dict):
@@ -224,6 +303,8 @@ def doctor_automations(
     for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
         cfg_path = project_dir / rel_path
         if not cfg_path.is_file():
+            continue
+        if host == "cline":
             continue
         try:
             _read_json(cfg_path)

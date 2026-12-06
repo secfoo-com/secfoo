@@ -1,0 +1,13 @@
+{
+  "hookName": "PreToolUse",
+  "preToolUse": {
+    "toolName": "execute_command",
+    "parameters": {
+      "command": "git commit -m 'wip'"
+    }
+  },
+  "taskMetadata": {
+    "taskId": "cline-task-1"
+  },
+  "cwd": "/repo"
+}
