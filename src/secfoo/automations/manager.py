@@ -17,7 +17,7 @@ HOST_CONFIG_PATHS: dict[str, tuple[str, str]] = {
     "antigravity": (".agents/hooks.json", "PreToolUse"),
     "copilot": (".github/hooks/secfoo.json", "preToolUse"),
     "kiro": (".kiro/hooks/secfoo.json", "preToolUse"),
-    "droid": (".factory/settings.json", "PreToolUse"),
+    "droid": (".factory/hooks.json", "PreToolUse"),
     "codex": (".codex/hooks.json", "PreToolUse"),
     "opencode": (".opencode/hooks.json", "preToolUse"),
 }
@@ -34,7 +34,7 @@ class AutomationChange:
 
 
 def _event_key_for_host(host: str, recipe: Recipe) -> str:
-    if host == "claude":
+    if host in ("claude", "droid"):
         if "post_edit" in recipe.events:
             return "PostToolUse"
         if "stop" in recipe.events:
@@ -104,7 +104,11 @@ def enable_recipe(
         raise ValueError(f"Unsupported host {host!r}")
 
     recipe = recipes[recipe_id]
-    cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
+    if host == "droid" and scope == "user":
+        base = home_dir if home_dir is not None else Path.home()
+        cfg_path = base / ".factory" / "hooks.json"
+    else:
+        cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
     data = _read_json(cfg_path)
     hooks = data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
@@ -131,7 +135,15 @@ def enable_recipe(
     if already_present:
         return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
 
-    if host in ("claude", "droid"):
+    if host == "droid":
+        matcher = "Bash" if "pre_shell" in recipe.events else "Create|Edit|ApplyPatch"
+        entries.append(
+            {
+                "matcher": matcher,
+                "hooks": [{"type": "command", "command": cmd, "timeout": timeout_s}],
+            }
+        )
+    elif host == "claude":
         entries.append(
             {
                 "matcher": "Bash" if "pre_shell" in recipe.events else "Write|Edit",
