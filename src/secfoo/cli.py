@@ -2887,6 +2887,120 @@ def sensor_conformance(
         raise typer.Exit(code=1)
 
 
+@sensor_app.command(name="run")
+def sensor_run(
+    listen: Annotated[list[str] | None, typer.Option(
+        "--listen", help="Listener URI (tcp://127.0.0.1:7461, unix:///path, npipe:////./pipe/...). Repeatable.",
+    )] = None,
+    watchlist_out: Annotated[Path, typer.Option("--watchlist-out", help="Where to write polled watchlist JSON.")] = Path("secfoo-watchlist.json"),
+    flush_interval: Annotated[float, typer.Option("--flush-interval", min=0.1, help="Seconds between event batch flushes.")] = 5.0,
+    heartbeat_interval: Annotated[float, typer.Option("--heartbeat-interval", min=1.0, help="Seconds between heartbeats.")] = 30.0,
+    watchlist_poll_interval: Annotated[float, typer.Option("--watchlist-poll-interval", min=1.0, help="Seconds between ETag watchlist polls.")] = 300.0,
+    max_spool_mb: Annotated[int, typer.Option("--max-spool", min=1, help="Max disk spool size in MB before dropping oldest batches.")] = 50,
+    spool_dir: Annotated[Path, typer.Option("--spool-dir", help="Directory for offline spool batches.")] = Path(".secfoo-spool"),
+    status_file: Annotated[Path, typer.Option("--status-file", help="Path for liveness status JSON.")] = Path(".secfoo-sensor-status.json"),
+    inspect_binary: Annotated[list[Path] | None, typer.Option("--inspect-binary", help="Compiled Go/Rust binary to inspect out-of-process.")] = None,
+) -> None:
+    """Run the standalone runtime sensor sidecar/daemon (#67). Refuses to start without key, server, and project."""
+    import asyncio
+
+    from secfoo.runtime.client import SensorConfigError, load_sensor_config
+    from secfoo.runtime.sensor_daemon import (
+        DEFAULT_TCP_ADDR,
+        SensorDaemon,
+        SensorDaemonError,
+    )
+
+    try:
+        cfg = load_sensor_config()
+    except SensorConfigError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+
+    try:
+        daemon = SensorDaemon(
+            config=cfg,
+            listen_uris=list(listen) if listen else [DEFAULT_TCP_ADDR],
+            watchlist_out=watchlist_out,
+            spool_dir=spool_dir,
+            status_file=status_file,
+            flush_interval=flush_interval,
+            heartbeat_interval=heartbeat_interval,
+            watchlist_poll_interval=watchlist_poll_interval,
+            max_spool_bytes=max_spool_mb * 1024 * 1024,
+            inspect_binaries=list(inspect_binary or ()),
+        )
+    except SensorDaemonError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+
+    console.print(f"secfoo sensor listening on {', '.join(daemon.listen_uris)} -> {cfg.server}")
+    try:
+        asyncio.run(daemon.run())
+    except KeyboardInterrupt:
+        # Graceful exit on Ctrl+C / SIGINT.
+        console.print("secfoo sensor stopped.")
+
+
+@sensor_app.command(name="status")
+def sensor_status(
+    status_file: Annotated[Path, typer.Option("--status-file", help="Path to sensor liveness status JSON.")] = Path(".secfoo-sensor-status.json"),
+    as_json: Annotated[bool, typer.Option("--json", help="Print raw status JSON.")] = False,
+) -> None:
+    """Liveness probe for the standalone runtime sensor (`secfoo sensor run`)."""
+    import json as json_mod
+
+    if not status_file.is_file():
+        err_console.print(f"[red]Error:[/] sensor status file not found ({status_file}). Is `secfoo sensor run` running?")
+        raise typer.Exit(code=1)
+    try:
+        data = json_mod.loads(status_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        err_console.print(f"[red]Error:[/] unreadable status file: {exc}")
+        raise typer.Exit(code=1) from None
+
+    if as_json:
+        console.print(json_mod.dumps(data, indent=2))
+    else:
+        state = "[green]running[/]" if data.get("running") else "[yellow]stopped[/]"
+        console.print(
+            f"Sensor {data.get('sensor_id')}: {state} | listeners={data.get('listeners')} | "
+            f"clients={data.get('active_clients', 0)} | forwarded={data.get('total_forwarded', 0)} | "
+            f"spool_bytes={data.get('spool_bytes', 0)} | dropped={data.get('dropped_events', 0)}"
+        )
+    if not data.get("running"):
+        raise typer.Exit(code=1)
+
+
+@sensor_app.command(name="install")
+def sensor_install(
+    listen: Annotated[list[str] | None, typer.Option("--listen", help="Listener URI to embed in the service unit.")] = None,
+    output_dir: Annotated[Path, typer.Option("--output-dir", help="Directory to write the service manifest.")] = Path(".secfoo-service"),
+    target_os: Annotated[str | None, typer.Option("--os", help="Override target OS (linux, darwin, win32).")] = None,
+) -> None:
+    """Explicitly generate a systemd unit, launchd plist, or Windows Service installer script (#67)."""
+    from secfoo.runtime.sensor_daemon import (
+        DEFAULT_TCP_ADDR,
+        SensorDaemonError,
+        parse_listen_uri,
+        render_service_manifest,
+    )
+
+    uris = list(listen) if listen else [DEFAULT_TCP_ADDR]
+    try:
+        for uri in uris:
+            parse_listen_uri(uri)
+    except SensorDaemonError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+
+    filename, content = render_service_manifest(listen_uris=uris, target_os=target_os)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    dest = output_dir / filename
+    dest.write_text(content, encoding="utf-8")
+    console.print(f"Wrote service manifest to {dest}")
+
+
 _SITECUSTOMIZE = """\
 # Written by `secfoo instrument` (#55): starts the secfoo runtime probe in
 # every Python process of the wrapped command. Inert unless SECFOO_SENSOR=1.
@@ -3074,8 +3188,8 @@ def mcp_sync(
         help="Which agent's MCP config to update. If omitted, syncs all installed sync-supported agents.",
     ),
 ) -> None:
-    """Register configured MCP servers persistently into gemini, Cursor, Codex, or OpenCode config.
-    claude doesn't need this -- it picks up ~/.secfoo/config.toml automatically on every run.
+    """Register configured MCP servers persistently into gemini, Cursor, Codex, OpenCode, Droid, or Devin config.
+    claude and copilot don't need this -- they load ~/.secfoo/config.toml automatically on every run.
     Other agents are not yet supported for automated sync.
 
     Existing same-named servers are preserved and skipped to prevent overwriting user edits.
@@ -3116,8 +3230,8 @@ def mcp_sync(
             raise typer.Exit(code=1)
         return
 
-    if agent.value == "claude":
-        console.print("[yellow]claude doesn't need syncing[/] -- it loads MCP servers automatically on every run.")
+    if agent.value in ("claude", "copilot"):
+        console.print(f"[yellow]{agent.value} doesn't need syncing[/] -- it loads MCP servers automatically on every run.")
         return
 
     try:
