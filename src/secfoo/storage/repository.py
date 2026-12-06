@@ -100,6 +100,11 @@ _RUNS_MIGRATIONS = {
     "skill_sha256": "ALTER TABLE runs ADD COLUMN skill_sha256 TEXT",
     # #131: stored so the Responsible AI badge doesn't re-read report files.
     "overall_rating": "ALTER TABLE runs ADD COLUMN overall_rating TEXT",
+    # #241: trigger provenance + outbox retry metadata
+    "trigger_json": "ALTER TABLE runs ADD COLUMN trigger_json TEXT",
+    "sync_attempts": "ALTER TABLE runs ADD COLUMN sync_attempts INTEGER NOT NULL DEFAULT 0",
+    "last_sync_error": "ALTER TABLE runs ADD COLUMN last_sync_error TEXT",
+    "next_sync_at": "ALTER TABLE runs ADD COLUMN next_sync_at TEXT",
 }
 
 _ASSESSMENTS_MIGRATIONS = {
@@ -526,14 +531,16 @@ class RunRepository:
         skill_version: int | None = None,
         skill_source: str | None = None,
         skill_sha256: str | None = None,
+        trigger: dict[str, object] | None = None,
     ) -> str:
         run_uuid = str(uuid.uuid4())
+        trigger_json = json.dumps(trigger) if trigger is not None else None
         self._conn.execute(
             "INSERT INTO runs (run_uuid, project_id, assessment_id, skill_id, skill_name, agent_id, "
-            "confluence_urls, status, started_at, model, skill_version, skill_source, skill_sha256) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)",
+            "confluence_urls, status, started_at, model, skill_version, skill_source, skill_sha256, trigger_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)",
             (run_uuid, project_id, assessment_id, skill_id, skill_name, agent_id, json.dumps(confluence_urls), _now(),
-             model, skill_version, skill_source, skill_sha256),
+             model, skill_version, skill_source, skill_sha256, trigger_json),
         )
         self._conn.commit()
         return run_uuid
@@ -755,31 +762,83 @@ class RunRepository:
         the timestamp.
         """
         self._conn.execute(
-            "UPDATE runs SET cloud_synced_at = ? WHERE run_uuid = ?", (_now(), run_uuid)
+            "UPDATE runs SET cloud_synced_at = ?, last_sync_error = NULL, next_sync_at = NULL WHERE run_uuid = ?",
+            (_now(), run_uuid),
         )
         self._conn.commit()
 
-    def list_unsynced_runs(self, limit: int = 500) -> list[RunRecord]:
-        """Successful runs never pushed to the portal -- what `secfoo cloud
-        sync` catches up after a run happened while offline or before
-        `cloud login` was ever run.
-        """
+    def record_sync_failure(self, run_uuid: str, error: str, *, backoff_seconds: float | None = None) -> None:
+        """Record a failed push attempt and schedule exponential backoff (#241)."""
+        row = self._conn.execute(
+            "SELECT sync_attempts FROM runs WHERE run_uuid = ?", (run_uuid,)
+        ).fetchone()
+        attempts = (int(row["sync_attempts"]) if row is not None else 0) + 1
+        delay = backoff_seconds if backoff_seconds is not None else min(3600.0, 30.0 * (2 ** min(attempts - 1, 7)))
+        from datetime import datetime, timedelta, timezone
+
+        next_at = (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat()
+        self._conn.execute(
+            "UPDATE runs SET sync_attempts = ?, last_sync_error = ?, next_sync_at = ? WHERE run_uuid = ?",
+            (attempts, error[:500], next_at, run_uuid),
+        )
+        self._conn.commit()
+
+    def list_unsynced_runs(
+        self,
+        limit: int = 500,
+        *,
+        include_outcomes: bool = False,
+        respect_backoff: bool = False,
+        attempted_only: bool = False,
+    ) -> list[RunRecord]:
+        """Runs never pushed to the portal (`secfoo cloud sync` / outbox flush)."""
+        if include_outcomes:
+            status_clause = "runs.status IN ('success','failed','timeout','binary_not_found','not_configured','skipped','not_submitted')"
+        else:
+            status_clause = "runs.status = 'success'"
+        params: list[object] = []
+        backoff_clause = ""
+        if respect_backoff:
+            backoff_clause = " AND (runs.next_sync_at IS NULL OR runs.next_sync_at <= ?)"
+            params.append(_now())
+        if attempted_only:
+            # The automatic outbox only retries runs whose push already failed;
+            # never-attempted runs (e.g. from before `cloud login`) need an
+            # explicit `secfoo cloud sync`.
+            backoff_clause += " AND runs.sync_attempts > 0"
+        params.append(limit)
         rows = self._conn.execute(
             "SELECT runs.*, projects.display_name FROM runs "
             "JOIN projects ON projects.id = runs.project_id "
-            "WHERE runs.status = 'success' AND runs.cloud_synced_at IS NULL "
+            f"WHERE {status_clause} AND runs.cloud_synced_at IS NULL{backoff_clause} "  # nosec B608 -- fixed status clause
             "ORDER BY runs.started_at ASC LIMIT ?",
-            (limit,),
+            params,
         ).fetchall()
         return [self._row_to_run(row) for row in rows]
+
+    def queued_sync_summary(self, *, include_outcomes: bool = True) -> dict[str, int]:
+        """Count queued runs grouped by last_sync_error (#241)."""
+        runs = self.list_unsynced_runs(limit=1000, include_outcomes=include_outcomes)
+        grouped: dict[str, int] = {}
+        for r in runs:
+            key = r.last_sync_error or "never attempted"
+            grouped[key] = grouped.get(key, 0) + 1
+        return grouped
 
     def _row_to_run(self, row: sqlite3.Row) -> RunRecord:
         data = dict(row)
         confluence_urls = json.loads(data.pop("confluence_urls") or "[]")
         project_display_name = data.pop("display_name", None)
+        raw_trigger = data.pop("trigger_json", None)
+        trigger = json.loads(raw_trigger) if raw_trigger else None
         if data.get("scan_scope") is not None:
             data["scan_scope"] = json.loads(data["scan_scope"])
-        return RunRecord(confluence_urls=confluence_urls, project_display_name=project_display_name, **data)
+        return RunRecord(
+            confluence_urls=confluence_urls,
+            project_display_name=project_display_name,
+            trigger=trigger,
+            **data,
+        )
 
     def total_cost_usd(self, *, project_id: int | None = None) -> float:
         query = "SELECT COALESCE(SUM(cost_usd), 0) AS total FROM runs WHERE 1=1"
