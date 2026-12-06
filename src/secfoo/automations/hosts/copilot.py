@@ -35,7 +35,8 @@ def _extract_tool_args(stdin_json: Mapping[str, Any]) -> Mapping[str, Any]:
                 if isinstance(parsed, Mapping):
                     return parsed
             except json.JSONDecodeError:
-                pass
+                # Ignore malformed toolArgs JSON and fall through to next candidate key.
+                continue
     return {}
 
 
