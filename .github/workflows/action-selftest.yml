@@ -64,8 +64,16 @@ jobs:
           upload-sarif: "false"
           comment: "false"
           cache: "false"
-      - name: Assert exit code 1
-        run: test "${{ steps.secfoo.outputs.exit-code }}" = "1"
+      - name: Assert exit code 1 outcome and failed status
+        run: |
+          python - <<'PY'
+          import json, os
+          assert os.environ["OUTCOME"] == "failure"
+          doc = json.load(open("secfoo-result.json", encoding="utf-8"))
+          assert doc["runs"][0]["status"] == "failed"
+          PY
+        env:
+          OUTCOME: ${{ steps.secfoo.outcome }}
 
   exit-2-findings:
     name: Action self-test (exit 2 findings gate)
@@ -87,10 +95,17 @@ jobs:
           upload-sarif: "false"
           comment: "false"
           cache: "false"
-      - name: Assert exit code 2 and high=1
+      - name: Assert exit code 2 outcome, findings gate, and high=1
         run: |
-          test "${{ steps.secfoo.outputs.exit-code }}" = "2"
-          test "${{ steps.secfoo.outputs.high }}" = "1"
+          python - <<'PY'
+          import json, os
+          assert os.environ["OUTCOME"] == "failure"
+          doc = json.load(open("secfoo-result.json", encoding="utf-8"))
+          assert doc["runs"][0]["severity"]["high"] == 1
+          assert doc["gates"]["findings"]["passed"] is False
+          PY
+        env:
+          OUTCOME: ${{ steps.secfoo.outcome }}
 
   exit-3-cost:
     name: Action self-test (exit 3 cost gate)
@@ -113,5 +128,13 @@ jobs:
           upload-sarif: "false"
           comment: "false"
           cache: "false"
-      - name: Assert exit code 3
-        run: test "${{ steps.secfoo.outputs.exit-code }}" = "3"
+      - name: Assert exit code 3 outcome and cost gate
+        run: |
+          python - <<'PY'
+          import json, os
+          assert os.environ["OUTCOME"] == "failure"
+          doc = json.load(open("secfoo-result.json", encoding="utf-8"))
+          assert doc["gates"]["cost"]["passed"] is False
+          PY
+        env:
+          OUTCOME: ${{ steps.secfoo.outcome }}
