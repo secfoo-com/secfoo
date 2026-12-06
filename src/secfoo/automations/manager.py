@@ -39,8 +39,31 @@ def _event_key_for_host(host: str, recipe: Recipe) -> str:
             return "PostToolUse"
         if "stop" in recipe.events:
             return "Stop"
+        if "session_start" in recipe.events:
+            return "SessionStart"
+        if "session_end" in recipe.events:
+            return "SessionEnd"
         return "PreToolUse"
     return HOST_CONFIG_PATHS.get(host, (".claude/settings.json", "PreToolUse"))[1]
+
+
+def _resolve_config_path(
+    host: str,
+    project_dir: Path,
+    scope: str = "project",
+    *,
+    home_dir: Path | None = None,
+) -> Path:
+    if host == "claude":
+        if scope == "user":
+            return (home_dir or Path.home()) / ".claude" / "settings.json"
+        if scope == "local":
+            return project_dir / ".claude" / "settings.local.json"
+        if scope == "project":
+            return project_dir / ".claude" / "settings.json"
+        raise ValueError(f"Unsupported scope {scope!r} for claude; expected user, project, or local.")
+    rel_path, _ = HOST_CONFIG_PATHS[host]
+    return project_dir / rel_path
 
 
 def _hook_command(recipe_id: str, host: str) -> str:
@@ -69,6 +92,8 @@ def enable_recipe(
     *,
     host: str = "claude",
     project_dir: Path = Path("."),
+    scope: str = "project",
+    home_dir: Path | None = None,
     dry_run: bool = False,
     user_recipes_dir: Path | None = None,
 ) -> AutomationChange:
@@ -79,8 +104,7 @@ def enable_recipe(
         raise ValueError(f"Unsupported host {host!r}")
 
     recipe = recipes[recipe_id]
-    rel_path, _ = HOST_CONFIG_PATHS[host]
-    cfg_path = project_dir / rel_path
+    cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
     data = _read_json(cfg_path)
     hooks = data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
@@ -127,12 +151,13 @@ def disable_recipe(
     *,
     host: str = "claude",
     project_dir: Path = Path("."),
+    scope: str = "project",
+    home_dir: Path | None = None,
     dry_run: bool = False,
 ) -> AutomationChange:
     if host not in HOST_CONFIG_PATHS:
         raise ValueError(f"Unsupported host {host!r}")
-    rel_path, _ = HOST_CONFIG_PATHS[host]
-    cfg_path = project_dir / rel_path
+    cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
     if not cfg_path.is_file():
         return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
 
@@ -190,7 +215,11 @@ def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
     return found
 
 
-def doctor_automations(project_dir: Path = Path(".")) -> list[str]:
+def doctor_automations(
+    project_dir: Path = Path("."),
+    *,
+    home_dir: Path | None = None,
+) -> list[str]:
     issues: list[str] = []
     for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
         cfg_path = project_dir / rel_path
@@ -200,4 +229,26 @@ def doctor_automations(project_dir: Path = Path(".")) -> list[str]:
             _read_json(cfg_path)
         except ValueError as exc:
             issues.append(f"{host}: invalid JSON in {cfg_path}: {exc}")
+
+    # Check Claude Code settings files for admin/global hook-disabling flags (#243)
+    claude_paths = (
+        project_dir / ".claude" / "settings.json",
+        project_dir / ".claude" / "settings.local.json",
+        (home_dir or Path.home()) / ".claude" / "settings.json",
+    )
+    for claude_path in claude_paths:
+        if not claude_path.is_file():
+            continue
+        try:
+            data = _read_json(claude_path)
+        except ValueError:
+            continue
+        if data.get("disableAllHooks") is True:
+            issues.append(
+                f"claude: disableAllHooks=true in {claude_path} disables all secfoo hooks; remove or set to false."
+            )
+        if data.get("allowManagedHooksOnly") is True:
+            issues.append(
+                f"claude: allowManagedHooksOnly=true in {claude_path} blocks project/user hooks; managed policy is required."
+            )
     return issues
