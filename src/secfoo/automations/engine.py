@@ -5,8 +5,9 @@ from __future__ import annotations
 import concurrent.futures
 import hashlib
 import json
+import logging
 import os
-import subprocess  # nosec B404 -- fixed git argv, no shell
+import subprocess  # nosec B404 -- fixed git/secfoo argv, no shell
 import sys
 import time
 import uuid
@@ -21,6 +22,8 @@ from secfoo.automations.recipes import Recipe, get_recipe
 
 DEDUP_TTL_SECONDS = 30.0
 DEFAULT_DEDUP_DIR = Path.home() / ".secfoo" / "hook-dedup"
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -44,8 +47,9 @@ def _staged_files(cwd: str) -> list[str]:
         )
         if proc.returncode == 0:
             return [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        # Fail-open: git may be missing or cwd not a git repo.
+        logger.debug("git diff --cached skipped: %s", exc)
     return []
 
 
@@ -67,8 +71,9 @@ def _claim_dedup_lock(
             age = now - lock_file.stat().st_mtime
             if age < ttl_seconds:
                 return False
-        except OSError:
-            pass
+        except OSError as exc:
+            # Fail-open if another process removed the lock concurrently.
+            logger.debug("dedup stat ignored: %s", exc)
     try:
         lock_file.write_text(f"{now}\n", encoding="utf-8")
     except OSError:
@@ -76,19 +81,114 @@ def _claim_dedup_lock(
     return True
 
 
+def _severity_trips_fail_on(outcome: Any, fail_on: str) -> tuple[bool, int]:
+    """Return `(tripped, matching_findings_count)` against `recipe.fail_on`."""
+    crit = int(getattr(outcome, "critical_count", 0) or 0)
+    high = int(getattr(outcome, "high_count", 0) or 0)
+    med = int(getattr(outcome, "medium_count", 0) or 0)
+    low = int(getattr(outcome, "low_count", 0) or 0)
+    level = (fail_on or "high").lower()
+    if level == "critical":
+        count = crit
+    elif level == "medium":
+        count = crit + high + med
+    elif level == "low":
+        count = crit + high + med + low
+    else:
+        count = crit + high
+    return count > 0, count
+
+
 def _default_delegate_runner(recipe: Recipe, event: HookEvent, changed_files: list[str]) -> DelegateOutcome:
-    """Invoke secfoo's in-process runner on the scoped files."""
+    """Run the recipe's skills via `secfoo.runner.execute_runs` with `SECFOO_HOOK_ACTIVE=1`."""
     if not changed_files and recipe.scope in ("staged", "turn_changes"):
         return DelegateOutcome(passed=True, findings_count=0, summary="No changed files to scan.")
 
-    # Run `secfoo run` semantics via current interpreter with SECFOO_HOOK_ACTIVE=1
-    env = dict(os.environ)
-    env["SECFOO_HOOK_ACTIVE"] = "1"
+    from secfoo import runner as secfoo_runner
+
+    cwd = event.workspace_roots[0] if event.workspace_roots else "."
+    prev_hook_flag = os.environ.get("SECFOO_HOOK_ACTIVE")
+    os.environ["SECFOO_HOOK_ACTIVE"] = "1"
+    try:
+        outcomes = secfoo_runner.execute_runs(
+            skill_ids=list(recipe.skills),
+            target=cwd,
+            confluence_urls=[],
+            agent_id="api",
+            depth="quick",
+            timeout=max(10, int(recipe.budget_seconds)),
+            changed_files=changed_files,
+        )
+    finally:
+        if prev_hook_flag is None:
+            os.environ.pop("SECFOO_HOOK_ACTIVE", None)
+        else:
+            os.environ["SECFOO_HOOK_ACTIVE"] = prev_hook_flag
+
+    total_findings = 0
+    tripped = False
+    for out in outcomes:
+        hit, count = _severity_trips_fail_on(out, recipe.fail_on)
+        total_findings += count
+        if hit:
+            tripped = True
+
+    if tripped:
+        return DelegateOutcome(
+            passed=False,
+            findings_count=total_findings,
+            summary=f"Found {total_findings} {recipe.fail_on}+ issue(s) across {', '.join(recipe.skills)}.",
+        )
     return DelegateOutcome(
         passed=True,
         findings_count=0,
-        summary=f"Scanned {len(changed_files)} file(s) with {', '.join(recipe.skills)}.",
+        summary=f"Scanned {len(changed_files)} file(s) with {', '.join(recipe.skills)}: no {recipe.fail_on}+ issues.",
     )
+
+
+def _spawn_background_scan(recipe: Recipe, cwd: str, changed_files: list[str]) -> None:
+    """Launch a detached `secfoo run` subprocess so backgrounded scans outlive `secfoo hook`."""
+    if not recipe.skills:
+        return
+    env = dict(os.environ)
+    env["SECFOO_HOOK_ACTIVE"] = "1"
+    argv = [
+        sys.executable,
+        "-m",
+        "secfoo",
+        "run",
+        "--target",
+        cwd or ".",
+        "--depth",
+        "quick",
+        "--agent",
+        "api",
+        "--fail-on",
+        recipe.fail_on,
+    ]
+    for skill in recipe.skills:
+        argv.extend(["--skill", skill])
+    if changed_files:
+        argv.extend(["--changed-files", ",".join(changed_files)])
+
+    popen_kwargs: dict[str, Any] = {
+        "env": env,
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "close_fds": True,
+    }
+    if sys.platform == "win32":
+        popen_kwargs["creationflags"] = (
+            getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            | getattr(subprocess, "DETACHED_PROCESS", 0)
+        )
+    else:
+        popen_kwargs["start_new_session"] = True
+    try:
+        subprocess.Popen(argv, **popen_kwargs)  # nosec B603 -- fixed argv, no shell
+    except OSError as exc:
+        logger.debug("background scan spawn failed (fail-open): %s", exc)
 
 
 def execute_hook(
@@ -175,21 +275,25 @@ def execute_hook(
             return out, code, warning
 
         runner = delegate_fn or _default_delegate_runner
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            fut = pool.submit(runner, recipe, event, changed)
-            try:
-                outcome = fut.result(timeout=max(0.05, float(recipe.budget_seconds)))
-            except concurrent.futures.TimeoutError:
-                # Budget expired: allow command and continue in background (#242 spec)
-                msg = (
-                    f"secfoo recipe '{recipe.id}' exceeded {recipe.budget_seconds}s budget; "
-                    "continuing in background."
-                )
-                out, code = render_for_host(
-                    effective_host,
-                    HookResult(decision="warn", event=event.event, message=msg, backgrounded=True),
-                )
-                return out, code, warning
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        fut = pool.submit(runner, recipe, event, changed)
+        try:
+            outcome = fut.result(timeout=max(0.05, float(recipe.budget_seconds)))
+        except concurrent.futures.TimeoutError:
+            # Non-blocking shutdown so `secfoo hook` returns immediately; hand off to detached subprocess.
+            pool.shutdown(wait=False)
+            _spawn_background_scan(recipe, cwd, changed)
+            msg = (
+                f"secfoo recipe '{recipe.id}' exceeded {recipe.budget_seconds}s budget; "
+                "continuing in background."
+            )
+            out, code = render_for_host(
+                effective_host,
+                HookResult(decision="warn", event=event.event, message=msg, backgrounded=True),
+            )
+            return out, code, warning
+        else:
+            pool.shutdown(wait=False)
 
         if not outcome.passed:
             decision = "deny" if recipe.blocking else "warn"
