@@ -37,6 +37,7 @@ runner = CliRunner()
 def _make_mock_server(db_path: Path, project_id: int) -> tuple[ThreadingHTTPServer, dict]:
     state: dict = {
         "online": True,
+        "reject_next_events": False,
         "etag": '"v1"',
         "watchlist_symbols": ["secfoo.runtime.conformance.vulnerable.parse"],
         "event_batches": [],
@@ -97,6 +98,11 @@ def _make_mock_server(db_path: Path, project_id: int) -> tuple[ThreadingHTTPServ
             raw = self.rfile.read(length).decode("utf-8", errors="replace")
             parsed = urlparse(self.path)
             if parsed.path == "/api/runtime/v1/events":
+                if state.get("reject_next_events"):
+                    state["reject_next_events"] = False
+                    self.send_response(400)
+                    self.end_headers()
+                    return
                 lines = [ln for ln in raw.splitlines() if ln.strip()]
                 state["event_batches"].append(lines)
                 with RunRepository(db_path=db_path) as req_repo:
@@ -417,3 +423,127 @@ def test_sensor_status_and_install_cli(tmp_path: Path):
     res_install = runner.invoke(app, ["sensor", "install", "--output-dir", str(out_dir), "--os", "linux"])
     assert res_install.exit_code == 0
     assert (out_dir / "secfoo-sensor.service").is_file()
+
+
+def test_permanent_400_unblocks_spool_and_tcp_auth_key_enforced(tmp_path: Path):
+    with RunRepository(db_path=tmp_path / "db.sqlite") as repo:
+        pid = repo.upsert_project("https://github.com/acme/pay", "pay", "github")
+        run_id = repo.get_run(
+            repo.create_run(
+                project_id=pid,
+                skill_id="sca-reachability",
+                skill_name="SCA",
+                agent_id="claude",
+                confluence_urls=[],
+            )
+        ).id
+        repo.upsert_sca_finding(
+            project_id=pid,
+            fingerprint="fp-auth",
+            run_id=run_id,
+            current_ref="P1",
+            package="conformance",
+            severity="high",
+        )
+        srv, state = _make_mock_server(tmp_path / "db.sqlite", pid)
+        try:
+            port = srv.server_address[1]
+            cfg = SensorConfig(
+                api_key="sf_test_key",
+                server=f"http://127.0.0.1:{port}",
+                project="https://github.com/acme/pay",
+            )
+            daemon = SensorDaemon(
+                config=cfg,
+                listen_uris=["tcp://127.0.0.1:0"],
+                spool_dir=tmp_path / "spool",
+                status_file=tmp_path / "status.json",
+                probe_key="shared-secret-key",
+            )
+            sid1 = str(uuid.uuid4())
+            sid2 = str(uuid.uuid4())
+            daemon.spool.enqueue(
+                [
+                    json.dumps(
+                        {
+                            "type": "session",
+                            "id": sid1,
+                            "language": "python",
+                            "source": "sensor",
+                            "started_at": "2026-12-05T00:00:00Z",
+                        }
+                    )
+                ]
+            )
+            daemon.spool.enqueue(
+                [
+                    json.dumps(
+                        {
+                            "type": "session",
+                            "id": sid2,
+                            "language": "python",
+                            "source": "sensor",
+                            "started_at": "2026-12-05T00:00:01Z",
+                        }
+                    )
+                ]
+            )
+
+            async def check() -> None:
+                await daemon.start_listeners()
+                try:
+                    # 1. Batch 1 gets HTTP 400 -> dropped; batch 2 gets 200 and succeeds!
+                    state["reject_next_events"] = True
+                    assert await daemon.flush_once() is True
+                    await daemon.heartbeat_once()
+                    assert state["heartbeats"][-1]["dropped"] == 1
+                    assert len(state["event_batches"]) == 1
+
+                    # 2. TCP auth enforcement: unauthenticated session is ignored, authenticated accepted
+                    listen_port = int(daemon.bound_addresses[0].rsplit(":", 1)[1])
+
+                    def send_clients() -> None:
+                        bad_sid = str(uuid.uuid4())
+                        with socket.create_connection(("127.0.0.1", listen_port), timeout=2.0) as s:
+                            s.sendall(
+                                (
+                                    json.dumps(
+                                        {
+                                            "type": "session",
+                                            "id": bad_sid,
+                                            "language": "python",
+                                            "source": "sensor",
+                                            "started_at": "2026-12-05T00:00:02Z",
+                                        }
+                                    )
+                                    + "\n"
+                                ).encode("utf-8")
+                            )
+                        good_sid = str(uuid.uuid4())
+                        with socket.create_connection(("127.0.0.1", listen_port), timeout=2.0) as s:
+                            s.sendall((json.dumps({"type": "auth", "key": "shared-secret-key"}) + "\n").encode("utf-8"))
+                            s.sendall(
+                                (
+                                    json.dumps(
+                                        {
+                                            "type": "session",
+                                            "id": good_sid,
+                                            "language": "python",
+                                            "source": "sensor",
+                                            "started_at": "2026-12-05T00:00:03Z",
+                                        }
+                                    )
+                                    + "\n"
+                                ).encode("utf-8")
+                            )
+
+                    await asyncio.to_thread(send_clients)
+                    await asyncio.sleep(0.1)
+                    await daemon.flush_once()
+                    assert len(state["event_batches"]) == 2
+                finally:
+                    await daemon.stop()
+
+            asyncio.run(check())
+        finally:
+            srv.shutdown()

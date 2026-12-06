@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import hmac
 import ipaddress
 import json
+import logging
 import os
 import platform
 import sys
@@ -36,6 +38,8 @@ DEFAULT_WATCHLIST_POLL_INTERVAL = 300.0
 DEFAULT_MAX_SPOOL_BYTES = 50 * 1024 * 1024  # 50 MB
 DEFAULT_MAX_PENDING_LINES = 10_000
 DEFAULT_TCP_ADDR = "tcp://127.0.0.1:7461"
+
+logger = logging.getLogger(__name__)
 
 
 class SensorDaemonError(RuntimeError):
@@ -283,9 +287,10 @@ class ServerTransport:
         except (urllib.error.URLError, OSError, TimeoutError):
             return False
 
-    def post_events(self, lines: list[str]) -> bool:
+    def post_events(self, lines: list[str]) -> str:
+        """POST an NDJSON event batch. Returns `'ok'`, `'reject'` (4xx permanent), or `'retry'`."""
         if not lines:
-            return True
+            return "ok"
         url = f"{self.config.url('events')}?{self._query(include_app_env=True)}"
         body = ("\n".join(lines) + "\n").encode("utf-8")
         req = urllib.request.Request(  # nosec B310
@@ -296,9 +301,14 @@ class ServerTransport:
         )
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # nosec B310
-                return 200 <= resp.status < 300
-        except (urllib.error.HTTPError, urllib.error.URLError, OSError, TimeoutError):
-            return False
+                return "ok" if 200 <= resp.status < 300 else "retry"
+        except urllib.error.HTTPError as exc:
+            if 400 <= exc.code < 500 and exc.code not in (408, 429):
+                logger.warning("Dropping rejected runtime event batch (HTTP %s)", exc.code)
+                return "reject"
+            return "retry"
+        except (urllib.error.URLError, OSError, TimeoutError):
+            return "retry"
 
     def post_heartbeat(self, payload: dict[str, Any]) -> bool:
         url = f"{self.config.url('heartbeat')}?{self._query(include_app_env=False)}"
@@ -345,7 +355,8 @@ class _WindowsNamedPipeServer:
                 with open(self.pipe_name, "r+b", buffering=0):
                     pass
             except OSError:
-                pass
+                # Pipe server already shut down or closed cleanly.
+                logger.debug("Named pipe wakeup skipped during shutdown")
 
     def _accept_loop(self) -> None:
         kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
@@ -415,6 +426,8 @@ class SensorDaemon:
 
     def __post_init__(self) -> None:
         self.specs = [parse_listen_uri(u) for u in (self.listen_uris or [DEFAULT_TCP_ADDR])]
+        if not self.probe_key:
+            self.probe_key = os.environ.get("SECFOO_SENSOR_KEY", "").strip()
         self.sensor_id = f"secfoo-sensor-{uuid.uuid4().hex[:12]}"
         self.aggregator = HitAggregator(max_pending=self.max_pending_lines)
         self.spool = DiskSpool(self.spool_dir, max_bytes=self.max_spool_bytes)
@@ -425,13 +438,20 @@ class SensorDaemon:
         self._active_clients = 0
         self._total_received = 0
         self._total_forwarded = 0
+        self._permanent_dropped_events = 0
         self._last_reported_dropped = 0
         self._last_flush_at: str | None = None
         self._last_heartbeat_at: str | None = None
         self._started_at = datetime.now(timezone.utc).isoformat()
         self.bound_addresses: list[str] = []
 
-    def handle_probe_line(self, raw_line: str) -> str | None:
+    def handle_probe_line(
+        self,
+        raw_line: str,
+        *,
+        require_auth: bool = False,
+        auth_state: dict[str, bool] | None = None,
+    ) -> str | None:
         text = raw_line.strip()
         if not text:
             return None
@@ -448,29 +468,57 @@ class SensorDaemon:
                 "flush_interval": self.flush_interval,
             }
             return json.dumps(welcome, separators=(",", ":"))
+        if kind == "auth":
+            if auth_state is not None:
+                provided = str(msg.get("key") or msg.get("token") or "")
+                ok = bool(self.probe_key) and hmac.compare_digest(provided, self.probe_key)
+                auth_state["authenticated"] = ok
+                if not ok:
+                    auth_state["close"] = True
+            return None
+        if require_auth and (auth_state is None or not auth_state.get("authenticated")):
+            if auth_state is not None:
+                auth_state["close"] = True
+            return None
         self.aggregator.add_event(msg)
         return None
 
-    async def _handle_stream_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def _handle_stream_client(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        *,
+        is_tcp: bool = True,
+    ) -> None:
         self._active_clients += 1
+        require_auth = is_tcp and bool(self.probe_key)
+        auth_state = {"authenticated": not require_auth, "close": False}
         try:
             while not self._stop_event.is_set():
                 line = await reader.readline()
                 if not line:
                     break
-                reply = self.handle_probe_line(line.decode("utf-8", errors="replace"))
+                reply = self.handle_probe_line(
+                    line.decode("utf-8", errors="replace"),
+                    require_auth=require_auth,
+                    auth_state=auth_state,
+                )
+                if auth_state["close"]:
+                    break
                 if reply is not None:
                     writer.write((reply + "\n").encode("utf-8"))
                     await writer.drain()
-        except (ConnectionResetError, BrokenPipeError, OSError):
-            pass
+        except (ConnectionResetError, BrokenPipeError, OSError) as exc:
+            # Fail-open: disconnect errors from a probe never disrupt the sensor.
+            logger.debug("Probe stream disconnected: %s", exc)
         finally:
             self._active_clients = max(0, self._active_clients - 1)
             writer.close()
             try:
                 await writer.wait_closed()
-            except OSError:
-                pass
+            except OSError as exc:
+                # Socket already closed by peer during teardown.
+                logger.debug("Stream close error ignored: %s", exc)
 
     def collect_binary_inventory(self) -> None:
         if not self.inspect_binaries:
@@ -505,7 +553,10 @@ class SensorDaemon:
                 start_unix = getattr(asyncio, "start_unix_server", None)
                 if start_unix is None:
                     raise SensorDaemonError("unix:// listeners are not supported by asyncio on this platform")
-                srv = await start_unix(self._handle_stream_client, path=str(sock_file))
+                srv = await start_unix(
+                    lambda r, w: self._handle_stream_client(r, w, is_tcp=False),
+                    path=str(sock_file),
+                )
                 self._servers.append(srv)
                 self.bound_addresses.append(f"unix://{sock_file}")
             elif spec.scheme == "npipe":
@@ -519,11 +570,16 @@ class SensorDaemon:
     async def flush_once(self) -> bool:
         # 1. Drain oldest spooled batches first when server is reachable
         for batch_path, lines in self.spool.drain_oldest(limit=10):
-            if await asyncio.to_thread(self.transport.post_events, lines):
+            outcome = await asyncio.to_thread(self.transport.post_events, lines)
+            if outcome == "ok":
                 self.spool.ack(batch_path)
                 self._total_forwarded += len(lines)
+            elif outcome == "reject":
+                # Permanent 4xx rejection: drop batch so it doesn't block the queue forever.
+                self.spool.ack(batch_path)
+                self._permanent_dropped_events += len(lines)
             else:
-                # Server still down; spool any newly aggregated lines too
+                # Server still down or transient 408/429/5xx; spool any newly aggregated lines too
                 new_lines = self.aggregator.drain_lines()
                 if new_lines:
                     self.spool.enqueue(new_lines)
@@ -533,9 +589,12 @@ class SensorDaemon:
         # 2. Forward newly aggregated lines
         new_lines = self.aggregator.drain_lines()
         if new_lines:
-            if await asyncio.to_thread(self.transport.post_events, new_lines):
+            outcome = await asyncio.to_thread(self.transport.post_events, new_lines)
+            if outcome == "ok":
                 self._total_forwarded += len(new_lines)
                 self._last_flush_at = datetime.now(timezone.utc).isoformat()
+            elif outcome == "reject":
+                self._permanent_dropped_events += len(new_lines)
             else:
                 self.spool.enqueue(new_lines)
                 self._write_status(running=True)
@@ -545,7 +604,9 @@ class SensorDaemon:
         return True
 
     async def heartbeat_once(self) -> bool:
-        total_dropped = self.spool.dropped_events + self.aggregator.dropped_memory
+        total_dropped = (
+            self.spool.dropped_events + self.aggregator.dropped_memory + self._permanent_dropped_events
+        )
         delta_dropped = max(0, total_dropped - self._last_reported_dropped)
         payload = {
             "sensor_id": self.sensor_id,
@@ -579,7 +640,9 @@ class SensorDaemon:
             "total_forwarded": self._total_forwarded,
             "spool_bytes": self.spool.current_bytes(),
             "dropped_batches": self.spool.dropped_batches,
-            "dropped_events": self.spool.dropped_events + self.aggregator.dropped_memory,
+            "dropped_events": (
+                self.spool.dropped_events + self.aggregator.dropped_memory + self._permanent_dropped_events
+            ),
             "last_flush_at": self._last_flush_at,
             "last_heartbeat_at": self._last_heartbeat_at,
         }

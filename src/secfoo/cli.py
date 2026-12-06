@@ -2933,7 +2933,8 @@ def sensor_run(
     try:
         asyncio.run(daemon.run())
     except KeyboardInterrupt:
-        pass
+        # Graceful exit on Ctrl+C / SIGINT.
+        console.print("secfoo sensor stopped.")
 
 
 @sensor_app.command(name="status")
