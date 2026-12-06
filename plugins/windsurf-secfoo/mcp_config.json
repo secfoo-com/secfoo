@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "secfoo": {
+      "command": "secfoo",
+      "args": ["mcp", "serve"]
+    }
+  }
+}
