@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-06T07:27:52Z",
+  "generated_at": "2026-12-06T20:28:00Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -294,13 +294,13 @@
     },
     {
       "login": "Sanjai-Gopal",
-      "points": 30,
+      "points": 56,
       "counts": {
-        "hard": 3,
-        "medium": 0,
+        "hard": 5,
+        "medium": 1,
         "low": 0
       },
-      "merged_prs": 4,
+      "merged_prs": 7,
       "awards": [
         {
           "pr": 269,
@@ -334,10 +334,43 @@
           "merged_at": "2026-12-05T21:23:14Z",
           "difficulty": "hard",
           "points": 10
+        },
+        {
+          "pr": 284,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/284",
+          "issue": 124,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/124",
+          "issue_title": "MCP for every CLI agent: `secfoo mcp sync` for Codex, Copilot, OpenCode, Droid and Devin, and per-run scoping where the CLI allows it",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-06T10:27:49Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 279,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/279",
+          "issue": 75,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/75",
+          "issue_title": ".NET probe: startup hook + CLR profiler",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-06T10:43:38Z",
+          "difficulty": "hard",
+          "points": 10
+        },
+        {
+          "pr": 282,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/282",
+          "issue": 74,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/74",
+          "issue_title": "JVM probe (`-javaagent`): Java, Kotlin, Scala",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-06T11:01:35Z",
+          "difficulty": "hard",
+          "points": 10
         }
       ],
       "rank": 3,
-      "level": "Bronze"
+      "level": "Silver"
     },
     {
       "login": "aaas72",
@@ -773,7 +806,7 @@
         "medium": 0,
         "low": 1
       },
-      "merged_prs": 5,
+      "merged_prs": 6,
       "awards": [
         {
           "pr": 182,
@@ -996,6 +1029,39 @@
     }
   ],
   "awards": [
+    {
+      "pr": 282,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/282",
+      "issue": 74,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/74",
+      "issue_title": "JVM probe (`-javaagent`): Java, Kotlin, Scala",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-06T11:01:35Z",
+      "difficulty": "hard",
+      "points": 10
+    },
+    {
+      "pr": 279,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/279",
+      "issue": 75,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/75",
+      "issue_title": ".NET probe: startup hook + CLR profiler",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-06T10:43:38Z",
+      "difficulty": "hard",
+      "points": 10
+    },
+    {
+      "pr": 284,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/284",
+      "issue": 124,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/124",
+      "issue_title": "MCP for every CLI agent: `secfoo mcp sync` for Codex, Copilot, OpenCode, Droid and Devin, and per-run scoping where the CLI allows it",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-06T10:27:49Z",
+      "difficulty": "medium",
+      "points": 6
+    },
     {
       "pr": 271,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/271",

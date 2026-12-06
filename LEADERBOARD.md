@@ -1,6 +1,6 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-12-06 07:27:52 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-12-06 20:28:00 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
@@ -8,7 +8,7 @@ _Updated 2026-12-06 07:27:52 UTC by [`leaderboard.yml`](https://github.com/secfo
 |---:|---|---:|---|---:|---:|---:|---:|
 | 1 | [@karthickmk2001](https://github.com/karthickmk2001) | **88** | Silver | 4 | 7 | 2 | 20 |
 | 2 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **74** | Silver | 5 | 4 | 0 | 10 |
-| 3 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | **30** | Bronze | 3 | 0 | 0 | 4 |
+| 3 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | **56** | Silver | 5 | 1 | 0 | 7 |
 | 4 | [@aaas72](https://github.com/aaas72) | **28** | Bronze | 1 | 3 | 0 | 4 |
 | 5 | [@kushaldave002](https://github.com/kushaldave002) | **18** | — | 0 | 3 | 0 | 3 |
 | 6 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 5 |
@@ -19,7 +19,7 @@ _Updated 2026-12-06 07:27:52 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 11 | [@AdithKB](https://github.com/AdithKB) | **6** | — | 0 | 1 | 0 | 4 |
 | 12 | [@saryeljaramany](https://github.com/saryeljaramany) | **6** | — | 0 | 1 | 0 | 2 |
 | 13 | [@Arush-Banerjee](https://github.com/Arush-Banerjee) | **6** | — | 0 | 1 | 0 | 1 |
-| 14 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 5 |
+| 14 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 6 |
 | 15 | [@AyhamJo7](https://github.com/AyhamJo7) | **3** | — | 0 | 0 | 1 | 1 |
 | 16 | [@cnYui](https://github.com/cnYui) | **3** | — | 0 | 0 | 1 | 1 |
 | 17 | [@niharika3715](https://github.com/niharika3715) | **3** | — | 0 | 0 | 1 | 1 |
@@ -49,6 +49,9 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#282](https://github.com/secfoo-com/secfoo/pull/282) | [#74](https://github.com/secfoo-com/secfoo/issues/74) JVM probe (`-javaagent`): Java, Kotlin, Scala | hard | +10 |
+| 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#279](https://github.com/secfoo-com/secfoo/pull/279) | [#75](https://github.com/secfoo-com/secfoo/issues/75) .NET probe: startup hook + CLR profiler | hard | +10 |
+| 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#284](https://github.com/secfoo-com/secfoo/pull/284) | [#124](https://github.com/secfoo-com/secfoo/issues/124) MCP for every CLI agent: `secfoo mcp sync` for Codex, Copilot, OpenCode, Droid and Devin, and per-run scoping where the CLI allows it | medium | +6 |
 | 2026-12-05 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#271](https://github.com/secfoo-com/secfoo/pull/271) | [#76](https://github.com/secfoo-com/secfoo/issues/76) Go, Rust and native binaries: inventory from build metadata, hits via uprobes | hard | +10 |
 | 2026-12-05 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#231](https://github.com/secfoo-com/secfoo/pull/231) | [#226](https://github.com/secfoo-com/secfoo/issues/226) Cursor plugin: Secfoo in the Cursor Marketplace and an Add-to-Cursor install link, local or with an API key | medium | +6 |
 | 2026-12-05 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#230](https://github.com/secfoo-com/secfoo/pull/230) | [#225](https://github.com/secfoo-com/secfoo/issues/225) Claude plugin: install Secfoo from the Claude Code marketplace (plus Desktop extension and claude.ai connector), local or with an API key | medium | +6 |
@@ -71,9 +74,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-11-25 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | [#194](https://github.com/secfoo-com/secfoo/pull/194) | [#167](https://github.com/secfoo-com/secfoo/issues/167) Lint: fix the 17 ruff errors in tests/ (unused variables, nested with, dict()) | low | +3 |
 | 2026-11-22 | [@aaas72](https://github.com/aaas72) | [#191](https://github.com/secfoo-com/secfoo/pull/191) | [#113](https://github.com/secfoo-com/secfoo/issues/113) Bug: sensor test fails on macOS; CI only runs on Ubuntu. Add macOS and Windows to the matrix and fix what breaks | medium | +6 |
 | 2026-11-21 | [@aaas72](https://github.com/aaas72) | [#189](https://github.com/secfoo-com/secfoo/pull/189) | [#118](https://github.com/secfoo-com/secfoo/issues/118) Security review of the local dashboard: CSRF on state-changing routes, DNS rebinding, and an XSS regression suite | hard | +10 |
-| 2026-11-21 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | [#188](https://github.com/secfoo-com/secfoo/pull/188) | [#177](https://github.com/secfoo-com/secfoo/issues/177) Docs: verify install and login commands for Cursor (agent), droid, devin and agy in docs/agents.md | low | +3 |
-| 2026-11-21 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | [#187](https://github.com/secfoo-com/secfoo/pull/187) | [#176](https://github.com/secfoo-com/secfoo/issues/176) Docs: verify install and login commands for claude, gemini, codex and copilot in docs/agents.md | low | +3 |
-| 2026-11-21 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | [#186](https://github.com/secfoo-com/secfoo/pull/186) | [#175](https://github.com/secfoo-com/secfoo/issues/175) CI example: Jenkins (examples/ci/Jenkinsfile + docs/CI.md) | low | +3 |
 
 ## Needs a difficulty label
 
