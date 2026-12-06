@@ -37,13 +37,15 @@ CODEX_SKILLS_DIR = ROOT / "plugins" / "codex-secfoo" / "skills"
 MCPB_MANIFEST_PATH = ROOT / "packaging" / "mcpb" / "manifest.json"
 DEFAULT_MCPB_OUT = ROOT / "dist" / f"secfoo-{__version__}.mcpb"
 
-PLATFORM_SKILL_TARGETS: tuple[tuple[str, Path, str], ...] = (
-    ("claude", CLAUDE_SKILLS_DIR, "Claude Code"),
-    ("cursor", CURSOR_SKILLS_DIR, "Cursor"),
-    ("vscode", VSCODE_SKILLS_DIR, "VS Code / GitHub Copilot"),
-    ("gemini", GEMINI_SKILLS_DIR, "Gemini CLI"),
-    ("codex", CODEX_SKILLS_DIR, "OpenAI Codex"),
-)
+def _platform_skill_targets() -> tuple[tuple[str, Path, str], ...]:
+    """Resolve platform skill targets dynamically so tests can monkeypatch *_SKILLS_DIR."""
+    return (
+        ("claude", CLAUDE_SKILLS_DIR, "Claude Code"),
+        ("cursor", CURSOR_SKILLS_DIR, "Cursor"),
+        ("vscode", VSCODE_SKILLS_DIR, "VS Code / GitHub Copilot"),
+        ("gemini", GEMINI_SKILLS_DIR, "Gemini CLI"),
+        ("codex", CODEX_SKILLS_DIR, "OpenAI Codex"),
+    )
 
 
 def _builtin_skills() -> list[Skill]:
@@ -76,7 +78,7 @@ def expected_outputs(target: str) -> dict[Path, str]:
     """Return mapping of `{output_path: expected_content}` for existing/requested targets."""
     outputs: dict[Path, str] = {}
     skills = _builtin_skills()
-    for name, skills_dir, host_label in PLATFORM_SKILL_TARGETS:
+    for name, skills_dir, host_label in _platform_skill_targets():
         if target in ("all", name) and (skills_dir.parent.exists() or target == name):
             for skill in skills:
                 outputs[skills_dir / skill.id / "SKILL.md"] = render_skill_file(skill, host_label=host_label)
@@ -140,7 +142,11 @@ def run(*, target: str = "all", check: bool = False, mcpb: bool = False, mcpb_ou
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build or validate Secfoo editor plugin files.")
-    parser.add_argument("--target", choices=("all", "claude", "cursor"), default="all")
+    parser.add_argument(
+        "--target",
+        choices=("all", "claude", "cursor", "vscode", "gemini", "codex"),
+        default="all",
+    )
     parser.add_argument("--check", action="store_true", help="Exit non-zero if generated files are out of date.")
     parser.add_argument("--mcpb", action="store_true", help="Build Claude Desktop .mcpb bundle.")
     parser.add_argument("--mcpb-out", type=Path, default=None, help="Optional output path for .mcpb archive.")
