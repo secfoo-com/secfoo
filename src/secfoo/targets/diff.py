@@ -42,7 +42,10 @@ def resolve_changed_since(workdir: Path, ref: str) -> list[str]:
     """Return sorted relative changed paths in `workdir` against merge-base with `ref`.
 
     Uses `--no-renames` so renamed files report both the old path (allowing
-    stale findings on that path to close cleanly) and the new path. Raises
+    stale findings on that path to close cleanly) and the new path. Uses
+    `--relative` so a target that is a subdirectory of the repository gets
+    paths relative to it, like `ls-files` and the finding paths, and only the
+    changes inside it. Raises
     `ChangedScopeError` before any skill runs if `workdir` is not a git repo
     or `ref` does not resolve.
     """
@@ -58,13 +61,13 @@ def resolve_changed_since(workdir: Path, ref: str) -> list[str]:
     if verify.returncode != 0:
         raise ChangedScopeError(f"Git ref {ref!r} does not exist in {workdir}.")
 
-    diff = _run_git(workdir, "diff", "--name-only", "--no-renames", "-z", "--merge-base", ref)
+    diff = _run_git(workdir, "diff", "--name-only", "--no-renames", "--relative", "-z", "--merge-base", ref)
     if diff.returncode != 0:
         mb = _run_git(workdir, "merge-base", "HEAD", ref)
         if mb.returncode != 0 or not mb.stdout.strip():
             raise ChangedScopeError(f"Could not compute merge-base between HEAD and {ref!r} in {workdir}.")
         base_sha = mb.stdout.strip().splitlines()[0]
-        diff = _run_git(workdir, "diff", "--name-only", "--no-renames", "-z", base_sha)
+        diff = _run_git(workdir, "diff", "--name-only", "--no-renames", "--relative", "-z", base_sha)
         if diff.returncode != 0:
             raise ChangedScopeError(f"git diff failed for ref {ref!r}: {diff.stderr.strip()}")
 
