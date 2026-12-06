@@ -12,7 +12,6 @@ Secfoo exposes one local-first stdio MCP server (`secfoo mcp serve`) and generat
 | Gemini CLI | `plugins/gemini-secfoo/` | `gemini-extension.json` (`stdio`) |
 | OpenAI Codex | `plugins/codex-secfoo/` | `config.toml` (`stdio`) |
 | Windsurf | `plugins/windsurf-secfoo/` | `mcp_config.json` (`stdio`) |
-| Zed | `plugins/zed-secfoo/` | `extension.toml` (`context_servers.secfoo`) |
 | JetBrains AI Assistant | `plugins/jetbrains-secfoo/` | `mcp.json` (`stdio`) |
 | MCP Registry | `server.json` | Registry metadata |
 

@@ -46,9 +46,6 @@ def test_platform_manifests_valid_and_local_first():
     codex = tomllib.loads((PLUGINS / "codex-secfoo" / "config.toml").read_text(encoding="utf-8"))
     assert codex["mcp_servers"]["secfoo"]["args"] == ["mcp", "serve"]
 
-    zed = tomllib.loads((PLUGINS / "zed-secfoo" / "extension.toml").read_text(encoding="utf-8"))
-    assert zed["context_servers"]["secfoo"]["args"] == ["mcp", "serve"]
-
     # Registry manifest at repo root
     registry = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
     assert "secfoo" in json.dumps(registry)
