@@ -1,0 +1,12 @@
+{
+  "name": "secfoo",
+  "version": "0.3.3",
+  "description": "AI security review skills (SAST, secret scanning, SCA reachability, threat modeling, architecture & AI compliance) via local stdio MCP.",
+  "contextFileName": "packaging/gemini/GEMINI.md",
+  "mcpServers": {
+    "secfoo": {
+      "command": "uvx",
+      "args": ["secfoo", "mcp", "serve"]
+    }
+  }
+}

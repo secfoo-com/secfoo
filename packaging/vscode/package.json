@@ -1,0 +1,32 @@
+{
+  "name": "secfoo-vscode",
+  "displayName": "Secfoo Security & MCP",
+  "description": "Registers the local `secfoo mcp serve` stdio MCP server in VS Code and Open VSX editors, and opens the local findings dashboard.",
+  "version": "0.3.3",
+  "publisher": "secfoo-com",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/secfoo-com/secfoo.git"
+  },
+  "engines": {
+    "vscode": "^1.99.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.js",
+  "contributes": {
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "secfoo.mcp",
+        "label": "Secfoo Security MCP (Local Stdio)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "secfoo.openDashboard",
+        "title": "Secfoo: Open Local Findings Dashboard"
+      }
+    ]
+  }
+}

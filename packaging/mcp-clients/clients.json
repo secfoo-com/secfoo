@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "server": {
+    "command": "uvx",
+    "args": ["secfoo", "mcp", "serve"]
+  },
+  "clients": {
+    "windsurf_devin": {
+      "config_path": "~/.codeium/windsurf/mcp_config.json",
+      "mcpServers": {
+        "secfoo": { "command": "uvx", "args": ["secfoo", "mcp", "serve"] }
+      }
+    },
+    "cline_roo_code": {
+      "mcpServers": {
+        "secfoo": { "command": "uvx", "args": ["secfoo", "mcp", "serve"], "disabled": false }
+      }
+    },
+    "jetbrains_ai_junie": {
+      "mcpServers": {
+        "secfoo": { "command": "uvx", "args": ["secfoo", "mcp", "serve"] }
+      }
+    },
+    "opencode": {
+      "config_path": "opencode.json",
+      "mcp": {
+        "secfoo": { "type": "local", "command": ["uvx", "secfoo", "mcp", "serve"], "enabled": true }
+      }
+    },
+    "goose": {
+      "extensions": {
+        "secfoo": { "type": "stdio", "cmd": "uvx", "args": ["secfoo", "mcp", "serve"], "enabled": true }
+      }
+    },
+    "factory_droid": {
+      "mcpServers": {
+        "secfoo": { "command": "uvx", "args": ["secfoo", "mcp", "serve"] }
+      }
+    }
+  }
+}
