@@ -19,6 +19,14 @@ against each `--help` output, Aug 2026):
   (`mcp.servers.<name>`, verified against `opencode v2.2.5`). `secfoo mcp sync`
   merges local (`type: "local"`, `command: [...]`, `environment`) and remote
   (`type: "remote"`, `url`, `headers`) entries with 0600 permissions.
+- copilot: supports `--additional-mcp-config @<file>`, which loads servers scoped
+  to just that one invocation -- no global state touched. Handled automatically
+  by CopilotAdapter on every run; no explicit sync step needed.
+- droid (Factory Droid): reads `~/.factory/mcp.json` (`mcpServers.<name>`).
+  `secfoo mcp sync` merges stdio and HTTP/SSE entries with 0600 permissions.
+- devin (Devin CLI): reads `~/.config/devin/mcp_config.json` (or
+  `%APPDATA%\\devin\\mcp_config.json` on Windows) (`mcpServers.<name>`).
+  `secfoo mcp sync` merges entries with 0600 permissions.
 - agy (Antigravity): agy 1.5.3 exposes an `agy mcp` subcommand, but secfoo does
   not yet automate syncing with agy's configuration. `secfoo mcp sync --agent agy`
   refuses with a clear error.
@@ -44,6 +52,7 @@ from secfoo.settings import MCPServerConfig
 logger = logging.getLogger(__name__)
 
 CLAUDE_MCP_CONFIG_PATH = STORE_DIR / "claude-mcp-config.json"
+COPILOT_MCP_CONFIG_PATH = STORE_DIR / "copilot-mcp-config.json"
 CURSOR_MCP_CONFIG_PATH = Path.home() / ".cursor" / "mcp.json"
 # None = resolve at call time from $CODEX_HOME (Codex's own override), falling
 # back to ~/.codex. Tests set this to a fixed path.
@@ -51,6 +60,8 @@ CODEX_CONFIG_PATH: Path | None = None
 # None = resolve at call time from $OPENCODE_CONFIG / $XDG_CONFIG_HOME, falling
 # back to ~/.config/opencode/opencode.json. Tests set this to a fixed path.
 OPENCODE_CONFIG_PATH: Path | None = None
+DROID_CONFIG_PATH: Path | None = None
+DEVIN_CONFIG_PATH: Path | None = None
 
 
 def codex_config_path() -> Path:
@@ -73,7 +84,27 @@ def opencode_config_path() -> Path:
     return base / "opencode" / "opencode.json"
 
 
-SYNC_SUPPORTED_AGENTS = {"gemini", "agent", "codex", "opencode"}
+def droid_config_path() -> Path:
+    """The mcp.json Factory Droid reads (~/.factory/mcp.json)."""
+    if DROID_CONFIG_PATH is not None:
+        return DROID_CONFIG_PATH
+    return Path.home() / ".factory" / "mcp.json"
+
+
+def devin_config_path() -> Path:
+    """The mcp_config.json Devin CLI reads (~/.config/devin/mcp_config.json or %APPDATA%\\devin\\mcp_config.json)."""
+    if DEVIN_CONFIG_PATH is not None:
+        return DEVIN_CONFIG_PATH
+    if os.name == "nt":
+        appdata = os.environ.get("APPDATA")
+        base = Path(appdata).expanduser() if appdata else Path.home() / "AppData" / "Roaming"
+        return base / "devin" / "mcp_config.json"
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg).expanduser() if xdg else Path.home() / ".config"
+    return base / "devin" / "mcp_config.json"
+
+
+SYNC_SUPPORTED_AGENTS = {"gemini", "agent", "codex", "opencode", "droid", "devin"}
 
 
 @dataclass
@@ -113,8 +144,8 @@ CANONICAL_MCP_SUPPORT: dict[str, AgentMCPSupport] = {
     ),
     "copilot": AgentMCPSupport(
         agent_id="copilot",
-        mechanism="none",
-        guidance="Not yet automated in secfoo mcp sync (planned for follow-up)",
+        mechanism="per-run",
+        guidance="Automatic on every `secfoo run` (--additional-mcp-config @file, scoped to invocation; global config untouched)",
     ),
     "opencode": AgentMCPSupport(
         agent_id="opencode",
@@ -123,13 +154,13 @@ CANONICAL_MCP_SUPPORT: dict[str, AgentMCPSupport] = {
     ),
     "droid": AgentMCPSupport(
         agent_id="droid",
-        mechanism="none",
-        guidance="Not yet automated in secfoo mcp sync (planned for follow-up)",
+        mechanism="sync",
+        guidance="Run `secfoo mcp sync --agent droid` once to register persistently in ~/.factory/mcp.json",
     ),
     "devin": AgentMCPSupport(
         agent_id="devin",
-        mechanism="none",
-        guidance="Not yet automated in secfoo mcp sync (planned for follow-up)",
+        mechanism="sync",
+        guidance="Run `secfoo mcp sync --agent devin` once to register persistently in ~/.config/devin/mcp_config.json",
     ),
     "agy": AgentMCPSupport(
         agent_id="agy",
@@ -198,6 +229,28 @@ def write_claude_mcp_config(servers: list[MCPServerConfig]) -> Path | None:
     # auth header) are secrets -- same 0600 as cloud.toml/memory.toml.
     write_private_text(CLAUDE_MCP_CONFIG_PATH, json.dumps(payload, indent=2))
     return CLAUDE_MCP_CONFIG_PATH
+
+
+# ---------- copilot: ephemeral, per-invocation ----------
+
+
+def _server_to_copilot_shape(server: MCPServerConfig) -> dict:
+    """GitHub Copilot CLI `--additional-mcp-config` entry shape."""
+    entry = _server_to_standard_shape(server)
+    if server.command and "type" not in entry:
+        entry["type"] = "stdio"
+    entry["tools"] = ["*"]
+    return entry
+
+
+def write_copilot_mcp_config(servers: list[MCPServerConfig]) -> Path | None:
+    """Writes ~/.secfoo/copilot-mcp-config.json for `copilot --additional-mcp-config @<path>`."""
+    if not servers:
+        return None
+    payload = {"mcpServers": {s.name: _server_to_copilot_shape(s) for s in servers}}
+    STORE_DIR.mkdir(parents=True, exist_ok=True)
+    write_private_text(COPILOT_MCP_CONFIG_PATH, json.dumps(payload, indent=2))
+    return COPILOT_MCP_CONFIG_PATH
 
 
 # ---------- gemini: persistent, via `gemini mcp add` ----------
@@ -464,6 +517,79 @@ def sync_opencode(servers: list[MCPServerConfig]) -> list[SyncResult]:
     return results
 
 
+def _sync_json_mcp_servers(
+    binary: str,
+    config_path: Path,
+    servers: list[MCPServerConfig],
+    shape_fn,
+) -> list[SyncResult]:
+    """Merge `servers` into a JSON `{mcpServers: {...}}` config file with 0600 permissions."""
+    if shutil.which(binary) is None:
+        return [SyncResult("*", False, f"{binary} isn't installed (not found on PATH)")]
+
+    root: dict = {}
+    if config_path.exists():
+        try:
+            parsed = json.loads(config_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError) as exc:
+            return [SyncResult("*", False, f"{config_path} is not valid JSON: {exc}")]
+        if not isinstance(parsed, dict):
+            return [SyncResult("*", False, f"{config_path} is not a JSON object")]
+        root = parsed
+
+    existing = root.get("mcpServers")
+    if existing is None:
+        existing = {}
+        root["mcpServers"] = existing
+    elif not isinstance(existing, dict):
+        return [SyncResult("*", False, f"{config_path} has a non-object mcpServers entry")]
+
+    results = []
+    newly_added = False
+    for server in servers:
+        if server.name in existing:
+            results.append(SyncResult(server.name, True, "already configured, skipped"))
+            continue
+        if not server.command and not server.url:
+            results.append(SyncResult(server.name, False, "server must define either 'command' or 'url'"))
+            continue
+        existing[server.name] = shape_fn(server)
+        newly_added = True
+        results.append(SyncResult(server.name, True, f"added to {config_path}"))
+
+    if newly_added:
+        write_private_text(config_path, json.dumps(root, indent=2))
+    elif os.name == "posix" and config_path.exists():
+        try:
+            config_path.resolve().chmod(0o600)
+        except OSError as exc:
+            logger.debug("could not tighten permissions on %s: %s", config_path, exc)
+    return results
+
+
+# ---------- droid: persistent, via ~/.factory/mcp.json merge ----------
+
+
+def _server_to_droid_shape(server: MCPServerConfig) -> dict:
+    """Factory Droid `~/.factory/mcp.json` entry shape."""
+    entry = _server_to_standard_shape(server)
+    if server.command and "type" not in entry:
+        entry["type"] = "stdio"
+    entry["disabled"] = False
+    return entry
+
+
+def sync_droid(servers: list[MCPServerConfig]) -> list[SyncResult]:
+    return _sync_json_mcp_servers("droid", droid_config_path(), servers, _server_to_droid_shape)
+
+
+# ---------- devin: persistent, via mcp_config.json merge ----------
+
+
+def sync_devin(servers: list[MCPServerConfig]) -> list[SyncResult]:
+    return _sync_json_mcp_servers("devin", devin_config_path(), servers, _server_to_standard_shape)
+
+
 def sync(agent_id: str, servers: list[MCPServerConfig]) -> list[SyncResult]:
     if agent_id == "gemini":
         return sync_gemini(servers)
@@ -473,6 +599,10 @@ def sync(agent_id: str, servers: list[MCPServerConfig]) -> list[SyncResult]:
         return sync_codex(servers)
     if agent_id == "opencode":
         return sync_opencode(servers)
+    if agent_id == "droid":
+        return sync_droid(servers)
+    if agent_id == "devin":
+        return sync_devin(servers)
     raise ValueError(
         f"secfoo mcp sync isn't supported for {agent_id!r}.\n\n"
         f"Agent MCP support:\n\n"
