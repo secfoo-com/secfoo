@@ -3011,6 +3011,31 @@ def sensor_install(
     console.print(f"Wrote service manifest to {dest}")
 
 
+@sensor_app.command(name="manifest")
+def sensor_manifest(
+    platform: Annotated[str, typer.Option("--platform", help="kubernetes, ecs, cloud-run, compose, or systemd.")],
+    project: Annotated[str, typer.Option("--project", help="Project identifier as `secfoo run` recorded it.")],
+    app_name: Annotated[str, typer.Option("--app", help="Logical service/application name.")],
+    env_name: Annotated[str, typer.Option("--env", help="Deployment environment (e.g. prod, staging).")] = "prod",
+    server: Annotated[str, typer.Option("--server", help="Secfoo server URL.")] = "https://app.secfoo.com",
+) -> None:
+    """Print an opt-in sidecar / service deployment snippet for your platform (#71)."""
+    from secfoo.sensor.manifest import generate_manifest
+
+    try:
+        rendered = generate_manifest(
+            platform=platform,
+            project=project,
+            app=app_name,
+            env=env_name,
+            server=server,
+        )
+    except ValueError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+    typer.echo(rendered, nl=False)
+
+
 _SITECUSTOMIZE = """\
 # Written by `secfoo instrument` (#55): starts the secfoo runtime probe in
 # every Python process of the wrapped command. Inert unless SECFOO_SENSOR=1.

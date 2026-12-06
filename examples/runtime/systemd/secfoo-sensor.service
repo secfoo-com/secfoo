@@ -1,0 +1,18 @@
+[Unit]
+Description=Secfoo Runtime Sensor
+After=network-online.target
+
+[Service]
+Type=simple
+User=secfoo
+Group=secfoo
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/run/secfoo /var/spool/secfoo
+EnvironmentFile=/etc/secfoo/sensor.env
+ExecStart=/usr/local/bin/secfoo sensor run --listen unix:///var/run/secfoo/sensor.sock --watchlist-out /var/run/secfoo/watchlist.json --spool-dir /var/spool/secfoo
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
