@@ -53,6 +53,11 @@ class RunRecord:
     skill_sha256: str | None = None
     # #131: the report's own overall rating, stored at run completion.
     overall_rating: str | None = None
+    # #241: trigger provenance + outbox retry metadata
+    trigger: dict[str, object] | None = None
+    sync_attempts: int = 0
+    last_sync_error: str | None = None
+    next_sync_at: str | None = None
 
 
 @dataclass(frozen=True)

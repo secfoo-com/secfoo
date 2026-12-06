@@ -133,6 +133,20 @@ def test_resolve_changed_since_merge_base_renames_and_errors(tmp_path):
     assert changed == ["app/a.py", "app/a_renamed.py", "app/c.py"]
 
 
+def test_resolve_changed_since_is_relative_to_a_subdirectory_target(tmp_path):
+    # A monorepo scan targets one package directory; finding paths are relative to it.
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    _git(repo, "checkout", "-b", "feat")
+    (repo / "app" / "a.py").write_text("changed\n", encoding="utf-8")
+    (repo / "outside.txt").write_text("not in the target\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "edit a.py and a file outside app/")
+    (repo / "app" / "new.py").write_text("untracked\n", encoding="utf-8")
+
+    assert resolve_changed_since(repo / "app", "main") == ["a.py", "new.py"]
+
+
 def test_load_changed_files_and_render_prompt(tmp_path):
     files_list = tmp_path / "changed.txt"
     files_list.write_text("# comment\n./app/a.py\n\napp\\sub\\b.py\napp/a.py\n", encoding="utf-8")

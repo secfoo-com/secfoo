@@ -553,10 +553,13 @@ def test_canonical_mcp_support_covers_all_adapters():
 
     assert set(mcp.CANONICAL_MCP_SUPPORT.keys()) == set(ADAPTERS.keys())
     assert mcp.CANONICAL_MCP_SUPPORT["claude"].mechanism == "per-run"
+    assert mcp.CANONICAL_MCP_SUPPORT["copilot"].mechanism == "per-run"
     assert mcp.CANONICAL_MCP_SUPPORT["codex"].mechanism == "sync"
     assert mcp.CANONICAL_MCP_SUPPORT["gemini"].mechanism == "sync"
     assert mcp.CANONICAL_MCP_SUPPORT["agent"].mechanism == "sync"
     assert mcp.CANONICAL_MCP_SUPPORT["opencode"].mechanism == "sync"
+    assert mcp.CANONICAL_MCP_SUPPORT["droid"].mechanism == "sync"
+    assert mcp.CANONICAL_MCP_SUPPORT["devin"].mechanism == "sync"
     text = mcp.format_mcp_support_text()
     for agent_id in ADAPTERS:
         assert agent_id in text
@@ -608,3 +611,111 @@ def test_sync_launches_the_resolved_cli_path(tmp_path, monkeypatch):
     mcp.sync_gemini([STDIO_SERVER])
     mcp.sync_cursor([STDIO_SERVER])
     assert launched == [r"C:\npm\gemini.CMD", r"C:\npm\gemini.CMD", r"C:\npm\agent.CMD"]
+
+
+# ---------- copilot: ephemeral per-invocation config ----------
+
+
+def test_write_copilot_mcp_config_shapes_and_none(tmp_path, monkeypatch):
+    config_path = tmp_path / "copilot-mcp-config.json"
+    monkeypatch.setattr(mcp, "STORE_DIR", tmp_path)
+    monkeypatch.setattr(mcp, "COPILOT_MCP_CONFIG_PATH", config_path)
+
+    assert mcp.write_copilot_mcp_config([]) is None
+    assert not config_path.exists()
+
+    result = mcp.write_copilot_mcp_config([STDIO_SERVER, REMOTE_SERVER])
+    assert result == config_path
+    payload = json.loads(config_path.read_text(encoding="utf-8"))
+    assert payload["mcpServers"]["Atlassian-Rovo-MCP"] == {
+        "type": "stdio",
+        "command": "npx",
+        "args": ["-y", "mcp-remote@latest", "https://mcp.atlassian.com/v1/mcp/authv2"],
+        "tools": ["*"],
+    }
+    assert payload["mcpServers"]["example"] == {
+        "type": "http",
+        "url": "https://example.com/mcp",
+        "headers": {"Authorization": "Bearer abc"},
+        "tools": ["*"],
+    }
+
+
+def test_copilot_adapter_passes_additional_mcp_config_when_configured(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from secfoo.agents import copilot as copilot_mod
+    from secfoo.agents.copilot import CopilotAdapter
+
+    config_path = tmp_path / "copilot-mcp-config.json"
+    monkeypatch.setattr(mcp, "STORE_DIR", tmp_path)
+    monkeypatch.setattr(mcp, "COPILOT_MCP_CONFIG_PATH", config_path)
+    monkeypatch.setattr(
+        copilot_mod,
+        "load_config",
+        lambda: SimpleNamespace(mcp_servers=[STDIO_SERVER]),
+    )
+    monkeypatch.setattr(copilot_mod, "effective_servers", lambda s: list(s))
+
+    cmd = CopilotAdapter().build_command("hi", workdir=tmp_path)
+    assert cmd[-2:] == ["--additional-mcp-config", f"@{config_path}"]
+    assert config_path.is_file()
+
+
+# ---------- droid & devin: persistent JSON mcpServers merge ----------
+
+
+def test_sync_droid_merges_and_preserves_existing(tmp_path, monkeypatch):
+    droid_path = tmp_path / ".factory" / "mcp.json"
+    droid_path.parent.mkdir(parents=True)
+    droid_path.write_text(
+        json.dumps({"mcpServers": {"custom": {"type": "stdio", "command": "echo"}}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(mcp, "DROID_CONFIG_PATH", droid_path)
+
+    results = mcp.sync("droid", [STDIO_SERVER, REMOTE_SERVER])
+    assert [r.ok for r in results] == [True, True]
+    data = json.loads(droid_path.read_text(encoding="utf-8"))
+    assert "custom" in data["mcpServers"]
+    assert data["mcpServers"]["Atlassian-Rovo-MCP"]["type"] == "stdio"
+    assert data["mcpServers"]["Atlassian-Rovo-MCP"]["disabled"] is False
+    assert data["mcpServers"]["example"]["url"] == "https://example.com/mcp"
+
+    again = mcp.sync_droid([STDIO_SERVER])
+    assert again == [mcp.SyncResult("Atlassian-Rovo-MCP", True, "already configured, skipped")]
+
+
+def test_sync_devin_creates_config_and_handles_invalid_json(tmp_path, monkeypatch):
+    devin_path = tmp_path / "devin" / "mcp_config.json"
+    monkeypatch.setattr(mcp, "DEVIN_CONFIG_PATH", devin_path)
+
+    results = mcp.sync("devin", [STDIO_SERVER, REMOTE_SERVER])
+    assert [r.ok for r in results] == [True, True]
+    data = json.loads(devin_path.read_text(encoding="utf-8"))
+    assert data["mcpServers"]["Atlassian-Rovo-MCP"]["command"] == "npx"
+    assert data["mcpServers"]["example"]["headers"] == {"Authorization": "Bearer abc"}
+
+    if sys.platform != "win32":
+        mode = stat.S_IMODE(devin_path.stat().st_mode)
+        assert mode == 0o600
+
+    devin_path.write_text("{not-json", encoding="utf-8")
+    err = mcp.sync_devin([STDIO_SERVER])
+    assert len(err) == 1 and err[0].ok is False
+
+
+def test_cli_mcp_sync_copilot_says_per_run(monkeypatch):
+    from types import SimpleNamespace
+
+    from typer.testing import CliRunner
+
+    from secfoo.cli import app
+
+    monkeypatch.setattr(
+        "secfoo.cli.load_config",
+        lambda: SimpleNamespace(mcp_servers=[STDIO_SERVER]),
+    )
+    res = CliRunner().invoke(app, ["mcp", "sync", "--agent", "copilot"])
+    assert res.exit_code == 0
+    assert "doesn't need syncing" in res.stdout
