@@ -93,6 +93,8 @@ from secfoo.agents.models import (
     parse_plain_model_lines,
     run_cli_models_command,
 )
+from secfoo.mcp import effective_servers, write_copilot_mcp_config
+from secfoo.settings import load_config
 
 
 class CopilotAdapter(AgentAdapter):
@@ -137,7 +139,7 @@ class CopilotAdapter(AgentAdapter):
         return self._usage_dir / "usage.json"
 
     def build_command(self, prompt: str, *, workdir: Path) -> list[str]:
-        return [
+        cmd = [
             self.binary,
             *self.model_arguments(),
             "--output-format",
@@ -146,6 +148,11 @@ class CopilotAdapter(AgentAdapter):
             "--usage-output-file",
             str(self._usage_path()),
         ]
+        mcp_servers = effective_servers(load_config().mcp_servers)
+        mcp_config_path = write_copilot_mcp_config(mcp_servers)
+        if mcp_config_path is not None:
+            cmd.extend(["--additional-mcp-config", f"@{mcp_config_path}"])
+        return cmd
 
     @staticmethod
     def usage_from_payload(payload: object) -> Usage:
