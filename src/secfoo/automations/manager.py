@@ -56,7 +56,8 @@ def should_run_debounced(
             if (ts - prev) < window_seconds:
                 return False
         except ValueError:
-            pass
+            # Corrupted debounce timestamp; overwrite it below.
+            stamp.unlink(missing_ok=True)
     stamp.write_text(str(ts), encoding="utf-8")
     return True
 
