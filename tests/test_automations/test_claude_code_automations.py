@@ -102,4 +102,4 @@ def test_claude_plugin_hooks_and_commands_present():
     assert set(hooks["hooks"].keys()) == {"PreToolUse", "PostToolUse", "Stop"}
     assert (plugin_dir / "commands" / "automations.md").is_file()
     assert (plugin_dir / "commands" / "fix-findings.md").is_file()
-    assert (ROOT / "docs" / "AUTOMATIONS.md").is_file()
+    assert (ROOT / "docs" / "automations.md").is_file()
