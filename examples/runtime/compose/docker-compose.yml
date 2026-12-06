@@ -1,0 +1,28 @@
+services:
+  secfoo-sensor:
+    image: ghcr.io/secfoo-com/secfoo-sensor:latest
+    command: ["--listen", "unix:///var/run/secfoo/sensor.sock"]
+    read_only: true
+    environment:
+      SECFOO_PROJECT: "my-org/web-app"
+      SECFOO_APP: "web-app"
+      SECFOO_ENV: "production"
+      SECFOO_API_KEY: "${SECFOO_API_KEY}"
+    volumes:
+      - secfoo-sock:/var/run/secfoo
+
+  app:
+    build: .
+    depends_on:
+      - secfoo-sensor
+    environment:
+      SECFOO_SENSOR: "1"
+      SECFOO_SENSOR_ADDR: "unix:///var/run/secfoo/sensor.sock"
+      SECFOO_PROJECT: "my-org/web-app"
+      SECFOO_APP: "web-app"
+      SECFOO_ENV: "production"
+    volumes:
+      - secfoo-sock:/var/run/secfoo
+
+volumes:
+  secfoo-sock:

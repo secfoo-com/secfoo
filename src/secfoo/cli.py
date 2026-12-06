@@ -2836,8 +2836,32 @@ def skills_remove_pack(name: Annotated[str, typer.Argument(help="Pack to remove.
     console.print(f"Removed {name}.")
 
 
-sensor_app = typer.Typer(name="sensor", help="Runtime sensor tools: the probe conformance kit (#73).")
+sensor_app = typer.Typer(name="sensor", help="Runtime sensor tools: the probe conformance kit (#73) and deployment manifests (#71).")
 app.add_typer(sensor_app, name="sensor")
+
+
+@sensor_app.command(name="manifest")
+def sensor_manifest(
+    platform: Annotated[
+        str,
+        typer.Option(
+            "--platform",
+            help="Target platform: kubernetes, ecs, cloud-run, compose, or systemd.",
+        ),
+    ],
+    project: Annotated[str, typer.Option("--project", help="Secfoo project identifier.")],
+    app_name: Annotated[str, typer.Option("--app", help="Application/service name.")],
+    env: Annotated[str, typer.Option("--env", help="Deployment environment name.")] = "production",
+) -> None:
+    """Print an opt-in sensor deployment snippet for the target platform (#71)."""
+    from secfoo.runtime.deploy_manifests import generate_manifest
+
+    try:
+        output = generate_manifest(platform, project=project, app=app_name, env=env)
+    except ValueError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+    typer.echo(output, nl=False)
 
 
 @sensor_app.command(

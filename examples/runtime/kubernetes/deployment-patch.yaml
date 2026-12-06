@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-app
+  labels:
+    secfoo.com/sensor: enabled
+spec:
+  template:
+    metadata:
+      labels:
+        secfoo.com/sensor: enabled
+    spec:
+      volumes:
+        - name: secfoo-sock
+          emptyDir: {}
+        - name: secfoo-probe
+          emptyDir: {}
+      initContainers:
+        - name: secfoo-probe-init
+          image: ghcr.io/secfoo-com/secfoo-probe:latest
+          command: ["sh", "-c", "cp -R /opt/secfoo/probe/. /secfoo-probe/"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: secfoo-probe
+              mountPath: /secfoo-probe
+      containers:
+        - name: web-app
+          env:
+            - name: SECFOO_SENSOR
+              value: "1"
+            - name: SECFOO_SENSOR_ADDR
+              value: "unix:///var/run/secfoo/sensor.sock"
+            - name: PYTHONPATH
+              value: "/opt/secfoo/probe/python"
+          volumeMounts:
+            - name: secfoo-sock
+              mountPath: /var/run/secfoo
+            - name: secfoo-probe
+              mountPath: /opt/secfoo/probe
+              readOnly: true
+        - name: secfoo-sensor
+          image: ghcr.io/secfoo-com/secfoo-sensor:latest
+          args:
+            - "--listen"
+            - "unix:///var/run/secfoo/sensor.sock"
+          env:
+            - name: SECFOO_PROJECT
+              value: "my-org/web-app"
+            - name: SECFOO_APP
+              value: "web-app"
+            - name: SECFOO_ENV
+              value: "production"
+            - name: SECFOO_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secfoo-credentials
+                  key: api-key
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: secfoo-sock
+              mountPath: /var/run/secfoo

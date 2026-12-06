@@ -1,0 +1,22 @@
+[Unit]
+Description=Secfoo Runtime Sensor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=secfoo
+Group=secfoo
+RuntimeDirectory=secfoo
+RuntimeDirectoryMode=0750
+EnvironmentFile=/etc/secfoo/sensor.env
+ExecStart=/usr/local/bin/secfoo sensor serve --listen unix:///run/secfoo/sensor.sock
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

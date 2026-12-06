@@ -1,0 +1,17 @@
+# Init/COPY-from probe bundle image (#71).
+# Ships language probes under /opt/secfoo/probe/<runtime>/ without enabling any hook by default (Rule 0).
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN groupadd --system secfoo \
+    && useradd --system --gid secfoo --home-dir /nonexistent --shell /usr/sbin/nologin secfoo \
+    && mkdir -p /opt/secfoo/probe/python /opt/secfoo/probe/node /opt/secfoo/probe/jvm \
+       /opt/secfoo/probe/dotnet /opt/secfoo/probe/ruby /opt/secfoo/probe/php \
+    && pip install --no-cache-dir --target /opt/secfoo/probe/python secfoo \
+    && chown -R secfoo:secfoo /opt/secfoo
+
+USER secfoo
+CMD ["sh", "-c", "echo 'Mount /opt/secfoo/probe via initContainer or COPY --from into your app image.'"]
