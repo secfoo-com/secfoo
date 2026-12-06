@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS runs (
     model             TEXT,                  -- requested model; NULL = CLI default/unknown
     confluence_urls   TEXT NOT NULL DEFAULT '[]',
     status            TEXT NOT NULL CHECK (status IN
-                          ('pending','running','success','failed','timeout','binary_not_found','not_configured')),
+                          ('pending','running','success','failed','timeout','binary_not_found','not_configured','skipped','not_submitted')),
     exit_code         INTEGER,
     started_at        TEXT NOT NULL,
     finished_at       TEXT,
@@ -92,7 +92,12 @@ CREATE TABLE IF NOT EXISTS runs (
     -- completion. The Responsible AI badge reads this column instead of
     -- re-opening every assessment's report file on every page load.
     -- NULL for runs from before this column existed, or with no rating.
-    overall_rating    TEXT
+    overall_rating    TEXT,
+    -- #241: trigger provenance JSON and portal sync outbox state.
+    trigger_json      TEXT,
+    sync_attempts     INTEGER NOT NULL DEFAULT 0,
+    last_sync_error   TEXT,
+    next_sync_at      TEXT
 );
 
 -- Documentation sources a run was given and whether the agent reached each

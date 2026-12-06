@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from secfoo import cloud, cvss, memory, osv
 from secfoo.agents.registry import get_adapter
@@ -154,6 +154,8 @@ class RunOutcome:
     project_id: int | None = None
     findings: tuple[dict[str, str], ...] = ()
     changed_files: tuple[str, ...] | None = None
+    cloud_state: str = "local_only"
+    cloud_error: str | None = None
 
 
 def _project_display_name(resolved: ResolvedTarget) -> str:
@@ -165,19 +167,38 @@ def _project_display_name(resolved: ResolvedTarget) -> str:
     return Path(resolved.display_name).name or resolved.display_name
 
 
-def _try_cloud_sync(repo: RunRepository, run_uuid: str) -> None:
-    """Best-effort push to the enterprise portal, if `secfoo cloud login`
-    has configured one. A portal outage, missing config, or any other
-    failure here must never fail the local run -- `secfoo cloud status`
-    and `secfoo cloud sync` are how a user checks/retries, not this hook.
+def _try_cloud_sync(repo: RunRepository, run_uuid: str) -> tuple[str, str | None]:
+    """Best-effort push to the enterprise portal, returning `(state, error)`.
+
+    A portal outage, missing config, or any other failure must never fail the
+    local run -- failed pushes stay queued in the local outbox (#241).
     """
+    api_key: str | None = None
     try:
         config = cloud.load_cloud_config()
-        if config is None:
-            return
-        cloud.sync_run(repo, run_uuid, config)
+    except cloud.CloudError as exc:
+        logger.debug("cloud config refused sync for run %s: %s", run_uuid, exc)
+        return "refused", cloud.redact_secret(str(exc))
     except Exception:  # broad on purpose: any sync failure must not fail the local run
         logger.debug("cloud sync skipped for run %s", run_uuid, exc_info=True)
+        return "queued", "cloud sync failed"
+    if config is None:
+        return "local_only", None
+    api_key = config.api_key
+    try:
+        cloud.sync_run(repo, run_uuid, config)
+        return "synced", None
+    except cloud.CapabilityUnsupportedError:
+        return "local_only", None
+    except cloud.CloudError as exc:
+        reason = cloud.redact_secret(str(exc), api_key)
+        logger.debug("cloud sync failed for run %s: %s", run_uuid, reason)
+        if "ingest" in reason.lower() or "refused" in reason.lower():
+            return "refused", reason
+        return "queued", reason
+    except Exception:  # broad on purpose: any sync failure must not fail the local run
+        logger.debug("cloud sync skipped for run %s", run_uuid, exc_info=True)
+        return "queued", "cloud sync failed"
 
 
 def _try_osv_enrich(repo: RunRepository, report_text: str) -> None:
@@ -396,6 +417,7 @@ def _mark_run_crashed(repo: RunRepository, run_uuid: str, *, duration_seconds: f
             prompt_path=None,
             stderr_excerpt=f"secfoo crashed during this run:\n{traceback.format_exc()}"[-STDERR_EXCERPT_LIMIT:],
         )
+        _try_cloud_sync(repo, run_uuid)
     except Exception:
         logger.exception("Failed to mark crashed run %s as failed", run_uuid)
 
@@ -603,6 +625,7 @@ def _run_single_skill(
     stack: Stack | None = None,
     model: str | None = None,
     max_input_tokens: int | None = None,
+    trigger: dict[str, Any] | None = None,
 ) -> RunOutcome:
     skill = load_skill(skill_id)
     memory_enabled = memory.is_active_for_agent(agent_id)
@@ -631,6 +654,7 @@ def _run_single_skill(
             skill_version=skill.version,
             skill_source=skill.source_label,
             skill_sha256=skill.sha256 or None,
+            trigger=cloud.sanitize_trigger(trigger) if trigger is not None else None,
         )
         started = time.monotonic()
 
@@ -757,9 +781,13 @@ def _run_single_skill(
             except Exception:
                 logger.exception("Failed to record documentation coverage for run %s", run_uuid)
 
+        sync_res = _try_cloud_sync(repo, run_uuid)
+        if isinstance(sync_res, tuple) and len(sync_res) == 2:
+            cloud_state, cloud_error = sync_res
+        else:
+            cloud_state, cloud_error = "local_only", None
         run_findings: list[dict[str, str]] = []
         if result.status == "success":
-            _try_cloud_sync(repo, run_uuid)
             output_type = skill.output_type  # #79: a custom skill may reuse a built-in's lifecycle
             if output_type == SCA_SKILL_ID:
                 _try_osv_enrich(repo, report_text)
@@ -828,6 +856,8 @@ def _run_single_skill(
             project_id=project_id,
             findings=tuple(run_findings),
             changed_files=tuple(changed_files) if changed_files is not None else None,
+            cloud_state=cloud_state,
+            cloud_error=cloud_error,
         )
     finally:
         repo.close()
@@ -856,6 +886,7 @@ def execute_runs(
     project_id: int | None = None,
     project_display_name: str | None = None,
     assessment_application_id: str | None = None,
+    trigger: dict[str, Any] | None = None,
 ) -> list[RunOutcome]:
     """Run each skill in `skill_ids` concurrently against `agent_id`.
 
@@ -977,6 +1008,7 @@ def execute_runs(
                         exclude_paths=exclude_paths,
                         changed_files=scoped_files,
                         stack=stack,
+                        trigger=trigger,
                     )
                     for skill_id in skill_ids
                 ]

@@ -99,14 +99,34 @@ def _show_version(value: bool) -> None:
         raise typer.Exit()
 
 
+def _opportunistic_outbox_flush() -> None:
+    """Flush queued portal runs quickly at CLI startup without touching network when empty (#241)."""
+    from secfoo.storage import repository as repo_mod
+
+    try:
+        if not Path(repo_mod.DB_PATH).is_file():
+            return
+        with RunRepository() as repo:
+            if not hasattr(repo, "list_unsynced_runs"):
+                return
+            if not repo.list_unsynced_runs(limit=1, include_all_outcomes=True, respect_backoff=True):
+                return
+            cloud_module.flush_outbox(repo, time_budget_seconds=2.0, max_runs=10)
+    except Exception:  # noqa: BLE001 -- opportunistic startup flush must never affect CLI exit code or output
+        return
+
+
 @app.callback()
 def _root(
+    ctx: typer.Context,
     version: Annotated[
         bool,
         typer.Option("--version", "-V", is_eager=True, callback=_show_version, help="Show the installed version and exit."),
     ] = False,
 ) -> None:
     """AI security review CLI: SAST, secret scanning, SCA, threat modeling and architecture review."""
+    if ctx.invoked_subcommand not in {None, "cloud", "hook", "version"}:
+        _opportunistic_outbox_flush()
 
 
 @app.command()
@@ -801,6 +821,10 @@ def run(
                         {"source": c.source, "type": c.type, "reached": c.reached, "notes": c.notes}
                         for c in o.context_sources
                     ],
+                    "cloud": {
+                        "state": o.cloud_state,
+                        "error": o.cloud_error,
+                    },
                 }
                 for o in outcomes
             ],
@@ -1947,35 +1971,65 @@ def cloud_logout() -> None:
 @cloud_app.command(name="status")
 def cloud_status() -> None:
     """Show portal connection status and how many local runs are unsynced."""
-    config = cloud_module.load_cloud_config()
+    try:
+        config = cloud_module.load_cloud_config()
+    except CloudError as exc:
+        err_console.print(f"[yellow]Cloud configuration refused:[/] {cloud_module.redact_secret(str(exc))}")
+        return
     if config is None:
         console.print("Not connected. Run [bold]secfoo cloud login --api-key <key>[/] to connect.")
         return
 
     with RunRepository() as repo:
-        unsynced = repo.list_unsynced_runs()
+        unsynced = repo.list_unsynced_runs(include_all_outcomes=True)
+
+    grouped_errors: dict[str, int] = {}
+    for item in unsynced:
+        if item.last_sync_error:
+            grouped_errors[item.last_sync_error] = grouped_errors.get(item.last_sync_error, 0) + 1
 
     try:
         info = cloud_module.whoami(config)
     except CloudError as exc:
-        err_console.print(f"[yellow]Connected to {config.portal_url}, but couldn't reach it just now:[/] {exc}")
+        err_console.print(
+            f"[yellow]Connected to {config.portal_url}, but couldn't reach it just now:[/] "
+            f"{cloud_module.redact_secret(str(exc), config.api_key)}"
+        )
         console.print(f"Unsynced local runs: {len(unsynced)}")
+        for err, count in grouped_errors.items():
+            console.print(f"  Queued ({count}): {err}")
         return
 
     console.print(f"Connected to [bold]{info.get('tenant_display_name', info.get('tenant_slug'))}[/] at {config.portal_url}.")
     console.print(f"Unsynced local runs: {len(unsynced)}")
+    for err, count in grouped_errors.items():
+        console.print(f"  Queued ({count}): {err}")
 
 
 @cloud_app.command(name="sync")
 def cloud_sync() -> None:
     """Push any local runs not yet synced to the portal."""
-    config = cloud_module.load_cloud_config()
+    try:
+        config = cloud_module.load_cloud_config()
+    except CloudError as exc:
+        err_console.print(f"[red]Cloud sync refused:[/] {cloud_module.redact_secret(str(exc))}")
+        raise typer.Exit(code=1) from exc
     if config is None:
         err_console.print("[yellow]Not connected.[/] Run [bold]secfoo cloud login --api-key <key>[/] first.")
         raise typer.Exit(code=1)
 
+    try:
+        info = cloud_module.whoami(config)
+    except CloudError as exc:
+        err_console.print(
+            f"[yellow]Failed to verify portal connection:[/] "
+            f"{cloud_module.redact_secret(str(exc), config.api_key)}"
+        )
+        raise typer.Exit(code=1) from exc
+
+    supports_all = cloud_module.portal_supports_all_outcomes(info)
     with RunRepository() as repo:
-        unsynced = repo.list_unsynced_runs()
+        unsynced = repo.list_unsynced_runs(include_all_outcomes=supports_all)
         if not unsynced:
             console.print("Nothing to sync -- every local run is already synced.")
             return
@@ -1983,10 +2037,15 @@ def cloud_sync() -> None:
         synced_count = 0
         for run in unsynced:
             try:
-                cloud_module.sync_run(repo, run.run_uuid, config)
+                cloud_module.sync_run(repo, run.run_uuid, config, identity=info)
                 synced_count += 1
+            except cloud_module.CapabilityUnsupportedError:
+                continue
             except CloudError as exc:
-                err_console.print(f"[yellow]Failed to sync {run.run_uuid}:[/] {exc}")
+                err_console.print(
+                    f"[yellow]Failed to sync {run.run_uuid}:[/] "
+                    f"{cloud_module.redact_secret(str(exc), config.api_key)}"
+                )
 
     console.print(f"Synced {synced_count}/{len(unsynced)} run(s).")
 

@@ -14,14 +14,19 @@ user-authored TOML.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import secrets
 import sys
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 if sys.version_info >= (3, 11):
@@ -29,29 +34,87 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib
 
-from secfoo.config import CLOUD_CONFIG_PATH, write_private_text
+from secfoo.config import CLOUD_CONFIG_PATH, STORE_DIR, write_private_text
 from secfoo.egress import PORTAL_HOST, EgressError, require_origin
 from secfoo.storage.models import AssessmentRecord, RunRecord
 from secfoo.storage.repository import RunRepository
 
 DEFAULT_PORTAL_URL = "https://app.secfoo.com"
 REQUEST_TIMEOUT_SECONDS = 15
+CAPABILITY_RUN_OUTCOMES = "run_outcomes_v1"
 
 # Portal keys are `sfc_ingest_` or `sfc_view_` plus url-safe token material.
 # Sync may use only the ingest form.
 # A view key logs into the browser and must never upload a report.
 _INGEST_KEY_RE = re.compile(r"^sfc_ingest_[A-Za-z0-9_-]+$")
 _VIEW_KEY_RE = re.compile(r"^sfc_view_[A-Za-z0-9_-]+$")
+_ANY_KEY_RE = re.compile(r"sfc_(?:ingest|view)_[A-Za-z0-9_-]+")
 
 
 class CloudError(RuntimeError):
     pass
 
 
+class CapabilityUnsupportedError(CloudError):
+    """Raised when attempting to push a non-success run to a portal without `run_outcomes_v1`."""
+
+
 @dataclass(frozen=True)
 class CloudConfig:
     api_key: str
     portal_url: str = DEFAULT_PORTAL_URL
+
+
+@dataclass(frozen=True)
+class OutboxFlushSummary:
+    attempted: int
+    synced: int
+    failed: int
+    state: str  # synced | queued | local_only | refused
+    error: str | None = None
+
+
+def redact_secret(text: str, secret: str | None = None) -> str:
+    """Scrub portal API keys from user-facing messages and stored sync errors (#241)."""
+    out = str(text or "")
+    if secret:
+        out = out.replace(secret, "[REDACTED_KEY]")
+    return _ANY_KEY_RE.sub("[REDACTED_KEY]", out)
+
+
+def sanitize_trigger(trigger: dict[str, Any] | None) -> dict[str, Any]:
+    """Build strictly scoped `trigger` provenance dict, dropping any hook payload secrets."""
+    raw = trigger if isinstance(trigger, dict) else {}
+    return {
+        "source": raw.get("source") or "cli",
+        "host": raw.get("host"),
+        "host_version": raw.get("host_version"),
+        "recipe": raw.get("recipe"),
+        "recipe_version": raw.get("recipe_version"),
+        "event": raw.get("event") or ("manual" if (raw.get("source") or "cli") == "cli" else None),
+        "mode": raw.get("mode"),
+        "decision": raw.get("decision") or "none",
+        "session_ref": raw.get("session_ref"),
+    }
+
+
+def hash_session_ref(session_id: str | None, *, salt_path: Path | None = None) -> str | None:
+    """Return salted SHA-256 of host session ID so raw session IDs never leave the machine (#241)."""
+    clean = (session_id or "").strip()
+    if not clean:
+        return None
+    target = salt_path or (STORE_DIR / "install_salt")
+    try:
+        if target.is_file():
+            salt = target.read_text(encoding="utf-8").strip()
+        else:
+            salt = ""
+        if not salt:
+            salt = secrets.token_hex(32)
+            write_private_text(target, salt + "\n")
+    except OSError:
+        salt = "ephemeral"
+    return hashlib.sha256(f"{salt}:{clean}".encode()).hexdigest()
 
 
 def key_kind(api_key: str) -> str | None:
@@ -81,8 +144,26 @@ def _toml_escape(value: str) -> str:
 
 
 def _env_credentials() -> tuple[str | None, str]:
-    key = (os.environ.get("SECFOO_CLOUD_API_KEY") or "").strip() or None
-    portal = (os.environ.get("SECFOO_CLOUD_PORTAL_URL") or "").strip() or DEFAULT_PORTAL_URL
+    """Read cloud credentials from env with one unified precedence order (#241).
+
+    Key order: `SECFOO_API_KEY` -> `SECFOO_API_KEY_FILE` -> `SECFOO_CLOUD_API_KEY` (alias).
+    Portal order: `SECFOO_SERVER` -> `SECFOO_CLOUD_PORTAL_URL` (alias) -> `DEFAULT_PORTAL_URL`.
+    """
+    key = (os.environ.get("SECFOO_API_KEY") or "").strip() or None
+    if key is None:
+        key_file = (os.environ.get("SECFOO_API_KEY_FILE") or "").strip()
+        if key_file:
+            try:
+                key = Path(key_file).expanduser().read_text(encoding="utf-8").strip() or None
+            except OSError as exc:
+                raise CloudError(f"Could not read SECFOO_API_KEY_FILE: {exc}") from exc
+    if key is None:
+        key = (os.environ.get("SECFOO_CLOUD_API_KEY") or "").strip() or None
+    portal = (
+        (os.environ.get("SECFOO_SERVER") or "").strip()
+        or (os.environ.get("SECFOO_CLOUD_PORTAL_URL") or "").strip()
+        or DEFAULT_PORTAL_URL
+    )
     return key, portal
 
 
@@ -91,9 +172,10 @@ def load_cloud_config(path: Path | None = None) -> CloudConfig | None:
     optional/additive) -- callers treat that as "not logged in", not an
     error.
 
-    When `path` is omitted, `SECFOO_CLOUD_API_KEY` (plus optional
-    `SECFOO_CLOUD_PORTAL_URL`) takes precedence over `~/.secfoo/cloud.toml`
-    so CLI runs, `runner.py`, and `secfoo mcp serve` share one config source.
+    When `path` is omitted, env vars (`SECFOO_API_KEY`, `SECFOO_API_KEY_FILE`, or
+    `SECFOO_CLOUD_API_KEY` alias, plus optional `SECFOO_SERVER` /
+    `SECFOO_CLOUD_PORTAL_URL`) take precedence over `~/.secfoo/cloud.toml` so
+    CLI runs, `runner.py`, and `secfoo mcp serve` share one config source.
     """
     if path is None:
         env_key, env_portal = _env_credentials()
@@ -124,7 +206,10 @@ def resolve_cloud_status(path: Path | None = None) -> tuple[CloudConfig | None, 
     Returns `(ingest_config_or_none, status_dict)` where `uploads_enabled` is
     True strictly for valid `sfc_ingest_*` keys.
     """
-    raw_key, raw_url = _env_credentials()
+    try:
+        raw_key, raw_url = _env_credentials()
+    except CloudError:
+        raw_key, raw_url = None, DEFAULT_PORTAL_URL
     if raw_key is None:
         target = path or CLOUD_CONFIG_PATH
         if target.exists():
@@ -191,7 +276,7 @@ def _portal_origin(url: str) -> str:
         raise CloudError(str(exc)) from exc
 
 
-def _request(url: str, *, api_key: str, payload: dict | None = None) -> dict:
+def _request(url: str, *, api_key: str, payload: dict | None = None, timeout: float | None = None) -> dict:
     parts = urlsplit(url)
     url = _portal_origin(f"{parts.scheme}://{parts.netloc}") + (parts.path or "")
     headers = {"Authorization": f"Bearer {api_key}"}
@@ -201,21 +286,35 @@ def _request(url: str, *, api_key: str, payload: dict | None = None) -> dict:
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=data, headers=headers)  # nosec B310 -- user-configured portal URL
     try:
-        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:  # nosec B310 -- user-configured portal URL, same trust as MCP settings
+        effective_timeout = REQUEST_TIMEOUT_SECONDS if timeout is None else max(0.1, float(timeout))
+        with urllib.request.urlopen(request, timeout=effective_timeout) as response:  # nosec B310 -- user-configured portal URL, same trust as MCP settings
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
+        detail = redact_secret(exc.read().decode("utf-8", errors="replace"), api_key)
         raise CloudError(f"Portal returned {exc.code}: {detail or exc.reason}") from exc
     except urllib.error.URLError as exc:
-        raise CloudError(f"Could not reach the portal: {exc.reason}") from exc
+        raise CloudError(f"Could not reach the portal: {redact_secret(str(exc.reason), api_key)}") from exc
+    except TimeoutError as exc:
+        raise CloudError("Could not reach the portal: timed out") from exc
+    except OSError as exc:
+        raise CloudError(f"Could not reach the portal: {redact_secret(str(exc), api_key)}") from exc
 
 
-def whoami(config: CloudConfig) -> dict:
+def whoami(config: CloudConfig, *, timeout: float | None = None) -> dict:
     """Validates a key against the portal -- used interactively by
     `secfoo cloud login`/`status`, where a failure should be reported to
     the user, unlike push_run's silent-failure contract.
     """
-    return _request(f"{config.portal_url.rstrip('/')}/api/v1/whoami", api_key=config.api_key)
+    return _request(
+        f"{config.portal_url.rstrip('/')}/api/v1/whoami",
+        api_key=config.api_key,
+        timeout=timeout,
+    )
+
+
+def portal_supports_all_outcomes(identity: dict[str, Any] | None) -> bool:
+    caps = (identity or {}).get("capabilities")
+    return isinstance(caps, list) and CAPABILITY_RUN_OUTCOMES in caps
 
 
 def push_run(
@@ -226,31 +325,28 @@ def push_run(
     project_kind: str,
     report_markdown: str,
     assessment: AssessmentRecord | None = None,
+    identity: dict[str, Any] | None = None,
+    timeout: float | None = None,
 ) -> None:
     """Pushes one completed run to the portal. Raises CloudError on any
     failure -- callers that must never fail the local run over this
     (runner.py's auto-push hook) catch it; `secfoo cloud sync`, run
     interactively, lets it surface per-run instead.
 
-    The report is sent only after the portal's whoami endpoint confirms
-    this exact key is scope `ingest`. A view key, a revoked key, or any
-    other string never gets as far as the upload.
-
-    `assessment`, when given, is the case file this run is attached to
-    locally -- included so the portal's Assessments register actually
-    gets populated instead of only ever seeing bare runs (the gap that
-    made every synced run show up under its Activity page but never as
-    an assessment). Keyed by `assessment.assessment_uuid`, not the local
-    autoincrement id, since that id only means something within this
-    one machine's SQLite file -- see schema.sql's comment on that column.
+    Non-success outcomes are pushed only when `/api/v1/whoami` advertises the
+    `run_outcomes_v1` capability (#241); otherwise only `success` runs push.
     """
     api_key = _require_ingest_key(config.api_key)
     confirmed = CloudConfig(api_key=api_key, portal_url=config.portal_url)
-    identity = whoami(confirmed)
-    if identity.get("scope") != "ingest":
+    resolved_identity = identity if identity is not None else whoami(confirmed, timeout=timeout)
+    if resolved_identity.get("scope") != "ingest":
         raise CloudError(
             "Sync refused: the portal did not accept this key as an ingest key. "
             "The report was not uploaded."
+        )
+    if run.status != "success" and not portal_supports_all_outcomes(resolved_identity):
+        raise CapabilityUnsupportedError(
+            f"Portal does not advertise {CAPABILITY_RUN_OUTCOMES}; non-success run {run.run_uuid} kept local."
         )
 
     payload = {
@@ -277,6 +373,7 @@ def push_run(
             # findings lifecycle closes only what this run actually scanned.
             "scan_scope": run.scan_scope,
         },
+        "trigger": sanitize_trigger(run.trigger),
         "report_markdown": report_markdown,
         "cli_version": _cli_version(),
     }
@@ -291,7 +388,12 @@ def push_run(
             "review_date": assessment.review_date,
             "notes": assessment.notes,
         }
-    _request(f"{confirmed.portal_url.rstrip('/')}/api/v1/runs", api_key=api_key, payload=payload)
+    _request(
+        f"{confirmed.portal_url.rstrip('/')}/api/v1/runs",
+        api_key=api_key,
+        payload=payload,
+        timeout=timeout,
+    )
 
 
 def _cli_version() -> str:
@@ -300,12 +402,23 @@ def _cli_version() -> str:
     return __version__
 
 
-def sync_run(repo: RunRepository, run_uuid: str, config: CloudConfig) -> None:
+def compute_next_retry_at(attempts: int) -> str:
+    """Exponential backoff (30s, 60s, ..., capped at 1h) for outbox retries."""
+    delay = min(3600, 30 * (2 ** min(max(attempts, 0), 8)))
+    return (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat()
+
+
+def sync_run(
+    repo: RunRepository,
+    run_uuid: str,
+    config: CloudConfig,
+    *,
+    identity: dict[str, Any] | None = None,
+    timeout: float | None = None,
+) -> None:
     """Pushes one already-completed local run to the portal and marks it
     synced on success. Raises CloudError (from push_run) or ValueError (if
-    the run/project can't be found locally) -- never swallows anything
-    itself; callers decide what "best-effort" means for them (runner.py's
-    hook catches broadly, `secfoo cloud sync` reports failures per-run).
+    the run/project can't be found locally).
     """
     run = repo.get_run(run_uuid)
     if run is None:
@@ -320,12 +433,98 @@ def sync_run(repo: RunRepository, run_uuid: str, config: CloudConfig) -> None:
 
     assessment = repo.get_assessment(run.assessment_id) if run.assessment_id else None
 
-    push_run(
-        config,
-        run=run,
-        project_identifier=project.identifier,
-        project_kind=project.kind,
-        report_markdown=report_markdown,
-        assessment=assessment,
-    )
+    try:
+        push_run(
+            config,
+            run=run,
+            project_identifier=project.identifier,
+            project_kind=project.kind,
+            report_markdown=report_markdown,
+            assessment=assessment,
+            identity=identity,
+            timeout=timeout,
+        )
+    except CapabilityUnsupportedError:
+        raise
+    except CloudError as exc:
+        repo.record_sync_failure(
+            run_uuid,
+            error=redact_secret(str(exc), config.api_key),
+            next_sync_at=compute_next_retry_at(run.sync_attempts),
+        )
+        raise
     repo.mark_run_synced(run_uuid)
+
+
+def flush_outbox(
+    repo: RunRepository,
+    *,
+    time_budget_seconds: float = 2.0,
+    max_runs: int = 10,
+) -> OutboxFlushSummary:
+    """Opportunistically push ready queued runs within `time_budget_seconds`.
+
+    Skips without touching the network when nothing is queued, and never raises (#241).
+    """
+    try:
+        config = load_cloud_config()
+    except CloudError as exc:
+        return OutboxFlushSummary(
+            attempted=0, synced=0, failed=0, state="refused", error=redact_secret(str(exc))
+        )
+    if config is None:
+        return OutboxFlushSummary(attempted=0, synced=0, failed=0, state="local_only")
+
+    candidate_runs = repo.list_unsynced_runs(
+        limit=max_runs,
+        include_all_outcomes=True,
+        respect_backoff=True,
+    )
+    if not candidate_runs:
+        return OutboxFlushSummary(attempted=0, synced=0, failed=0, state="synced")
+
+    deadline = time.monotonic() + max(0.2, float(time_budget_seconds))
+    try:
+        identity = whoami(config, timeout=max(0.2, deadline - time.monotonic()))
+    except CloudError as exc:
+        return OutboxFlushSummary(
+            attempted=0,
+            synced=0,
+            failed=0,
+            state="queued",
+            error=redact_secret(str(exc), config.api_key),
+        )
+    if identity.get("scope") != "ingest":
+        return OutboxFlushSummary(
+            attempted=0,
+            synced=0,
+            failed=0,
+            state="refused",
+            error="Sync refused: key scope is not ingest.",
+        )
+
+    supports_all = portal_supports_all_outcomes(identity)
+    runs = (
+        candidate_runs
+        if supports_all
+        else repo.list_unsynced_runs(limit=max_runs, include_all_outcomes=False, respect_backoff=True)
+    )
+    attempted = 0
+    synced = 0
+    failed = 0
+    last_err: str | None = None
+    for run in runs:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        attempted += 1
+        try:
+            sync_run(repo, run.run_uuid, config, identity=identity, timeout=remaining)
+            synced += 1
+        except CapabilityUnsupportedError:
+            continue
+        except (CloudError, ValueError) as exc:
+            failed += 1
+            last_err = redact_secret(str(exc), config.api_key)
+    state = "queued" if failed > 0 else "synced"
+    return OutboxFlushSummary(attempted=attempted, synced=synced, failed=failed, state=state, error=last_err)
