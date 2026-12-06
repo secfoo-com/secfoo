@@ -193,3 +193,43 @@ def test_outbox_retry_backoff_redaction_env_key_and_local_mode(
         assert time.monotonic() - started < 1.5
         assert (synced_1, failed_1) == (1, 0)
         assert repo.get_run(run_uuid).cloud_synced_at is not None
+
+
+def test_execute_runs_flushes_outbox_and_sets_cli_trigger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from secfoo import runner as runner_mod
+    from secfoo.agents.base import AgentResult
+
+    flushed: list[int] = []
+    monkeypatch.setattr(cloud, "flush_outbox", lambda _repo: flushed.append(1) or (0, 0))
+    monkeypatch.setattr(runner_mod, "_try_cloud_sync", lambda _repo, _uid: {"state": "local_only", "error": None})
+    monkeypatch.setattr(runner_mod, "ensure_store_dirs", lambda: None)
+
+    class _FakeAdapter:
+        def run(self, prompt, *, workdir, timeout=None, prev_commit=None):
+            return AgentResult(
+                agent="claude",
+                exit_code=0,
+                stdout="",
+                stderr="",
+                duration_seconds=0.1,
+                timed_out=False,
+                status="success",
+                raw_report="# Summary\n\n**Overall risk rating:** Low\n\nNo findings.\n",
+            )
+
+    monkeypatch.setattr(runner_mod, "get_adapter", lambda _name: _FakeAdapter())
+    target = tmp_path / "app"
+    target.mkdir()
+    (target / "main.py").write_text("print('hi')\n", encoding="utf-8")
+
+    with RunRepository(db_path=tmp_path / "db.sqlite") as repo:
+        outcomes = runner_mod.execute_runs(
+            skill_ids=["sast"],
+            target=str(target),
+            confluence_urls=[],
+            agent_id="claude",
+            repo=repo,
+        )
+        assert flushed == [1]
+        rec = repo.get_run(outcomes[0].run_uuid)
+        assert rec is not None and rec.trigger == {"source": "cli", "event": "manual"}

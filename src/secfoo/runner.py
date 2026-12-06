@@ -616,6 +616,7 @@ def _run_single_skill(
     stack: Stack | None = None,
     model: str | None = None,
     max_input_tokens: int | None = None,
+    trigger: dict[str, object] | None = None,
 ) -> RunOutcome:
     skill = load_skill(skill_id)
     memory_enabled = memory.is_active_for_agent(agent_id)
@@ -644,6 +645,7 @@ def _run_single_skill(
             skill_version=skill.version,
             skill_source=skill.source_label,
             skill_sha256=skill.sha256 or None,
+            trigger=trigger,
         )
         started = time.monotonic()
 
@@ -869,6 +871,7 @@ def execute_runs(
     project_id: int | None = None,
     project_display_name: str | None = None,
     assessment_application_id: str | None = None,
+    trigger: dict[str, object] | None = None,
 ) -> list[RunOutcome]:
     """Run each skill in `skill_ids` concurrently against `agent_id`.
 
@@ -919,6 +922,8 @@ def execute_runs(
     ensure_store_dirs()
     owns_repo = repo is None
     repo = repo or RunRepository()
+    cloud.flush_outbox(repo)
+    effective_trigger = trigger if trigger is not None else {"source": "cli", "event": "manual"}
     try:
         resolved = resolve_target(target)
         if project_id is None:
@@ -990,6 +995,7 @@ def execute_runs(
                         exclude_paths=exclude_paths,
                         changed_files=scoped_files,
                         stack=stack,
+                        trigger=effective_trigger,
                     )
                     for skill_id in skill_ids
                 ]
