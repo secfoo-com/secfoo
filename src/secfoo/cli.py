@@ -348,7 +348,7 @@ def run(
         "SharePoint, Notion, Google Docs) or a local Markdown, text, PDF, DOCX or PPTX file or "
         "folder. Repeatable, and added on top of [defaults].context in ~/.secfoo/config.toml.",
     )] = None,
-    agent: AgentId | None = typer.Option(
+    agent: str | None = typer.Option(
         None,
         "--agent",
         "-a",
@@ -549,37 +549,47 @@ def run(
 
     if agent is None:
         if file_defaults.agent:
-            agent = AgentId(file_defaults.agent)
+            agent_id = AgentId(file_defaults.agent).value
         else:
             # First run, no config: use whatever the user already has instead
             # of insisting on claude -- an installed agent CLI, or the `api`
             # agent when a provider key is already in the environment.
-            agent = _detect_agent()
-            how = "an API key is set" if agent is AgentId.API else "found on PATH"
+            detected = _detect_agent()
+            how = "an API key is set" if detected is AgentId.API else "found on PATH"
             (err_console if json_output else console).print(
-                f"Using agent [bold]{agent.value}[/] ({how}); pass --agent or set "
+                f"Using agent [bold]{detected.value}[/] ({how}); pass --agent or set "
                 "[defaults].agent in ~/.secfoo/config.toml to choose another."
             )
+            agent_id = detected.value
+    elif agent == "fake" and os.environ.get("SECFOO_FAKE_AGENT") == "1":
+        agent_id = "fake"
+    else:
+        try:
+            agent_id = AgentId(agent).value
+        except ValueError:
+            valid = ", ".join(a.value for a in AgentId)
+            err_console.print(f"[red]Error:[/] Invalid value for '--agent' / '-a': {agent!r} is not one of {valid}.")
+            raise typer.Exit(code=2) from None
     if model is not None and not model.strip():
         err_console.print("[red]Error:[/] --model must be a non-empty string")
         raise typer.Exit(code=1)
 
-    adapter_instance = get_adapter(agent.value)
+    adapter_instance = get_adapter(agent_id)
     resolved_models: dict[str, str | None] = {}
     cached_available_models = None
     for s_id in skill_ids:
         chosen_model, model_source = resolve_model(
-            file_config, agent_id=agent.value, skill_id=s_id, cli_model=model
+            file_config, agent_id=agent_id, skill_id=s_id, cli_model=model
         )
         if chosen_model is not None:
             if not adapter_instance.accepts_model():
                 if model_source in {"cli", "agent", "agent_skill"}:
                     err_console.print(
-                        f"[red]Error:[/] Agent {agent.value!r} does not support model selection."
+                        f"[red]Error:[/] Agent {agent_id!r} does not support model selection."
                     )
                     raise typer.Exit(code=1)
                 (err_console if json_output else console).print(
-                    f"[yellow]Warning:[/] Agent {agent.value!r} does not support model selection; "
+                    f"[yellow]Warning:[/] Agent {agent_id!r} does not support model selection; "
                     f"ignoring skill default {chosen_model!r}."
                 )
                 chosen_model = None
@@ -587,7 +597,7 @@ def run(
                 if cached_available_models is None:
                     cached_available_models = discover_models(adapter_instance)
                 validation = validate_model_selection(
-                    agent.value,
+                    agent_id,
                     chosen_model,
                     models=cached_available_models,
                     supports_model=adapter_instance.accepts_model(),
@@ -602,7 +612,7 @@ def run(
     unique_models = set(resolved_models.values())
     uniform_model = next(iter(unique_models)) if len(unique_models) == 1 else model
     if max_input_tokens is None:
-        max_input_tokens = file_config.agent_max_input_tokens.get(agent.value)
+        max_input_tokens = file_config.agent_max_input_tokens.get(agent_id)
     if depth is None:
         depth = DepthId(file_defaults.depth) if file_defaults.depth else DepthId.QUICK
     if timeout is None:
@@ -665,9 +675,9 @@ def run(
 
     def handle_start(skill_name: str) -> None:
         if live_progress:
-            task_ids[skill_name] = progress.add_task(f"Running [bold]{skill_name}[/] via {agent.value}...", total=None)
+            task_ids[skill_name] = progress.add_task(f"Running [bold]{skill_name}[/] via {agent_id}...", total=None)
         elif not json_output:
-            console.print(f"Running {skill_name} via {agent.value}...")
+            console.print(f"Running {skill_name} via {agent_id}...")
 
     def handle_complete(skill_name: str, result_status: str) -> None:
         if not live_progress:
@@ -693,7 +703,7 @@ def run(
                 "confluence_urls": run_context.confluence_urls,
                 "context_sources": run_context.sources,
                 "mcp_servers": file_config.mcp_servers,
-                "agent_id": agent.value,
+                "agent_id": agent_id,
                 "model": uniform_model,
                 "max_input_tokens": max_input_tokens,
                 "depth": depth.value,
@@ -774,7 +784,7 @@ def run(
 
     if json_output:
         document = {
-            "agent": agent.value,
+            "agent": agent_id,
             "depth": depth.value,
             "runs": [
                 {

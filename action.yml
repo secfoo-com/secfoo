@@ -97,6 +97,15 @@ inputs:
       Path to a JSON baseline file (e.g. .secfoo/baseline.json). Active entries
       are excluded from --fail-on and tagged baselineState: unchanged in SARIF.
     default: ""
+  comment:
+    description: >-
+      Post or update a single sticky PR comment (<!-- secfoo -->) on
+      pull_request events (requires pull-requests: write). Never fails the job
+      if posting is not permitted (e.g. fork PRs).
+    default: "true"
+  cache:
+    description: "Restore and save ~/.secfoo between CI runs with actions/cache."
+    default: "true"
 
 outputs:
   exit-code:
@@ -131,6 +140,15 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
 
+    - name: Restore secfoo store cache
+      if: inputs.cache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.secfoo
+        key: ${{ runner.os }}-secfoo-${{ github.repository }}-${{ github.ref_name }}
+        restore-keys: |
+          ${{ runner.os }}-secfoo-${{ github.repository }}-
+
     - name: Install secfoo
       shell: bash
       env:
@@ -138,7 +156,11 @@ runs:
       run: |
         set -euo pipefail
         python -m pip install --quiet --upgrade pip
-        python -m pip install --quiet "secfoo${SECFOO_VERSION:+==${SECFOO_VERSION}}"
+        if [ "$SECFOO_VERSION" = "local" ]; then
+          python -m pip install --quiet -e .
+        else
+          python -m pip install --quiet "secfoo${SECFOO_VERSION:+==${SECFOO_VERSION}}"
+        fi
         secfoo --help >/dev/null
 
     - name: Install agent CLI
@@ -274,6 +296,92 @@ runs:
       with:
         sarif_file: ${{ inputs.sarif-file }}
         category: ${{ inputs.sarif-category }}
+
+    - name: Post sticky PR comment
+      if: inputs.comment == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        IN_RESULT_FILE: ${{ inputs.result-file }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+        SERVER_URL: ${{ github.server_url }}
+      run: |
+        set +e
+        python - "$IN_RESULT_FILE" <<'PY'
+        import json, os, sys, urllib.error, urllib.request
+
+        marker = "<!-- secfoo -->"
+        token = os.environ.get("GH_TOKEN", "")
+        pr_number = os.environ.get("PR_NUMBER", "")
+        repo = os.environ.get("REPO", "")
+        if not (token and pr_number and repo):
+            print("::notice::Skipping secfoo PR comment (missing token or PR context).")
+            sys.exit(0)
+
+        try:
+            doc = json.load(open(sys.argv[1], encoding="utf-8"))
+        except Exception:
+            doc = {"runs": [], "gates": {}, "total_cost_usd": None}
+
+        lines = [
+            marker,
+            "## secfoo security review",
+            "",
+            "| Skill | Status | C / H / M / L | Cost |",
+            "|---|---|---|---|",
+        ]
+        for r in doc.get("runs", []):
+            s = r.get("severity", {})
+            cost = r.get("cost_usd")
+            cost_str = "-" if cost is None else f"${cost:.2f}"
+            lines.append(
+                f"| {r.get('skill_name', r.get('skill_id', ''))} | {r.get('status', '')} | "
+                f"{s.get('critical', 0)} / {s.get('high', 0)} / {s.get('medium', 0)} / {s.get('low', 0)} | {cost_str} |"
+            )
+        gates = doc.get("gates") or {}
+        for key, label in (("findings", "Findings gate"), ("cost", "Cost gate")):
+            g = gates.get(key)
+            if isinstance(g, dict):
+                lines.append(f"\n**{label}:** {'passed' if g.get('passed') else 'FAILED'}")
+        total_cost = doc.get("total_cost_usd")
+        if total_cost is not None:
+            lines.append(f"\n**Total agent cost:** ${total_cost:.2f}")
+        server = os.environ.get("SERVER_URL", "https://github.com").rstrip("/")
+        lines.append(f"\n[View code-scanning alerts]({server}/{repo}/security/code-scanning)")
+        body = "\n".join(lines)
+
+        api = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "secfoo-action",
+        }
+        try:
+            req = urllib.request.Request(f"{api}/repos/{repo}/issues/{pr_number}/comments?per_page=100", headers=headers)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                comments = json.loads(resp.read().decode("utf-8"))
+            existing_id = next((c["id"] for c in comments if marker in (c.get("body") or "")), None)
+            payload = json.dumps({"body": body}).encode("utf-8")
+            if existing_id:
+                req2 = urllib.request.Request(
+                    f"{api}/repos/{repo}/issues/comments/{existing_id}",
+                    data=payload,
+                    headers={**headers, "Content-Type": "application/json"},
+                    method="PATCH",
+                )
+            else:
+                req2 = urllib.request.Request(
+                    f"{api}/repos/{repo}/issues/{pr_number}/comments",
+                    data=payload,
+                    headers={**headers, "Content-Type": "application/json"},
+                    method="POST",
+                )
+            with urllib.request.urlopen(req2, timeout=15):
+                pass
+        except Exception as exc:
+            print(f"::notice::Could not post secfoo PR comment (non-fatal): {exc}")
+        PY
 
     - name: Apply secfoo's exit code
       if: steps.scan.outputs.exit-code != '0'
