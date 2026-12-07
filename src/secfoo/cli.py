@@ -134,8 +134,8 @@ def _now_iso() -> str:
 
 def _validate_date(value: str | None) -> str | None:
     """Typer callback for the `--expires-at` / `--discovered-at` style
-    options that are documented as YYYY-MM-DD: rejects anything that
-    doesn't parse as that shape at input time.
+    options that are documented as YYYY-MM-DD: rejects anything that isn't
+    exactly that shape at input time.
 
     Without this, an unparseable value (a typo, a different format) was
     accepted and stored as-is, then silently ignored by every downstream
@@ -148,9 +148,14 @@ def _validate_date(value: str | None) -> str | None:
     if value is None:
         return None
     try:
-        date.fromisoformat(value)
+        parsed = date.fromisoformat(value)
     except ValueError:
-        raise typer.BadParameter(f"'{value}' is not a valid date -- expected YYYY-MM-DD.") from None
+        parsed = None
+    if parsed is None or parsed.isoformat() != value:
+        # 3.11+ fromisoformat() also accepts basic ("20261201") and ISO-week
+        # forms. Stored verbatim, those break the string comparisons the cost
+        # filter and exception expiry use against full ISO timestamps.
+        raise typer.BadParameter(f"'{value}' is not a valid date -- expected YYYY-MM-DD.")
     return value
 
 

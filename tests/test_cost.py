@@ -140,6 +140,17 @@ def test_cost_command_rejects_bad_since_date(db):
     assert result.exit_code != 0
 
 
+def test_cost_command_rejects_non_yyyy_mm_dd_since_date(db):
+    _seed(agent_id="api", cost=0.5)
+    # Python 3.11+ date.fromisoformat() also accepts "20261201". Storing that
+    # verbatim makes `started_at >= "20261201"` false for every ISO
+    # timestamp, so the command reported no spend instead of rejecting input
+    # that does not match the documented shape.
+    result = runner.invoke(app, ["cost", "--since", "20261201"])
+    assert result.exit_code != 0
+    assert "not a valid date" in result.output
+
+
 def test_cost_command_empty_store(db):
     result = runner.invoke(app, ["cost", "--by", "project"])
     assert result.exit_code == 0
