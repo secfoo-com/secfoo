@@ -293,3 +293,42 @@ def test_automations_enable_disable_idempotent_dry_run_and_cli(tmp_path: Path):
     res = runner.invoke(app, ["automations", "list"])
     assert res.exit_code == 0
     assert "commit-guard" in res.output
+
+
+def test_detached_run_passes_changed_files_as_a_file_the_cli_can_read(tmp_path: Path):
+    # `secfoo run --changed-files` takes a FILE of newline-separated paths; a
+    # comma-joined string makes every scoped hook fail with ChangedScopeError.
+    from secfoo.automations.engine import _build_detached_run_argv
+    from secfoo.targets.diff import load_changed_files
+
+    project = tmp_path / "proj"
+    (project / "src").mkdir(parents=True)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    recipe = load_recipes()["secret-on-edit"]
+
+    argv = _build_detached_run_argv(
+        recipe,
+        str(project),
+        [str(project / "src" / "app.py"), "README.md"],
+        "claude",
+        work_dir=work_dir,
+    )
+
+    value = Path(argv[argv.index("--changed-files") + 1])
+    assert value.parent == work_dir and value.is_file()
+    # Absolute host paths become relative to the scan target, matching finding paths.
+    assert load_changed_files(value) == ["src/app.py", "README.md"]
+
+
+def test_hook_writes_a_block_reason_to_stderr_on_exit_2(monkeypatch: pytest.MonkeyPatch):
+    # Claude-style hosts (Claude Code, Devin, Droid, Kiro) read the reason for an
+    # exit-2 block from stderr; on stdout the agent is blocked without knowing why.
+    monkeypatch.setattr(
+        "secfoo.automations.engine.execute_hook",
+        lambda *a, **k: ("secfoo: blocked, secret found in config.py", 2, None),
+    )
+    res = CliRunner().invoke(app, ["hook", "commit-guard", "--host", "droid"], input="{}")
+    assert res.exit_code == 2
+    assert "secret found" in res.stderr
+    assert "secret found" not in res.stdout

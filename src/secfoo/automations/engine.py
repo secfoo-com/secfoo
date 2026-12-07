@@ -203,7 +203,36 @@ def _default_delegate_runner(
     return _evaluate_outcomes(outcomes, recipe, changed_files)
 
 
-def _build_detached_run_argv(recipe: Recipe, cwd: str, changed_files: list[str], agent_id: str) -> list[str]:
+def _write_changed_files_list(changed_files: list[str], cwd: str, work_dir: Path) -> Path:
+    """Write `changed_files` one per line for `secfoo run --changed-files <file>`.
+
+    `--changed-files` takes a file of newline-separated paths, not the paths
+    themselves. Hosts often report absolute paths, while findings are relative
+    to the scan target, so paths under `cwd` are made relative to it.
+    """
+    root = Path(cwd or ".").resolve()
+    lines: list[str] = []
+    for raw in changed_files:
+        candidate = Path(raw)
+        if candidate.is_absolute():
+            try:
+                candidate = candidate.resolve().relative_to(root)
+            except ValueError:
+                pass
+        lines.append(candidate.as_posix())
+    list_path = work_dir / "changed-files.txt"
+    list_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return list_path
+
+
+def _build_detached_run_argv(
+    recipe: Recipe,
+    cwd: str,
+    changed_files: list[str],
+    agent_id: str,
+    *,
+    work_dir: Path,
+) -> list[str]:
     argv = [
         sys.executable,
         "-m",
@@ -223,7 +252,7 @@ def _build_detached_run_argv(recipe: Recipe, cwd: str, changed_files: list[str],
     for skill in recipe.skills:
         argv.extend(["--skill", skill])
     if changed_files:
-        argv.extend(["--changed-files", ",".join(changed_files)])
+        argv.extend(["--changed-files", str(_write_changed_files_list(changed_files, cwd, work_dir))])
     return argv
 
 
@@ -261,7 +290,11 @@ def _spawn_background_scan(
     if not recipe.skills:
         return
     resolved = _resolve_hook_agent(recipe, agent_id)
-    _spawn_detached_process(_build_detached_run_argv(recipe, cwd, changed_files, resolved), stdout_target=subprocess.DEVNULL)
+    # The detached run outlives this process and reads the list at startup,
+    # so its directory is left for the OS temp cleaner.
+    work_dir = Path(tempfile.mkdtemp(prefix="secfoo-hook-bg-"))
+    argv = _build_detached_run_argv(recipe, cwd, changed_files, resolved, work_dir=work_dir)
+    _spawn_detached_process(argv, stdout_target=subprocess.DEVNULL)
 
 
 def _run_subprocess_with_budget(
@@ -284,7 +317,7 @@ def _run_subprocess_with_budget(
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="secfoo-hook-"))
     out_path = tmp_dir / "result.json"
-    argv = _build_detached_run_argv(recipe, cwd, changed_files, agent_id)
+    argv = _build_detached_run_argv(recipe, cwd, changed_files, agent_id, work_dir=tmp_dir)
     with out_path.open("wb") as out_handle:
         proc = _spawn_detached_process(argv, stdout_target=out_handle)
     if proc is None:
@@ -306,6 +339,7 @@ def _run_subprocess_with_budget(
     finally:
         try:
             out_path.unlink(missing_ok=True)
+            (tmp_dir / "changed-files.txt").unlink(missing_ok=True)
             tmp_dir.rmdir()
         except OSError:
             pass

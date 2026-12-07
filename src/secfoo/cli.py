@@ -3029,7 +3029,10 @@ def hook_cmd(
     if warning:
         err_console.print(f"[yellow]Warning:[/] {warning}")
     if stdout_text:
-        sys.stdout.write(stdout_text + "\n")
+        # Exit code 2 is the "block" signal for Claude-style hosts (Claude Code,
+        # Devin, Droid, Kiro), which read the reason from stderr, not stdout.
+        stream = sys.stderr if exit_code == 2 else sys.stdout
+        stream.write(stdout_text + "\n")
     raise typer.Exit(code=exit_code)
 
 
