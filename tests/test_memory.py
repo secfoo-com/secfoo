@@ -3,6 +3,7 @@ the account endpoints, and how a run picks all of it up."""
 
 from __future__ import annotations
 
+import http.client
 import json
 import stat
 import sys
@@ -303,6 +304,31 @@ def test_http_errors_surface_the_service_detail(monkeypatch):
 
     monkeypatch.setattr("secfoo.memory.urllib.request.urlopen", _fake)
     with pytest.raises(memory.MemoryServiceError, match="429: daily quota exhausted"):
+        memory.whoami(memory.MemoryConfig(api_key="k"))
+
+
+@pytest.mark.parametrize(
+    "error",
+    [TimeoutError("timed out"), ConnectionResetError("reset by peer"), http.client.IncompleteRead(b"{")],
+)
+def test_errors_urlopen_does_not_wrap_are_memory_service_errors(monkeypatch, error):
+    # urlopen raises these bare, not as URLError, once the request is sent.
+    def _fake(request, timeout=None):
+        raise error
+
+    monkeypatch.setattr("secfoo.memory.urllib.request.urlopen", _fake)
+    with pytest.raises(memory.MemoryServiceError, match="Could not reach secfoo-memory"):
+        memory.whoami(memory.MemoryConfig(api_key="k"))
+
+
+@pytest.mark.parametrize("body", [b"<html>Proxy login required</html>", b"\xff\xfe", b"[]"])
+def test_a_malformed_response_is_a_memory_service_error(monkeypatch, body):
+    class _RawResponse(_FakeResponse):
+        def __init__(self):
+            self._body = body
+
+    monkeypatch.setattr("secfoo.memory.urllib.request.urlopen", lambda request, timeout=None: _RawResponse())
+    with pytest.raises(memory.MemoryServiceError, match="not"):
         memory.whoami(memory.MemoryConfig(api_key="k"))
 
 
