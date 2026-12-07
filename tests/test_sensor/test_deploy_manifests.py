@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -101,9 +102,14 @@ def test_examples_and_dockerfiles_present_and_valid():
 
 def test_generated_sensor_commands_match_real_cli():
     runner = CliRunner()
-    help_res = runner.invoke(app, ["sensor", "run", "--help"])
+    help_res = runner.invoke(
+        app,
+        ["sensor", "run", "--help"],
+        env={"NO_COLOR": "1", "TERM": "dumb"},
+    )
     assert help_res.exit_code == 0, help_res.output
-    assert "--listen" in help_res.output
+    plain_help = re.sub(r"\x1b\[[0-9;]*m", "", help_res.output)
+    assert "--listen" in plain_help
 
     # Verify every generated manifest and example invokes `sensor run` (not `sensor serve`)
     for platform in SUPPORTED_PLATFORMS:
