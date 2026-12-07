@@ -3011,6 +3011,127 @@ def sensor_install(
     console.print(f"Wrote service manifest to {dest}")
 
 
+@sensor_app.command(name="manifest")
+def sensor_manifest(
+    platform: Annotated[str, typer.Option("--platform", help="kubernetes, ecs, cloud-run, compose, or systemd.")],
+    project: Annotated[str, typer.Option("--project", help="Project identifier as `secfoo run` recorded it.")],
+    app_name: Annotated[str, typer.Option("--app", help="Logical service/application name.")],
+    env_name: Annotated[str, typer.Option("--env", help="Deployment environment (e.g. prod, staging).")] = "prod",
+    server: Annotated[str, typer.Option("--server", help="Secfoo server URL.")] = "https://app.secfoo.com",
+) -> None:
+    """Print an opt-in sidecar / service deployment snippet for your platform (#71)."""
+    from secfoo.sensor.manifest import generate_manifest
+
+    try:
+        rendered = generate_manifest(
+            platform=platform,
+            project=project,
+            app=app_name,
+            env=env_name,
+            server=server,
+        )
+    except ValueError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=2) from None
+    typer.echo(rendered, nl=False)
+
+
+@app.command(name="hook")
+def hook_cmd(
+    recipe: Annotated[str, typer.Argument(help="Automation recipe id (e.g. commit-guard).")],
+    host: Annotated[str, typer.Option("--host", help="Host AI tool name (claude, cursor, copilot, gemini, ...).")] = "claude",
+    agent: Annotated[str | None, typer.Option("--agent", "-a", help="Override agent adapter (defaults to recipe or config default).")] = None,
+) -> None:
+    """Single tested hook entrypoint for AI coding tools (#242)."""
+    import sys
+
+    from secfoo.automations.engine import execute_hook
+
+    stdin_text = sys.stdin.read() if not sys.stdin.isatty() else ""
+    stdout_text, exit_code, warning = execute_hook(
+        recipe, declared_host=host, stdin_text=stdin_text, agent_override=agent
+    )
+    if warning:
+        err_console.print(f"[yellow]Warning:[/] {warning}")
+    if stdout_text:
+        # Exit code 2 is the "block" signal for Claude-style hosts (Claude Code,
+        # Devin, Droid, Kiro), which read the reason from stderr, not stdout.
+        stream = sys.stderr if exit_code == 2 else sys.stdout
+        stream.write(stdout_text + "\n")
+    raise typer.Exit(code=exit_code)
+
+
+automations_app = typer.Typer(name="automations", help="Manage Secfoo hook recipes for AI coding tools (#242).")
+app.add_typer(automations_app, name="automations")
+
+
+@automations_app.command(name="list")
+def automations_list() -> None:
+    """List built-in and user automation recipes."""
+    from secfoo.automations.recipes import load_recipes
+
+    for recipe in load_recipes().values():
+        console.print(f"[bold]{recipe.id}[/] (v{recipe.version}) [{', '.join(recipe.events)}] - {recipe.description}")
+
+
+@automations_app.command(name="enable")
+def automations_enable(
+    recipe: Annotated[str, typer.Argument(help="Recipe id to enable.")],
+    host: Annotated[str, typer.Option("--host", help="Target AI tool host.")] = "claude",
+    project_dir: Annotated[Path, typer.Option("--project-dir", help="Project root containing host config.")] = Path("."),
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Preview without modifying files.")] = False,
+) -> None:
+    """Enable an automation recipe for a host tool (idempotent)."""
+    from secfoo.automations.manager import enable_recipe
+
+    res = enable_recipe(recipe, host=host, project_dir=project_dir, dry_run=dry_run)
+    console.print(f"{res.action}: {res.recipe_id} for {res.host} ({res.config_path})")
+
+
+@automations_app.command(name="disable")
+def automations_disable(
+    recipe: Annotated[str, typer.Argument(help="Recipe id to disable.")],
+    host: Annotated[str, typer.Option("--host", help="Target AI tool host.")] = "claude",
+    project_dir: Annotated[Path, typer.Option("--project-dir", help="Project root containing host config.")] = Path("."),
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Preview without modifying files.")] = False,
+) -> None:
+    """Disable an automation recipe for a host tool (idempotent)."""
+    from secfoo.automations.manager import disable_recipe
+
+    res = disable_recipe(recipe, host=host, project_dir=project_dir, dry_run=dry_run)
+    console.print(f"{res.action}: {res.recipe_id} for {res.host} ({res.config_path})")
+
+
+@automations_app.command(name="status")
+def automations_status(
+    project_dir: Annotated[Path, typer.Option("--project-dir", help="Project root to inspect.")] = Path("."),
+) -> None:
+    """Show enabled secfoo hook automations in this project."""
+    from secfoo.automations.manager import status_automations
+
+    entries = status_automations(project_dir)
+    if not entries:
+        console.print("No secfoo automations enabled.")
+        return
+    for item in entries:
+        console.print(f"{item['host']} ({item['event']}): {item['path']}")
+
+
+@automations_app.command(name="doctor")
+def automations_doctor(
+    project_dir: Annotated[Path, typer.Option("--project-dir", help="Project root to validate.")] = Path("."),
+) -> None:
+    """Validate host hook configuration files."""
+    from secfoo.automations.manager import doctor_automations
+
+    issues = doctor_automations(project_dir)
+    if issues:
+        for issue in issues:
+            err_console.print(f"[red]Error:[/] {issue}")
+        raise typer.Exit(code=1)
+    console.print("All automation configs look healthy.")
+
+
 _SITECUSTOMIZE = """\
 # Written by `secfoo instrument` (#55): starts the secfoo runtime probe in
 # every Python process of the wrapped command. Inert unless SECFOO_SENSOR=1.

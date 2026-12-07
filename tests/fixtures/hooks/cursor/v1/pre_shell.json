@@ -1,0 +1,10 @@
+{
+  "session_id": "cursor-sess-1",
+  "cwd": "/workspace/app",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "git commit -m 'feat: cursor'"
+  },
+  "loop_count": 0
+}

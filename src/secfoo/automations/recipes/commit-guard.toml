@@ -1,0 +1,12 @@
+id = "commit-guard"
+version = 1
+description = "Scan staged changes for secrets and high-risk code before committing or pushing."
+skills = ["secret-scanning", "sast"]
+events = ["pre_shell"]
+shell_match = '^\s*(git\s+(commit|push)|gh\s+pr\s+create)\b'
+scope = "staged"
+blocking = true
+fail_on = "high"
+budget_seconds = 120
+max_cost = 0.50
+default_mode = "delegate"
