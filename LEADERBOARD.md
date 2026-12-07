@@ -1,14 +1,14 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-12-06 20:28:00 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-12-07 08:01:57 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
 | # | Contributor | Points | Level | Hard | Medium | Low | Merged PRs |
 |---:|---|---:|---|---:|---:|---:|---:|
-| 1 | [@karthickmk2001](https://github.com/karthickmk2001) | **88** | Silver | 4 | 7 | 2 | 20 |
-| 2 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **74** | Silver | 5 | 4 | 0 | 10 |
-| 3 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | **56** | Silver | 5 | 1 | 0 | 7 |
+| 1 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | **88** | Silver | 7 | 3 | 0 | 11 |
+| 2 | [@karthickmk2001](https://github.com/karthickmk2001) | **88** | Silver | 4 | 7 | 2 | 20 |
+| 3 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **74** | Silver | 5 | 4 | 0 | 10 |
 | 4 | [@aaas72](https://github.com/aaas72) | **28** | Bronze | 1 | 3 | 0 | 4 |
 | 5 | [@kushaldave002](https://github.com/kushaldave002) | **18** | — | 0 | 3 | 0 | 3 |
 | 6 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 5 |
@@ -49,6 +49,10 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#292](https://github.com/secfoo-com/secfoo/pull/292) | [#108](https://github.com/secfoo-com/secfoo/issues/108) Prove the GitHub Action end to end: self-test workflow, sticky PR comment, cached store | medium | +6 |
+| 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#283](https://github.com/secfoo-com/secfoo/pull/283) | [#227](https://github.com/secfoo-com/secfoo/issues/227) Plugins for other agent platforms: MCP Registry, VS Code/Copilot, Gemini CLI, Codex, Windsurf, Zed, JetBrains and more | medium | +6 |
+| 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#278](https://github.com/secfoo-com/secfoo/pull/278) | [#241](https://github.com/secfoo-com/secfoo/issues/241) Automation runs always report back: trigger provenance, every outcome (not just success), offline queue, env-var key | hard | +10 |
+| 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#280](https://github.com/secfoo-com/secfoo/pull/280) | [#67](https://github.com/secfoo-com/secfoo/issues/67) Standalone runtime sensor (`secfoo sensor`) as sidecar or host daemon | hard | +10 |
 | 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#282](https://github.com/secfoo-com/secfoo/pull/282) | [#74](https://github.com/secfoo-com/secfoo/issues/74) JVM probe (`-javaagent`): Java, Kotlin, Scala | hard | +10 |
 | 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#279](https://github.com/secfoo-com/secfoo/pull/279) | [#75](https://github.com/secfoo-com/secfoo/issues/75) .NET probe: startup hook + CLR profiler | hard | +10 |
 | 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#284](https://github.com/secfoo-com/secfoo/pull/284) | [#124](https://github.com/secfoo-com/secfoo/issues/124) MCP for every CLI agent: `secfoo mcp sync` for Codex, Copilot, OpenCode, Droid and Devin, and per-run scoping where the CLI allows it | medium | +6 |
@@ -70,10 +74,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-11-26 | [@niharika3715](https://github.com/niharika3715) | [#200](https://github.com/secfoo-com/secfoo/pull/200) | [#173](https://github.com/secfoo-com/secfoo/issues/173) CI example: Azure Pipelines (examples/ci + docs/CI.md) | low | +3 |
 | 2026-11-26 | [@Labu1](https://github.com/Labu1) | [#199](https://github.com/secfoo-com/secfoo/pull/199) | [#172](https://github.com/secfoo-com/secfoo/issues/172) CI example: Bitbucket Pipelines (examples/ci + docs/CI.md) | low | +3 |
 | 2026-11-26 | [@Labu1](https://github.com/Labu1) | [#198](https://github.com/secfoo-com/secfoo/pull/198) | [#165](https://github.com/secfoo-com/secfoo/issues/165) Lint: apply ruff's safe autofixes (98 errors: Optional[X], import order, unused noqa) | low | +3 |
-| 2026-11-26 | [@AyhamJo7](https://github.com/AyhamJo7) | [#196](https://github.com/secfoo-com/secfoo/pull/196) | [#168](https://github.com/secfoo-com/secfoo/issues/168) Lint: fix error-handling ruff findings in src/ (blind except, try/except/pass, subprocess check) | low | +3 |
-| 2026-11-25 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | [#194](https://github.com/secfoo-com/secfoo/pull/194) | [#167](https://github.com/secfoo-com/secfoo/issues/167) Lint: fix the 17 ruff errors in tests/ (unused variables, nested with, dict()) | low | +3 |
-| 2026-11-22 | [@aaas72](https://github.com/aaas72) | [#191](https://github.com/secfoo-com/secfoo/pull/191) | [#113](https://github.com/secfoo-com/secfoo/issues/113) Bug: sensor test fails on macOS; CI only runs on Ubuntu. Add macOS and Windows to the matrix and fix what breaks | medium | +6 |
-| 2026-11-21 | [@aaas72](https://github.com/aaas72) | [#189](https://github.com/secfoo-com/secfoo/pull/189) | [#118](https://github.com/secfoo-com/secfoo/issues/118) Security review of the local dashboard: CSRF on state-changing routes, DNS rebinding, and an XSS regression suite | hard | +10 |
 
 ## Needs a difficulty label
 
