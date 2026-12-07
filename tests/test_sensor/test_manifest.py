@@ -102,3 +102,33 @@ def test_runtime_docs_cover_required_sections():
         assert heading in doc
     for env_var in ("SECFOO_SENSOR", "SECFOO_SENSOR_ADDR", "SECFOO_EVENTS_OUT", "SECFOO_WATCHLIST", "SECFOO_API_KEY_FILE"):
         assert env_var in doc
+
+
+def _secfoo_sensor_invocations(text: str) -> list[tuple[str, list[str]]]:
+    import re
+
+    found = []
+    for match in re.finditer(r"secfoo sensor ([a-z-]+)((?:\s+--[a-z-]+(?:[ =][^\s`\"\\]+)?)*)", text):
+        flags = re.findall(r"--[a-z-]+", match.group(2))
+        found.append((match.group(1), flags))
+    return found
+
+
+def test_every_secfoo_sensor_command_in_examples_and_generated_manifests_exists():
+    # Shipped examples must only call `secfoo sensor` subcommands and flags the
+    # CLI actually has (an earlier version called `install --platform` and
+    # `uninstall`, which don't exist).
+    from typer.main import get_command
+
+    sensor = get_command(app).commands["sensor"]
+    texts = [p.read_text(encoding="utf-8") for p in (ROOT / "examples" / "runtime").rglob("*") if p.is_file()]
+    texts.append((ROOT / "docs" / "RUNTIME.md").read_text(encoding="utf-8"))
+    texts.extend(generate_manifest(platform=p, project="acme/web", app="web", env="prod") for p in SUPPORTED_PLATFORMS)
+
+    invocations = [inv for text in texts for inv in _secfoo_sensor_invocations(text)]
+    assert invocations, "expected the examples to invoke `secfoo sensor`"
+    for sub, flags in invocations:
+        assert sub in sensor.commands, f"`secfoo sensor {sub}` does not exist"
+        known = {opt for param in sensor.commands[sub].params for opt in param.opts}
+        for flag in flags:
+            assert flag in known, f"`secfoo sensor {sub}` has no {flag} option"

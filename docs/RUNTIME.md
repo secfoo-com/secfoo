@@ -30,10 +30,12 @@ Every probe and deployment artifact is strictly opt-in:
 | **Python** | `PYTHONPATH=/opt/secfoo/probe/python` (`sitecustomize.py`) or `secfoo instrument` | Implemented (`secfoo.sensor`, Python 3.10–3.13) |
 | **Node.js** | `NODE_OPTIONS="--require /opt/secfoo/probe/node/index.js"` (CJS) or `--import /opt/secfoo/probe/node/register.mjs` (ESM) | Implemented (`npm/secfoo-sensor`, Node 18+ / ESM 20.6+) |
 | **JVM (Java/Kotlin/Scala)** | `JAVA_TOOL_OPTIONS="-javaagent:/opt/secfoo/probe/jvm/secfoo-agent.jar"` | Implemented (`jvm/secfoo-agent`, `#74`) |
-| **.NET** | `DOTNET_STARTUP_HOOKS` / `CORECLR_ENABLE_PROFILING=1` | Implemented (`dotnet/Secfoo.Probe`, `#75`) |
+| **.NET** | `DOTNET_STARTUP_HOOKS=/opt/secfoo/probe/dotnet/Secfoo.Probe.dll` | Implemented (`dotnet/Secfoo.Probe`, `#75`; startup hook only, no native CLR profiler yet) |
 | **Ruby** | `RUBYOPT="-r/opt/secfoo/probe/ruby/secfoo_probe"` | Implemented (`ruby/secfoo-probe`, `#77`) |
 | **PHP** | `auto_prepend_file` / PHP 8 observer extension | Implemented (`php/ext-secfoo`, `#78`) |
 | **Go / Rust / Native** | Out-of-process build-metadata inventory + Linux eBPF uprobes (`#76`) | Implemented (`go/secfoo-probe-go`, `#76`) |
+
+The `secfoo-probe` image built from `packaging/docker/Dockerfile.probe` ships the **Python** and **Node.js** probes only. For JVM, .NET, Ruby and PHP, build the probe from its directory in this repository and mount it at the path shown (for example the `secfoo-agent.jar` from `jvm/secfoo-agent` at `/opt/secfoo/probe/jvm/`).
 
 ---
 
