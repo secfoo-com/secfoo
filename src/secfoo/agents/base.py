@@ -188,7 +188,18 @@ class AgentAdapter(ABC):
             usage = self.extract_usage_from_stderr(stderr)
         return usage
 
-    def run(self, prompt: str, *, workdir: Path, timeout: int | None = None, prev_commit: str | None = None) -> AgentResult:  # Memory Bank: prev_commit passed through; CLI adapters ignore it.
+    def configure_automation_depth(self, depth: str) -> None:
+        """Pass `SECFOO_AUTOMATION_DEPTH` into nested CLI subprocesses (#242)."""
+        self._automation_env = {"SECFOO_AUTOMATION_DEPTH": depth}
+
+    def run(
+        self,
+        prompt: str,
+        *,
+        workdir: Path,
+        timeout: int | None = None,
+        prev_commit: str | None = None,
+    ) -> AgentResult:  # Memory Bank: prev_commit passed through; CLI adapters ignore it.
         if not self.is_available():
             return AgentResult(
                 agent=self.name,
@@ -213,6 +224,7 @@ class AgentAdapter(ABC):
         # can kill the whole process tree via _kill_process_tree() -- see
         # its docstring for why subprocess.run's own timeout handling isn't
         # enough on its own.
+        merged_env = {**self.extra_env, **getattr(self, "_automation_env", {})}
         try:
             proc = subprocess.Popen(
                 cmd,
@@ -228,7 +240,7 @@ class AgentAdapter(ABC):
                 encoding="utf-8",
                 errors="replace",
                 start_new_session=True,
-                **({"env": {**os.environ, **self.extra_env}} if self.extra_env else {}),
+                **({"env": {**os.environ, **merged_env}} if merged_env else {}),
             )
         except OSError as exc:
             return AgentResult(

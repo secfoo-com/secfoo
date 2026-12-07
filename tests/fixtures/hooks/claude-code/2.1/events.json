@@ -1,0 +1,61 @@
+{
+  "_meta": {
+    "cli_version": "2.1.273",
+    "recorded_at": "2026-12-06T14:01:00Z",
+    "captured_events": ["session_start", "session_end"],
+    "note": "SessionStart and SessionEnd captured live from claude 2.1.273 with local paths redacted; PreToolUse/PostToolUse/Stop follow the Claude Code 2.1 hook stdin schema (local OAuth session expired before LLM tool turns)."
+  },
+  "pre_tool_use": {
+    "session_id": "2d086f6f-47bf-4498-92bd-bc36888b0096",
+    "transcript_path": "~/.claude/projects/example-repo/2d086f6f-47bf-4498-92bd-bc36888b0096.jsonl",
+    "cwd": "/tmp/example-repo",
+    "permission_mode": "default",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git commit -m \"feat: add auth\""
+    }
+  },
+  "post_tool_use": {
+    "session_id": "2d086f6f-47bf-4498-92bd-bc36888b0096",
+    "transcript_path": "~/.claude/projects/example-repo/2d086f6f-47bf-4498-92bd-bc36888b0096.jsonl",
+    "cwd": "/tmp/example-repo",
+    "permission_mode": "default",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "/tmp/example-repo/pyproject.toml"
+    }
+  },
+  "stop_first": {
+    "session_id": "2d086f6f-47bf-4498-92bd-bc36888b0096",
+    "transcript_path": "~/.claude/projects/example-repo/2d086f6f-47bf-4498-92bd-bc36888b0096.jsonl",
+    "cwd": "/tmp/example-repo",
+    "permission_mode": "default",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false
+  },
+  "stop_active": {
+    "session_id": "2d086f6f-47bf-4498-92bd-bc36888b0096",
+    "transcript_path": "~/.claude/projects/example-repo/2d086f6f-47bf-4498-92bd-bc36888b0096.jsonl",
+    "cwd": "/tmp/example-repo",
+    "permission_mode": "default",
+    "hook_event_name": "Stop",
+    "stop_hook_active": true
+  },
+  "session_start": {
+    "session_id": "2d086f6f-47bf-4498-92bd-bc36888b0096",
+    "transcript_path": "~/.claude/projects/example-repo/2d086f6f-47bf-4498-92bd-bc36888b0096.jsonl",
+    "cwd": "/tmp/example-repo",
+    "hook_event_name": "SessionStart",
+    "source": "startup"
+  },
+  "session_end": {
+    "session_id": "2d086f6f-47bf-4498-92bd-bc36888b0096",
+    "transcript_path": "~/.claude/projects/example-repo/2d086f6f-47bf-4498-92bd-bc36888b0096.jsonl",
+    "cwd": "/tmp/example-repo",
+    "prompt_id": "a67e11e8-1fd1-4ba0-9972-63c33e1392f6",
+    "hook_event_name": "SessionEnd",
+    "reason": "other"
+  }
+}

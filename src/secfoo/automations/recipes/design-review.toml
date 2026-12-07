@@ -1,0 +1,11 @@
+id = "design-review"
+version = 1
+description = "Run background threat modeling and architecture review after design doc, OpenAPI, or IaC edits."
+skills = ["threat-modeling", "security-architecture-review"]
+events = ["post_edit", "file_save"]
+scope = "paths:**/docs/**,**/*openapi*,**/*.tf,**/*.bicep,**/k8s/**,**/Dockerfile*"
+blocking = false
+fail_on = "high"
+budget_seconds = 240
+max_cost = 0.75
+default_mode = "delegate"

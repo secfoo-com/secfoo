@@ -532,14 +532,17 @@ class RunRepository:
         skill_source: str | None = None,
         skill_sha256: str | None = None,
         trigger: dict[str, object] | None = None,
+        status: str = "running",
     ) -> str:
+        if status not in {"pending", "running"}:
+            raise ValueError(f"Unsupported initial run status: {status!r}")
         run_uuid = str(uuid.uuid4())
         trigger_json = json.dumps(trigger) if trigger is not None else None
         self._conn.execute(
             "INSERT INTO runs (run_uuid, project_id, assessment_id, skill_id, skill_name, agent_id, "
             "confluence_urls, status, started_at, model, skill_version, skill_source, skill_sha256, trigger_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)",
-            (run_uuid, project_id, assessment_id, skill_id, skill_name, agent_id, json.dumps(confluence_urls), _now(),
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (run_uuid, project_id, assessment_id, skill_id, skill_name, agent_id, json.dumps(confluence_urls), status, _now(),
              model, skill_version, skill_source, skill_sha256, trigger_json),
         )
         self._conn.commit()
@@ -815,6 +818,42 @@ class RunRepository:
             params,
         ).fetchall()
         return [self._row_to_run(row) for row in rows]
+
+    def update_run_trigger(self, run_uuid: str, trigger: dict[str, object]) -> None:
+        """Update sanitized trigger metadata on an existing run (#242)."""
+        self._conn.execute(
+            "UPDATE runs SET trigger_json = ? WHERE run_uuid = ?",
+            (json.dumps(trigger), run_uuid),
+        )
+        self._conn.commit()
+
+    def mark_stale_host_runs_not_submitted(self, session_ref: str) -> list[str]:
+        """Mark pending host-mode runs from `session_ref` as `not_submitted` on session end (#242)."""
+        rows = self._conn.execute(
+            "SELECT run_uuid, trigger_json FROM runs WHERE status = 'pending'"
+        ).fetchall()
+        marked: list[str] = []
+        now = _now()
+        for row in rows:
+            raw_trig = row["trigger_json"]
+            if not raw_trig:
+                continue
+            try:
+                trig = json.loads(raw_trig)
+            except ValueError:
+                continue
+            if not isinstance(trig, dict):
+                continue
+            if trig.get("session_ref") == session_ref and trig.get("mode") == "host":
+                trig["decision"] = "not_submitted"
+                self._conn.execute(
+                    "UPDATE runs SET status = 'not_submitted', finished_at = ?, trigger_json = ? WHERE run_uuid = ?",
+                    (now, json.dumps(trig), row["run_uuid"]),
+                )
+                marked.append(str(row["run_uuid"]))
+        if marked:
+            self._conn.commit()
+        return marked
 
     def queued_sync_summary(self, *, include_outcomes: bool = True) -> dict[str, int]:
         """Count queued runs grouped by last_sync_error (#241)."""

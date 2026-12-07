@@ -27,12 +27,17 @@ Deliberately NOT passed:
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 from secfoo.agents.base import AgentAdapter, Usage
 from secfoo.agents.models import ModelInfo, fetch_anthropic_models
+from secfoo.config import STORE_DIR, write_private_text
 from secfoo.mcp import effective_servers, write_claude_mcp_config
 from secfoo.settings import load_config
+
+_logger = logging.getLogger(__name__)
+CLAUDE_NOHOOKS_PATH = STORE_DIR / "claude-nohooks.json"
 
 # Minimal read-only tool grant: the assessment only needs to read the
 # target and look at git history/diffs, never to edit anything.
@@ -133,6 +138,13 @@ class ClaudeAdapter(AgentAdapter):
             # every assessment (the Codex adapter's `--ephemeral`).
             "--no-session-persistence",
         ]
+        # #242: disable user/plugin hooks inside nested `claude -p` reviews.
+        nohooks_path = CLAUDE_NOHOOKS_PATH
+        try:
+            write_private_text(nohooks_path, '{"disableAllHooks": true}\n')
+            cmd += ["--settings", str(nohooks_path)]
+        except OSError as exc:
+            _logger.debug("could not write %s: %s", nohooks_path, exc)
         if mcp_config_path:
             cmd += ["--mcp-config", str(mcp_config_path)]
         return cmd

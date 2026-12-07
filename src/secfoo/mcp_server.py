@@ -222,6 +222,7 @@ def create_server(*, allowed_roots: Iterable[Path | str] | None = None) -> FastM
         target: str,
         report: str,
         assessment_application_id: str | None = None,
+        run_id: str | None = None,
         ctx: Context | None = None,
     ) -> dict[str, object]:
         """Validate a Markdown report produced by the host agent, store findings locally, and sync if enabled."""
@@ -274,17 +275,33 @@ def create_server(*, allowed_roots: Iterable[Path | str] | None = None) -> FastM
                     status="ready",
                 )
 
-            run_uuid = repo.create_run(
-                project_id=project_id,
-                skill_id=skill_obj.id,
-                skill_name=skill_obj.name,
-                agent_id=MCP_AGENT_ID,
-                confluence_urls=[],
-                assessment_id=assessment_id,
-                skill_version=skill_obj.version,
-                skill_source=skill_obj.source_label,
-                skill_sha256=skill_obj.sha256,
-            )
+            existing_run = repo.get_run(run_id) if run_id else None
+            if existing_run is not None:
+                run_uuid = existing_run.run_uuid
+                if existing_run.trigger:
+                    trig = dict(existing_run.trigger)
+                    trig["decision"] = "allowed"
+                    repo.update_run_trigger(run_uuid, trig)
+            else:
+                run_uuid = repo.create_run(
+                    project_id=project_id,
+                    skill_id=skill_obj.id,
+                    skill_name=skill_obj.name,
+                    agent_id=MCP_AGENT_ID,
+                    confluence_urls=[],
+                    assessment_id=assessment_id,
+                    skill_version=skill_obj.version,
+                    skill_source=skill_obj.source_label,
+                    skill_sha256=skill_obj.sha256,
+                    trigger={
+                        "source": "mcp",
+                        "host": None,
+                        "event": "manual",
+                        "mode": "host",
+                        "decision": "none",
+                        "session_ref": None,
+                    },
+                )
             rdir = run_dir(run_uuid)
             rdir.mkdir(parents=True, exist_ok=True)
             report_path = rdir / "report.md"

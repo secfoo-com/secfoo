@@ -1,0 +1,11 @@
+id = "dependency-watch"
+version = 1
+description = "Run background SCA reachability when package manifests or lockfiles change."
+skills = ["sca-reachability"]
+events = ["post_edit", "file_save"]
+scope = "paths:**/*lock*,**/package.json,**/pyproject.toml,**/requirements*.txt,**/Cargo.toml,**/go.mod,**/pom.xml,**/*.csproj"
+blocking = false
+fail_on = "high"
+budget_seconds = 180
+max_cost = 0.40
+default_mode = "delegate"

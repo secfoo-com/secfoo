@@ -22,6 +22,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from secfoo.__about__ import __version__
+from secfoo.automations.manager import generate_plugin_hooks_json
 from secfoo.skills.loader import Skill, load_all_skills
 from secfoo.skills.renderer import (
     OUTPUT_CONTRACT,
@@ -74,7 +75,7 @@ def render_skill_file(skill: Skill, *, host_label: str) -> str:
     return rendered.replace("\r\n", "\n")
 
 
-def expected_outputs(target: str) -> dict[Path, str]:
+def expected_outputs(target: str, *, include_hooks: bool = False) -> dict[Path, str]:
     """Return mapping of `{output_path: expected_content}` for existing/requested targets."""
     outputs: dict[Path, str] = {}
     skills = _builtin_skills()
@@ -82,6 +83,12 @@ def expected_outputs(target: str) -> dict[Path, str]:
         if target in ("all", name) and (skills_dir.parent.exists() or target == name):
             for skill in skills:
                 outputs[skills_dir / skill.id / "SKILL.md"] = render_skill_file(skill, host_label=host_label)
+            if name == "claude":
+                claude_hooks = skills_dir.parent / "hooks" / "hooks.json"
+                if include_hooks or claude_hooks.exists():
+                    outputs[claude_hooks] = (
+                        json.dumps(generate_plugin_hooks_json("claude-code", enabled=False), indent=2) + "\n"
+                    )
     return outputs
 
 
@@ -110,8 +117,8 @@ def _rel(path: Path) -> Path:
     return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
 
 
-def run(*, target: str = "all", check: bool = False, mcpb: bool = False, mcpb_out: Path | None = None) -> int:
-    outputs = expected_outputs(target)
+def run(*, target: str = "all", check: bool = False, mcpb: bool = False, mcpb_out: Path | None = None, include_hooks: bool = False) -> int:
+    outputs = expected_outputs(target, include_hooks=include_hooks)
     if check:
         drift: list[str] = []
         for path, expected in outputs.items():
@@ -149,9 +156,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--check", action="store_true", help="Exit non-zero if generated files are out of date.")
     parser.add_argument("--mcpb", action="store_true", help="Build Claude Desktop .mcpb bundle.")
+    parser.add_argument("--hooks", action="store_true", help="Also generate plugin hooks/hooks.json from recipes.")
     parser.add_argument("--mcpb-out", type=Path, default=None, help="Optional output path for .mcpb archive.")
     args = parser.parse_args(argv)
-    return run(target=args.target, check=args.check, mcpb=args.mcpb, mcpb_out=args.mcpb_out)
+    return run(target=args.target, check=args.check, mcpb=args.mcpb, mcpb_out=args.mcpb_out, include_hooks=args.hooks)
 
 
 if __name__ == "__main__":

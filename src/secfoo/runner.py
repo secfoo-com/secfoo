@@ -10,6 +10,7 @@ waiting on an external agent CLI, not local CPU work.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 import traceback
@@ -669,6 +670,10 @@ def _run_single_skill(
                 adapter.configure_max_input_tokens(max_input_tokens)
             # Memory Bank: look up the last successful commit so the adapter can diff and send only changed files.
             prev_commit = repo.get_last_commit(project_id=project_id, skill_id=skill.id)
+            raw_depth = (os.environ.get("SECFOO_AUTOMATION_DEPTH") or "0").strip()
+            nested_depth = str((int(raw_depth) if raw_depth.isdigit() else 0) + 1)
+            if hasattr(adapter, "configure_automation_depth"):
+                adapter.configure_automation_depth(nested_depth)
             result = adapter.run(prompt, workdir=target_ctx.local_path, timeout=timeout, prev_commit=prev_commit)
             # Memory Bank: capture HEAD SHA so future runs can diff against this baseline.
             target_commit = _git_head_commit(target_ctx.local_path)

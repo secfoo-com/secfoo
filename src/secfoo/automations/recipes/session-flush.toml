@@ -1,0 +1,11 @@
+id = "session-flush"
+version = 1
+description = "Flush queued portal reports and mark un-submitted host-mode runs when a session ends."
+skills = []
+events = ["session_end"]
+scope = "repo"
+blocking = false
+fail_on = "high"
+budget_seconds = 1
+max_cost = 0.0
+default_mode = "host"

