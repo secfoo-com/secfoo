@@ -1,0 +1,12 @@
+id = "pr-security-review"
+version = 1
+description = "Run quick SAST and reachability checks on changed files before creating a PR."
+skills = ["sast", "sca-reachability"]
+events = ["pre_shell"]
+shell_match = '^\s*(gh\s+pr\s+create|git\s+push)\b'
+scope = "turn_changes"
+blocking = true
+fail_on = "high"
+budget_seconds = 120
+max_cost = 0.50
+default_mode = "delegate"
