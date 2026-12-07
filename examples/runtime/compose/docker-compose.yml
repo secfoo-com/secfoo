@@ -1,0 +1,54 @@
+services:
+  secfoo-serve:
+    image: ghcr.io/secfoo-com/secfoo:0.3.2
+    command: ["serve", "--host", "0.0.0.0", "--port", "8787", "--allow-insecure-runtime"]
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - secfoo_data:/root/.secfoo
+
+  secfoo-sensor:
+    build:
+      context: ../../..
+      dockerfile: packaging/docker/Dockerfile.sensor
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      - secfoo-serve
+    volumes:
+      - secfoo_ipc:/var/run/secfoo
+      - secfoo_spool:/var/spool/secfoo
+    environment:
+      SECFOO_SERVER: http://127.0.0.1:8787
+      SECFOO_PROJECT: https://github.com/acme/payments-api
+      SECFOO_APP: payments-api
+      SECFOO_ENV: local
+      SECFOO_API_KEY: ${SECFOO_RUNTIME_KEY:-replace-with-runtime-key}
+    command:
+      - run
+      - --listen
+      - unix:///var/run/secfoo/sensor.sock
+      - --watchlist-out
+      - /var/run/secfoo/watchlist.json
+      - --spool-dir
+      - /var/spool/secfoo
+
+  sample-app:
+    image: python:3.12-slim
+    depends_on:
+      - secfoo-sensor
+    volumes:
+      - secfoo_ipc:/var/run/secfoo
+      - ../../../src:/opt/secfoo-src:ro
+    environment:
+      PYTHONPATH: /opt/secfoo-src
+      SECFOO_SENSOR: "1"
+      SECFOO_SENSOR_ADDR: unix:///var/run/secfoo/sensor.sock
+      SECFOO_WATCHLIST: /var/run/secfoo/watchlist.json
+    command: ["python", "-m", "secfoo.sensor", "-m", "secfoo.runtime.conformance.sample_app"]
+
+volumes:
+  secfoo_data:
+  secfoo_ipc:
+  secfoo_spool:

@@ -1,0 +1,35 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: payments-api
+spec:
+  template:
+    spec:
+      containers:
+        - name: app
+          image: us-docker.pkg.dev/YOUR_PROJECT/YOUR_REPO/payments-api:0.1.0
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SECFOO_SENSOR
+              value: "1"
+            - name: SECFOO_SENSOR_ADDR
+              value: "tcp://127.0.0.1:7461"
+        - name: secfoo-sensor
+          # Build from packaging/docker/Dockerfile.sensor (see docs/RUNTIME.md)
+          image: us-docker.pkg.dev/YOUR_PROJECT/YOUR_REPO/secfoo-sensor:0.3.3
+          args: ["run", "--listen", "tcp://127.0.0.1:7461"]
+          env:
+            - name: SECFOO_SERVER
+              value: "https://app.secfoo.com"
+            - name: SECFOO_PROJECT
+              value: "https://github.com/acme/payments-api"
+            - name: SECFOO_APP
+              value: "payments-api"
+            - name: SECFOO_ENV
+              value: "prod"
+            - name: SECFOO_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: secfoo-api-key
+                  key: latest
