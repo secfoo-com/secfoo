@@ -91,7 +91,11 @@ def _parse_csv(text: str) -> AIBOMSummary:
 
 
 def parse_ai_bom(path: Path) -> AIBOMSummary:
-    text = path.read_text(encoding="utf-8")
+    try:
+        # utf-8-sig drops the byte order mark Excel and Notepad write first.
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise AIBOMParseError(f"AI-BOM file must be UTF-8 encoded: {exc}") from exc
     suffix = path.suffix.lower()
     if suffix == ".json":
         return _parse_json(text)
