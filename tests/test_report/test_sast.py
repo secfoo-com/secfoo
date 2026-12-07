@@ -163,6 +163,31 @@ def test_fingerprint_for_row_differs_across_different_cwe_or_file():
     assert fingerprint_for_row(base) != fingerprint_for_row(different_file)
 
 
+def test_fingerprint_for_row_keeps_leading_dot_of_dotfiles_and_dot_dirs():
+    """A leading "." is part of the filename, not a "./" prefix to strip:
+    `.env` and `env` are different files, as are `.github/...` and
+    `github/...`. Collapsing them makes their findings share a fingerprint.
+    """
+    assert fingerprint_for_row({"cwe": "CWE-798", "location": "`.env:1`"}) != fingerprint_for_row(
+        {"cwe": "CWE-798", "location": "`env:1`"}
+    )
+    assert fingerprint_for_row({"cwe": "CWE-89", "location": "`.github/workflows/ci.yml:10`"}) != (
+        fingerprint_for_row({"cwe": "CWE-89", "location": "`github/workflows/ci.yml:10`"})
+    )
+
+
+def test_fingerprint_for_row_still_strips_a_leading_dot_slash():
+    assert fingerprint_for_row({"cwe": "CWE-798", "location": "`./.env:1`"}) == fingerprint_for_row(
+        {"cwe": "CWE-798", "location": "`.env:1`"}
+    )
+
+
+def test_fingerprint_for_row_does_not_collapse_a_parent_path():
+    assert fingerprint_for_row({"cwe": "CWE-89", "location": "`../app/db.py:1`"}) != fingerprint_for_row(
+        {"cwe": "CWE-89", "location": "`app/db.py:1`"}
+    )
+
+
 def test_fingerprint_for_row_ignores_title_by_design():
     reworded = {"cwe": "CWE-89", "location": "`app/db.py:42`"}
     original = {"cwe": "CWE-89", "location": "`app/db.py:42`"}

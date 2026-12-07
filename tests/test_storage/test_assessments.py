@@ -1052,6 +1052,29 @@ def test_close_stale_sast_findings_closes_unseen_and_keeps_seen_open(tmp_path):
     repo.close()
 
 
+def test_close_stale_sast_findings_scope_keeps_dotfiles_distinct(tmp_path):
+    repo = _repo(tmp_path)
+    project_id = repo.upsert_project("id-1", "P1", "local")
+    run_1 = _sast_run_id(repo, project_id)
+    _upsert(repo, project_id=project_id, run_id=run_1, fingerprint="fp-dotenv", location_file=".env")
+    _upsert(repo, project_id=project_id, run_id=run_1, fingerprint="fp-env", location_file="env")
+
+    run_2 = _sast_run_id(repo, project_id)
+    # An incremental scan of "env" never looked at ".env", so it must not
+    # close a stale finding there just because both names lose their dot.
+    repo.close_stale_sast_findings(
+        project_id=project_id,
+        run_id=run_2,
+        seen_fingerprints=[],
+        closed_at="2026-08-22T00:00:00Z",
+        only_files=["env"],
+    )
+
+    statuses = {f.fingerprint: f.status for f in repo.list_sast_findings(project_id=project_id)}
+    assert statuses == {"fp-dotenv": "open", "fp-env": "closed"}
+    repo.close()
+
+
 def test_rekey_open_sast_fingerprint_upgrades_open_row(tmp_path):
     repo = _repo(tmp_path)
     project_id = repo.upsert_project("id-1", "P1", "local")

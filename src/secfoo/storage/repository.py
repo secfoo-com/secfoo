@@ -46,7 +46,7 @@ def use_db_path(path: Path):
     finally:
         _default_db_path.reset(token)
 from secfoo.report.generic import extract_generic_report
-from secfoo.report.sast import locations_json, parse_locations
+from secfoo.report.sast import _normalize_path, locations_json, parse_locations
 from secfoo.report.severity import SeverityCounts, extract_overall_risk_rating
 from secfoo.storage.models import (
     AssessmentRecord,
@@ -1993,11 +1993,24 @@ class RunRepository:
             query += f" AND fingerprint NOT IN ({','.join('?' * len(seen_fingerprints))})"
             params.extend(seen_fingerprints)
         if only_files is not None:
-            # Same normalisation as report.sast._normalize_path, which is
-            # what the stored location_file values are matched by elsewhere.
-            scope = sorted({path.strip().lstrip("./").lower() for path in only_files})
-            query += f" AND LOWER(LTRIM(TRIM(location_file), './')) IN ({','.join('?' * len(scope))})"
-            params.extend(scope)
+            # Match against report.sast._normalize_path, the same identity
+            # stored location_file values are keyed by. It strips a leading
+            # "./" or "/" but keeps a leading ".", which can be part of a
+            # dotfile or dot-directory name: scanning "env" must not close
+            # stale findings in ".env".
+            scope = {_normalize_path(path) for path in only_files}
+            in_scope = [
+                finding_id
+                for finding_id, location_file in self._conn.execute(
+                    f"SELECT id, location_file FROM {table} WHERE project_id = ? AND status = 'open'",  # nosec B608 -- table from a fixed dict
+                    (project_id,),
+                )
+                if _normalize_path(location_file) in scope
+            ]
+            if not in_scope:
+                return
+            query += f" AND id IN ({','.join('?' * len(in_scope))})"
+            params.extend(in_scope)
         self._conn.execute(query, params)
         self._conn.commit()
 

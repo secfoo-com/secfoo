@@ -46,6 +46,10 @@ from secfoo.report.markdown import section as _extract_section
 
 SKILL_ID = "sast"
 
+# Drop leading "./" and "/" segments, not every leading "." character:
+# ".env" and ".github/..." keep their dot (mirrors code_region).
+_LEADING_SEP_RE = re.compile(r"^(?:\./|/)+")
+
 # Findings Register: | ID | Finding | Severity | CWE | OWASP | CVSS Vector |
 # Location | Verdict |. Anchored on an "Fn" ID so header/separator rows
 # never match.
@@ -247,7 +251,7 @@ def pre_112_fingerprint(row: dict[str, str]) -> str | None:
 
 
 def _normalize_path(file_path: str) -> str:
-    return file_path.strip().lstrip("./").lower()
+    return _LEADING_SEP_RE.sub("", file_path.strip()).lower()
 
 
 def fingerprint_for_row(
