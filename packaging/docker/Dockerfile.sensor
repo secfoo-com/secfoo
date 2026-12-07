@@ -1,0 +1,19 @@
+# Multi-arch, non-root Secfoo standalone sensor image (#71)
+# Runs strictly local/sidecar: never modifies application code and uses a
+# read-only root filesystem with writable mounts limited to IPC & spool dirs.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+
+ARG UID=10001
+RUN groupadd --gid "${UID}" secfoo \
+    && useradd --uid "${UID}" --gid secfoo --create-home --shell /usr/sbin/nologin secfoo \
+    && mkdir -p /var/run/secfoo /var/spool/secfoo \
+    && chown -R secfoo:secfoo /var/run/secfoo /var/spool/secfoo
+
+WORKDIR /app
+COPY pyproject.toml README.md /app/
+COPY src /app/src
+RUN pip install --no-cache-dir .
+
+USER secfoo
+ENTRYPOINT ["secfoo", "sensor"]
+CMD ["run"]
