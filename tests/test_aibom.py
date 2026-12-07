@@ -75,3 +75,20 @@ def test_parse_unsupported_extension_raises(tmp_path):
     path.write_text("nope")
     with pytest.raises(AIBOMParseError, match="unsupported"):
         parse_ai_bom(path)
+
+
+@pytest.mark.parametrize(("filename", "content"), [("ai-bom.csv", VALID_CSV), ("ai-bom.json", VALID_JSON)])
+def test_parse_ai_bom_with_utf8_byte_order_mark(tmp_path, filename, content):
+    # Excel's "CSV UTF-8" and Windows Notepad save a byte order mark first.
+    path = tmp_path / filename
+    path.write_bytes(content.encode("utf-8-sig"))
+    summary = parse_ai_bom(path)
+    assert [m["name"] for m in summary.models] == ["gemini-2.5-flash"]
+    assert [t["name"] for t in summary.tools] == ["LangChain"]
+
+
+def test_parse_non_utf8_file_raises_parse_error(tmp_path):
+    path = tmp_path / "ai-bom.csv"
+    path.write_bytes("kind,name,purpose\nmodel,gpt-4o,résumé screening\n".encode("cp1252"))
+    with pytest.raises(AIBOMParseError, match="UTF-8"):
+        parse_ai_bom(path)
