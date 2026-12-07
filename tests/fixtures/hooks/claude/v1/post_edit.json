@@ -1,0 +1,9 @@
+{
+  "session_id": "sess-claude-1",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "src/auth.py"
+  },
+  "cwd": "/repo"
+}

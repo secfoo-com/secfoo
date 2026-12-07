@@ -1,28 +1,49 @@
-# Secfoo Automations & `secfoo hook`
+# Secfoo Automations (`docs/AUTOMATIONS.md`)
 
-Secfoo provides a single tested hook entrypoint (`secfoo hook <recipe> --host <tool>`) and a recipe manager (`secfoo automations`) for AI coding tools.
+Secfoo automations let AI coding tools run targeted security checks automatically on tool calls, file edits, turn completion, and scheduled runs — using one shared entrypoint (`secfoo hook <recipe> --host <tool>`).
 
-## Recipes
+## Claude Code (Reference Implementation)
 
-Built-in recipes live in `src/secfoo/automations/recipes/*.toml` (and user overrides in `~/.secfoo/automations/*.toml` — never loaded from untrusted target repositories):
+Secfoo integrates with Claude Code across five hook lifecycle events and three settings scopes:
 
-- `commit-guard`: Scans staged changes for secrets and high-risk issues before `git commit`, `git push`, or `gh pr create`.
-- `secret-on-edit`: Scans edited files for credentials after file edits.
-- `pr-security-review`: Runs quick SAST + reachability checks on changed files before PR creation.
+| Recipe | Claude Code Event | Behavior |
+|---|---|---|
+| `commit-guard` | `PreToolUse` (`Bash`) | Denies `git commit` / `git push` / `gh pr create` when findings at or above `--fail-on` exist (`permissionDecision: "deny"`). Backgrounds cleanly if over budget. |
+| `secret-on-edit` | `PostToolUse` (`Write\|Edit`) | Non-blocking secret scan on edited files (`async: true`). |
+| `pr-security-review` | `Stop` | Reviews turn changes on stop; blocks continuation if findings exceed threshold, while respecting `stop_hook_active` to avoid loops. |
 
-## Host Support & Detection
+### Enable / disable by scope
 
-Supported hosts: `claude` (reference adapter), `cursor`, `copilot`, `gemini`, `antigravity`, `kiro`, `droid`, `codex`, `opencode`.
-
-`secfoo hook` detects the actual host from environment variables and stdin payload shape, warns on `--host` mismatches, enforces `SECFOO_HOOK_ACTIVE=1` recursion protection and `stop_hook_active` / `continuationActive` / `loop_count` loop guards, deduplicates concurrent hooks, and fails open on errors or expired budgets.
-
-## CLI
-
-```sh
+```bash
 secfoo automations list
-secfoo automations enable commit-guard --host claude --dry-run
 secfoo automations enable commit-guard --host claude
 secfoo automations status
 secfoo automations doctor
 secfoo automations disable commit-guard --host claude
+```
+
+In Claude Code, settings can live at:
+- **Project (shared):** `.claude/settings.json`
+- **Local (gitignored):** `.claude/settings.local.json`
+- **User (global):** `~/.claude/settings.json`
+
+`secfoo automations doctor` checks these files for `disableAllHooks: true` and `allowManagedHooksOnly: true`.
+
+### Plugin commands & hooks
+
+The `secfoo` Claude Code plugin (`plugins/secfoo/`) ships:
+- `hooks/hooks.json` for `PreToolUse`, `PostToolUse`, and `Stop`
+- `/secfoo:automations` (`commands/automations.md`)
+- `/secfoo:fix-findings` (`commands/fix-findings.md`)
+
+### Recursion guard
+
+`secfoo hook` sets `SECFOO_HOOK_ACTIVE=1` for delegated scans so nested agent invocations never re-trigger hooks.
+
+### Cloud scheduled task example
+
+```bash
+SECFOO_API_KEY="$SECFOO_API_KEY" secfoo run \
+  --agent claude --target . --depth standard \
+  --skill sast --skill secret-scanning --skill sca-reachability --json --rescan
 ```

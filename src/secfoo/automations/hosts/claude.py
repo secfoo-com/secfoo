@@ -13,6 +13,7 @@ _EVENT_MAP = {
     "PostToolUse": "post_edit",
     "Stop": "stop",
     "SubagentStop": "stop",
+    "SessionStart": "session_start",
     "SessionEnd": "session_end",
 }
 
@@ -66,6 +67,15 @@ def render(result: HookResult) -> tuple[str, int]:
         payload = {
             "decision": "block",
             "reason": result.reason or result.message,
+        }
+        return json.dumps(payload), 0
+
+    if result.event == "session_start" and (result.message or result.reason):
+        payload = {
+            "hookSpecificOutput": {
+                "hookEventName": "SessionStart",
+                "additionalContext": result.message or result.reason,
+            }
         }
         return json.dumps(payload), 0
 
