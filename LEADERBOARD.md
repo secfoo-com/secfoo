@@ -1,14 +1,14 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-12-07 08:01:57 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-12-08 01:56:58 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
 | # | Contributor | Points | Level | Hard | Medium | Low | Merged PRs |
 |---:|---|---:|---|---:|---:|---:|---:|
-| 1 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | **88** | Silver | 7 | 3 | 0 | 11 |
+| 1 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | **104** | Gold | 8 | 4 | 0 | 13 |
 | 2 | [@karthickmk2001](https://github.com/karthickmk2001) | **88** | Silver | 4 | 7 | 2 | 20 |
-| 3 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **74** | Silver | 5 | 4 | 0 | 10 |
+| 3 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **84** | Silver | 6 | 4 | 0 | 11 |
 | 4 | [@aaas72](https://github.com/aaas72) | **28** | Bronze | 1 | 3 | 0 | 4 |
 | 5 | [@kushaldave002](https://github.com/kushaldave002) | **18** | — | 0 | 3 | 0 | 3 |
 | 6 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 5 |
@@ -19,7 +19,7 @@ _Updated 2026-12-07 08:01:57 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 11 | [@AdithKB](https://github.com/AdithKB) | **6** | — | 0 | 1 | 0 | 4 |
 | 12 | [@saryeljaramany](https://github.com/saryeljaramany) | **6** | — | 0 | 1 | 0 | 2 |
 | 13 | [@Arush-Banerjee](https://github.com/Arush-Banerjee) | **6** | — | 0 | 1 | 0 | 1 |
-| 14 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 6 |
+| 14 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 7 |
 | 15 | [@AyhamJo7](https://github.com/AyhamJo7) | **3** | — | 0 | 0 | 1 | 1 |
 | 16 | [@cnYui](https://github.com/cnYui) | **3** | — | 0 | 0 | 1 | 1 |
 | 17 | [@niharika3715](https://github.com/niharika3715) | **3** | — | 0 | 0 | 1 | 1 |
@@ -49,6 +49,9 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-12-07 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#293](https://github.com/secfoo-com/secfoo/pull/293) | [#243](https://github.com/secfoo-com/secfoo/issues/243) Automations for Claude Code: hooks + plugin recipes (reference implementation) | medium | +6 |
+| 2026-12-07 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#291](https://github.com/secfoo-com/secfoo/pull/291) | [#242](https://github.com/secfoo-com/secfoo/issues/242) `secfoo hook` + `secfoo automations`: one tested entrypoint for every AI tool, recipes enabled on the fly | hard | +10 |
+| 2026-12-07 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#288](https://github.com/secfoo-com/secfoo/pull/288) | [#71](https://github.com/secfoo-com/secfoo/issues/71) Deploy the runtime sensor anywhere: containers, Kubernetes, VMs, Windows, PaaS, serverless | hard | +10 |
 | 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#292](https://github.com/secfoo-com/secfoo/pull/292) | [#108](https://github.com/secfoo-com/secfoo/issues/108) Prove the GitHub Action end to end: self-test workflow, sticky PR comment, cached store | medium | +6 |
 | 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#283](https://github.com/secfoo-com/secfoo/pull/283) | [#227](https://github.com/secfoo-com/secfoo/issues/227) Plugins for other agent platforms: MCP Registry, VS Code/Copilot, Gemini CLI, Codex, Windsurf, Zed, JetBrains and more | medium | +6 |
 | 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#278](https://github.com/secfoo-com/secfoo/pull/278) | [#241](https://github.com/secfoo-com/secfoo/issues/241) Automation runs always report back: trigger provenance, every outcome (not just success), offline queue, env-var key | hard | +10 |
@@ -71,9 +74,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-11-29 | [@Shruti070107](https://github.com/Shruti070107) | [#208](https://github.com/secfoo-com/secfoo/pull/208) | [#131](https://github.com/secfoo-com/secfoo/issues/131) Responsible AI: a real output contract and dashboard (per-dimension coverage, framework tier, AI-BOM cross-check) instead of the generic SAST-shaped report | hard | +10 |
 | 2026-11-28 | [@Labu1](https://github.com/Labu1) | [#206](https://github.com/secfoo-com/secfoo/pull/206) | [#114](https://github.com/secfoo-com/secfoo/issues/114) Make lint and security scanning blocking in CI: ruff has 133 errors behind `|| true`, bandit findings are unreviewed, pip-audit never runs | medium | +6 |
 | 2026-11-26 | [@Labu1](https://github.com/Labu1) | [#202](https://github.com/secfoo-com/secfoo/pull/202) | [#110](https://github.com/secfoo-com/secfoo/issues/110) Every CI system: GitLab native SAST report, plus verified Bitbucket, Azure Pipelines, Jenkins and CircleCI examples | medium | +6 |
-| 2026-11-26 | [@niharika3715](https://github.com/niharika3715) | [#200](https://github.com/secfoo-com/secfoo/pull/200) | [#173](https://github.com/secfoo-com/secfoo/issues/173) CI example: Azure Pipelines (examples/ci + docs/CI.md) | low | +3 |
-| 2026-11-26 | [@Labu1](https://github.com/Labu1) | [#199](https://github.com/secfoo-com/secfoo/pull/199) | [#172](https://github.com/secfoo-com/secfoo/issues/172) CI example: Bitbucket Pipelines (examples/ci + docs/CI.md) | low | +3 |
-| 2026-11-26 | [@Labu1](https://github.com/Labu1) | [#198](https://github.com/secfoo-com/secfoo/pull/198) | [#165](https://github.com/secfoo-com/secfoo/issues/165) Lint: apply ruff's safe autofixes (98 errors: Optional[X], import order, unused noqa) | low | +3 |
 
 ## Needs a difficulty label
 

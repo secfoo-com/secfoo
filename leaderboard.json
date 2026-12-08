@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-07T08:01:57Z",
+  "generated_at": "2026-12-08T01:56:58Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -24,13 +24,13 @@
   "contributors": [
     {
       "login": "Sanjai-Gopal",
-      "points": 88,
+      "points": 104,
       "counts": {
-        "hard": 7,
-        "medium": 3,
+        "hard": 8,
+        "medium": 4,
         "low": 0
       },
-      "merged_prs": 11,
+      "merged_prs": 13,
       "awards": [
         {
           "pr": 269,
@@ -141,10 +141,32 @@
           "merged_at": "2026-12-06T23:53:53Z",
           "difficulty": "medium",
           "points": 6
+        },
+        {
+          "pr": 291,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/291",
+          "issue": 242,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/242",
+          "issue_title": "`secfoo hook` + `secfoo automations`: one tested entrypoint for every AI tool, recipes enabled on the fly",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-07T09:19:35Z",
+          "difficulty": "hard",
+          "points": 10
+        },
+        {
+          "pr": 293,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/293",
+          "issue": 243,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/243",
+          "issue_title": "Automations for Claude Code: hooks + plugin recipes (reference implementation)",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-07T10:16:55Z",
+          "difficulty": "medium",
+          "points": 6
         }
       ],
       "rank": 1,
-      "level": "Silver"
+      "level": "Gold"
     },
     {
       "login": "karthickmk2001",
@@ -305,13 +327,13 @@
     },
     {
       "login": "SriRamkunamsetty",
-      "points": 74,
+      "points": 84,
       "counts": {
-        "hard": 5,
+        "hard": 6,
         "medium": 4,
         "low": 0
       },
-      "merged_prs": 10,
+      "merged_prs": 11,
       "awards": [
         {
           "pr": 213,
@@ -411,6 +433,17 @@
           "merged_at": "2026-12-05T13:37:29Z",
           "difficulty": "medium",
           "points": 6
+        },
+        {
+          "pr": 288,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/288",
+          "issue": 71,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/71",
+          "issue_title": "Deploy the runtime sensor anywhere: containers, Kubernetes, VMs, Windows, PaaS, serverless",
+          "contributor": "SriRamkunamsetty",
+          "merged_at": "2026-12-07T08:56:25Z",
+          "difficulty": "hard",
+          "points": 10
         }
       ],
       "rank": 3,
@@ -850,7 +883,7 @@
         "medium": 0,
         "low": 1
       },
-      "merged_prs": 6,
+      "merged_prs": 7,
       "awards": [
         {
           "pr": 182,
@@ -1073,6 +1106,39 @@
     }
   ],
   "awards": [
+    {
+      "pr": 293,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/293",
+      "issue": 243,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/243",
+      "issue_title": "Automations for Claude Code: hooks + plugin recipes (reference implementation)",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-07T10:16:55Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 291,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/291",
+      "issue": 242,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/242",
+      "issue_title": "`secfoo hook` + `secfoo automations`: one tested entrypoint for every AI tool, recipes enabled on the fly",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-07T09:19:35Z",
+      "difficulty": "hard",
+      "points": 10
+    },
+    {
+      "pr": 288,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/288",
+      "issue": 71,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/71",
+      "issue_title": "Deploy the runtime sensor anywhere: containers, Kubernetes, VMs, Windows, PaaS, serverless",
+      "contributor": "SriRamkunamsetty",
+      "merged_at": "2026-12-07T08:56:25Z",
+      "difficulty": "hard",
+      "points": 10
+    },
     {
       "pr": 292,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/292",
