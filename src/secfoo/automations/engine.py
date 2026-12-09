@@ -40,15 +40,19 @@ class DelegateOutcome:
 def _staged_files(cwd: str) -> list[str]:
     try:
         proc = subprocess.run(  # nosec B603 B607 -- fixed git argv, no shell
-            ["git", "diff", "--cached", "--name-only"],
+            # -z: otherwise git quotes paths with non-ASCII or special
+            # characters ("caf\303\251.py"), which match no file.
+            ["git", "diff", "--cached", "--name-only", "-z"],
             cwd=cwd or None,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             check=False,
         )
         if proc.returncode == 0:
-            return [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+            return [name for name in proc.stdout.split("\0") if name]
     except (OSError, subprocess.TimeoutExpired) as exc:
         # Fail-open: git may be missing or cwd not a git repo.
         logger.debug("git diff --cached skipped: %s", exc)
