@@ -72,6 +72,9 @@ def _resolve_config_path(
         if scope == "project":
             return project_dir / ".claude" / "settings.json"
         raise ValueError(f"Unsupported scope {scope!r} for claude; expected user, project, or local.")
+    if host == "copilot":
+        # enable and disable must agree on the user-scope path (~/.copilot or $COPILOT_HOME).
+        return _copilot_config_path(project_dir, scope=scope, home_dir=home_dir)
     rel_path, _ = HOST_CONFIG_PATHS[host]
     return project_dir / rel_path
 
@@ -79,7 +82,10 @@ def _resolve_config_path(
 def _copilot_config_path(project_dir: Path, scope: str = "project", home_dir: Path | None = None) -> Path:
     if scope == "user":
         copilot_home = os.environ.get("COPILOT_HOME")
-        base = Path(copilot_home).expanduser() if copilot_home else (home_dir or Path.home()) / ".copilot"
+        if copilot_home and home_dir is None:
+            base = Path(copilot_home).expanduser()
+        else:
+            base = (home_dir if home_dir is not None else Path.home()) / ".copilot"
         return base / "hooks" / "secfoo.json"
     return project_dir / ".github" / "hooks" / "secfoo.json"
 

@@ -100,3 +100,18 @@ def test_copilot_enable_recipe_dedups_when_claude_settings_already_has_recipe(tm
     change = enable_recipe("commit-guard", host="copilot", project_dir=tmp_path)
     assert change.action == "covered_by_claude"
     assert not (tmp_path / ".github" / "hooks" / "secfoo.json").exists()
+
+
+def test_copilot_user_scope_disable_removes_the_hook_enable_wrote(tmp_path: Path, monkeypatch) -> None:
+    from secfoo.automations.manager import disable_recipe
+
+    monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "elsewhere"))
+    home = tmp_path / "home"
+    project = tmp_path / "proj"
+    project.mkdir()
+    enabled = enable_recipe("commit-guard", host="copilot", project_dir=project, scope="user", home_dir=home)
+    assert enabled.config_path == home / ".copilot" / "hooks" / "secfoo.json"
+    disabled = disable_recipe("commit-guard", host="copilot", project_dir=project, scope="user", home_dir=home)
+    assert disabled.config_path == enabled.config_path
+    assert disabled.action == "disabled"
+    assert json.loads(enabled.config_path.read_text(encoding="utf-8"))["hooks"]["preToolUse"] == []
