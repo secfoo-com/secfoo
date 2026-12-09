@@ -8,13 +8,22 @@ cleartext and credentials in the URL.
 
 from __future__ import annotations
 
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 PORTAL_HOST = "app.secfoo.com"
 
 
 class EgressError(ValueError):
     pass
+
+
+def _port(parts: SplitResult, url: str, reason: str) -> int | None:
+    # SplitResult.port raises a bare ValueError for a port that is not a
+    # number or is out of range; report it like any other refused URL.
+    try:
+        return parts.port
+    except ValueError:
+        raise EgressError(f"refusing URL {url!r}: {reason}") from None
 
 
 def require_https_origin(url: str) -> str:
@@ -31,8 +40,8 @@ def require_https_origin(url: str) -> str:
     hostname = (parts.hostname or "").rstrip(".").lower()
     if parts.scheme != "https" or not hostname or parts.username or parts.password:
         raise EgressError(f"refusing URL {url!r}: an https URL with no credentials is required")
-    port = f":{parts.port}" if parts.port else ""
-    return f"https://{hostname}{port}"
+    port = _port(parts, url, "an https URL with a valid port is required")
+    return f"https://{hostname}:{port}" if port else f"https://{hostname}"
 
 
 def require_origin(url: str, *, host: str) -> str:
@@ -50,7 +59,7 @@ def require_origin(url: str, *, host: str) -> str:
     if (
         parts.scheme != "https"
         or hostname != host
-        or parts.port not in (None, 443)
+        or _port(parts, url, f"only https://{host} is allowed") not in (None, 443)
         or parts.username
         or parts.password
     ):
