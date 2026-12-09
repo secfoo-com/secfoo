@@ -89,7 +89,17 @@ def query_osv(ecosystem: str, package: str, version: str) -> list[dict]:
         # urlopen wraps only connect/send errors in URLError: a timeout
         # waiting for the response, a reset or a truncated body arrives bare.
         raise OsvError(f"Could not reach OSV.dev: {exc}") from exc
-    return data.get("vulns", [])
+    except ValueError as exc:
+        # A 200 that isn't JSON (a proxy's HTML login page) or isn't UTF-8.
+        raise OsvError(f"OSV.dev returned a response that is not JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise OsvError("OSV.dev returned a response that is not a JSON object")
+    vulns = data.get("vulns")
+    if vulns is None:  # OSV omits "vulns" for a package with no advisories
+        return []
+    if not isinstance(vulns, list) or not all(isinstance(vuln, dict) for vuln in vulns):
+        raise OsvError("OSV.dev returned a 'vulns' value that is not a list of objects")
+    return vulns
 
 
 def _is_fresh(queried_at: str, *, now: datetime) -> bool:
