@@ -402,3 +402,12 @@ def test_foreign_portal_url_is_refused_before_any_request(monkeypatch):
     with pytest.raises(cloud.CloudError, match="app.secfoo.com"):
         cloud.whoami(cloud.CloudConfig(api_key="k", portal_url="https://evil.example/collect"))
     assert called == []
+
+
+@pytest.mark.parametrize("url", ["https://app.secfoo.com:99999", "https://app.secfoo.com:abc"])
+def test_malformed_portal_url_is_refused_before_any_request(monkeypatch, url):
+    called = []
+    monkeypatch.setattr("secfoo.cloud.urllib.request.urlopen", lambda *args, **kwargs: called.append(args))
+    with pytest.raises(cloud.CloudError, match="app.secfoo.com"):
+        cloud.whoami(cloud.CloudConfig(api_key="k", portal_url=url))
+    assert called == []

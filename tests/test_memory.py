@@ -340,6 +340,12 @@ def test_cleartext_memory_url_is_refused_before_any_request(monkeypatch):
     assert called == []
 
 
+@pytest.mark.parametrize("url", ["https://memory.internal.example:99999", "https://memory.internal.example:abc"])
+def test_malformed_memory_url_is_refused_as_a_service_error(url, tmp_path):
+    with pytest.raises(memory.MemoryServiceError, match="refusing URL"):
+        memory.save_memory_config(memory.MemoryConfig(api_key="k", url=url), tmp_path / "memory.toml")
+
+
 def test_verify_without_a_key_in_the_response_is_an_error(monkeypatch):
     monkeypatch.setattr("secfoo.memory.urllib.request.urlopen", lambda request, timeout=None: _FakeResponse({}))
     with pytest.raises(memory.MemoryServiceError, match="did not return an API key"):
