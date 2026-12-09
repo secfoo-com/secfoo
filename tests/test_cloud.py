@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import sys
 import urllib.error
@@ -130,6 +131,31 @@ def test_whoami_wraps_url_error_on_unreachable_portal(fake_urlopen):
     fake_urlopen(raises=urllib.error.URLError("Connection refused"))
     config = cloud.CloudConfig(api_key="k", portal_url="https://app.secfoo.com")
     with pytest.raises(cloud.CloudError):
+        cloud.whoami(config)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [TimeoutError("timed out"), ConnectionResetError("reset by peer"), http.client.IncompleteRead(b"{")],
+)
+def test_whoami_wraps_errors_urlopen_does_not(fake_urlopen, error):
+    # urlopen raises these bare, not as URLError, once the request is sent:
+    # e.g. a portal response slower than the request timeout.
+    fake_urlopen(raises=error)
+    config = cloud.CloudConfig(api_key="k", portal_url="https://app.secfoo.com")
+    with pytest.raises(cloud.CloudError, match="Could not reach the portal"):
+        cloud.whoami(config)
+
+
+@pytest.mark.parametrize("body", [b"<html>Proxy login required</html>", b"\xff\xfe", b"[]"])
+def test_whoami_reports_a_malformed_response_as_cloud_error(monkeypatch, body):
+    class _RawResponse(_FakeResponse):
+        def __init__(self):
+            self._body = body
+
+    monkeypatch.setattr("secfoo.cloud.urllib.request.urlopen", lambda request, timeout=None: _RawResponse())
+    config = cloud.CloudConfig(api_key="k", portal_url="https://app.secfoo.com")
+    with pytest.raises(cloud.CloudError, match="not"):
         cloud.whoami(config)
 
 
@@ -375,4 +401,13 @@ def test_foreign_portal_url_is_refused_before_any_request(monkeypatch):
     monkeypatch.setattr("secfoo.cloud.urllib.request.urlopen", lambda *args, **kwargs: called.append(args))
     with pytest.raises(cloud.CloudError, match="app.secfoo.com"):
         cloud.whoami(cloud.CloudConfig(api_key="k", portal_url="https://evil.example/collect"))
+    assert called == []
+
+
+@pytest.mark.parametrize("url", ["https://app.secfoo.com:99999", "https://app.secfoo.com:abc"])
+def test_malformed_portal_url_is_refused_before_any_request(monkeypatch, url):
+    called = []
+    monkeypatch.setattr("secfoo.cloud.urllib.request.urlopen", lambda *args, **kwargs: called.append(args))
+    with pytest.raises(cloud.CloudError, match="app.secfoo.com"):
+        cloud.whoami(cloud.CloudConfig(api_key="k", portal_url=url))
     assert called == []
