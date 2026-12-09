@@ -102,7 +102,7 @@ def _severity_trips_fail_on(outcome: Any, fail_on: str) -> tuple[bool, int]:
 
 
 def _resolve_hook_agent(recipe: Recipe, agent_override: str | None = None) -> str:
-    """Resolve agent id: CLI --agent -> recipe.agent -> ~/.secfoo/config.toml default."""
+    """Resolve agent id: CLI --agent -> recipe.agent -> ~/.secfoo/config.toml default -> claude."""
     if agent_override:
         return agent_override
     if recipe.agent:
@@ -110,7 +110,7 @@ def _resolve_hook_agent(recipe: Recipe, agent_override: str | None = None) -> st
     from secfoo.settings import ConfigError, load_config
 
     try:
-        return load_config().defaults.agent
+        return load_config().defaults.agent or "claude"
     except ConfigError:
         return "claude"
 
