@@ -8,7 +8,7 @@ from pathlib import Path
 from secfoo.automations.engine import execute_hook
 from secfoo.automations.hosts.adapters import parse_for_host, render_for_host
 from secfoo.automations.hosts.base import HookResult
-from secfoo.automations.manager import enable_recipe
+from secfoo.automations.manager import disable_recipe, enable_recipe
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "hooks" / "droid"
 
@@ -86,3 +86,13 @@ def test_droid_exec_nested_recursion_guard(tmp_path: Path) -> None:
     assert rc == 0
     assert stdout == ""
     assert called is False
+
+
+def test_droid_user_scope_disable_removes_the_hook_enable_wrote(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    project = tmp_path / "proj"
+    project.mkdir()
+    enabled = enable_recipe("commit-guard", host="droid", project_dir=project, scope="user", home_dir=home)
+    disabled = disable_recipe("commit-guard", host="droid", project_dir=project, scope="user", home_dir=home)
+    assert disabled.config_path == enabled.config_path == home / ".factory" / "hooks.json"
+    assert disabled.action == "disabled"

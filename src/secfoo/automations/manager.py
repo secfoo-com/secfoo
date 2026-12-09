@@ -62,6 +62,8 @@ def _resolve_config_path(
         if scope == "project":
             return project_dir / ".claude" / "settings.json"
         raise ValueError(f"Unsupported scope {scope!r} for claude; expected user, project, or local.")
+    if host == "droid" and scope == "user":
+        return (home_dir if home_dir is not None else Path.home()) / ".factory" / "hooks.json"
     rel_path, _ = HOST_CONFIG_PATHS[host]
     return project_dir / rel_path
 
@@ -104,11 +106,7 @@ def enable_recipe(
         raise ValueError(f"Unsupported host {host!r}")
 
     recipe = recipes[recipe_id]
-    if host == "droid" and scope == "user":
-        base = home_dir if home_dir is not None else Path.home()
-        cfg_path = base / ".factory" / "hooks.json"
-    else:
-        cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
+    cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
     data = _read_json(cfg_path)
     hooks = data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
