@@ -51,7 +51,11 @@ def parse(stdin_json: Mapping[str, Any], env: Mapping[str, str]) -> HookEvent:
     if isinstance(stdin_json.get("cwd"), str) and stdin_json["cwd"]:
         roots.append(str(stdin_json["cwd"]))
 
-    loop_count = int(stdin_json.get("loop_count", 0) or 0)
+    try:
+        loop_count = int(stdin_json.get("loop_count", 0) or 0)
+    except (TypeError, ValueError):
+        # A malformed loop_count must not crash the hook; treat it as a loop.
+        loop_count = 1
     status = str(stdin_json.get("status") or "completed").lower()
     # Cloud/desktop stop hooks only act on completed turns and respect loop_count.
     loop_active = loop_count > 0 or (norm_event == "stop" and status != "completed")

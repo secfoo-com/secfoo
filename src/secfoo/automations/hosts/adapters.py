@@ -37,25 +37,6 @@ def _parse_generic(stdin_json: Mapping[str, Any], env: Mapping[str, str]) -> Hoo
     )
 
 
-def _render_cursor(result: HookResult) -> tuple[str, int]:
-    if result.decision == "deny":
-        if result.event == "stop":
-            return json.dumps({"followup_message": result.reason or result.message}), 0
-        return (
-            json.dumps(
-                {
-                    "permission": "deny",
-                    "user_message": result.reason or result.message,
-                    "agent_message": result.reason or result.message,
-                }
-            ),
-            0,
-        )
-    if result.message:
-        return json.dumps({"user_message": result.message, "agent_message": result.message}), 0
-    return json.dumps({"permission": "allow"}), 0
-
-
 def _render_copilot(result: HookResult) -> tuple[str, int]:
     if result.decision == "deny":
         return json.dumps({"permissionDecision": "deny", "reason": result.reason or result.message}), 0

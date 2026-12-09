@@ -210,10 +210,13 @@ def disable_recipe(
 
 def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
     found: list[dict[str, str]] = []
+    seen: set[Path] = set()
     for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
         cfg_path = project_dir / rel_path
-        if not cfg_path.is_file():
+        # cursor and grok-build share .cursor/hooks.json: report it once.
+        if cfg_path in seen or not cfg_path.is_file():
             continue
+        seen.add(cfg_path)
         data = _read_json(cfg_path)
         hooks = data.get("hooks")
         if not isinstance(hooks, dict):
@@ -234,10 +237,12 @@ def doctor_automations(
     home_dir: Path | None = None,
 ) -> list[str]:
     issues: list[str] = []
+    seen: set[Path] = set()
     for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
         cfg_path = project_dir / rel_path
-        if not cfg_path.is_file():
+        if cfg_path in seen or not cfg_path.is_file():
             continue
+        seen.add(cfg_path)
         try:
             _read_json(cfg_path)
         except ValueError as exc:

@@ -98,3 +98,20 @@ def test_grok_build_enable_disable_writes_version_1_and_loop_limit(tmp_path: Pat
     plugin_hooks = json.loads((ROOT / "plugins" / "cursor-secfoo" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
     assert plugin_hooks["version"] == 1
     assert (ROOT / "docs" / "GROK_BUILD_AUTOMATIONS.md").is_file()
+
+
+def test_grok_build_hook_is_reported_once_by_status_and_doctor(tmp_path: Path):
+    from secfoo.automations.manager import doctor_automations, status_automations
+
+    enable_recipe("commit-guard", host="grok-build", project_dir=tmp_path)
+    rows = status_automations(tmp_path)
+    assert len(rows) == 1
+    (tmp_path / ".cursor" / "hooks.json").write_text("{not json", encoding="utf-8")
+    assert len(doctor_automations(tmp_path, home_dir=tmp_path)) == 1
+
+
+@pytest.mark.parametrize("loop_count", ["many", [1]])
+def test_grok_build_malformed_loop_count_does_not_crash(loop_count):
+    ev = parse_for_host("grok-build", {"hook_event_name": "stop", "loop_count": loop_count}, {})
+    assert ev.event == "stop"
+    assert ev.loop_active is True
