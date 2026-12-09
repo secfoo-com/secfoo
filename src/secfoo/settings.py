@@ -366,7 +366,7 @@ _TABLE_HEADER_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
 _ARRAY_TABLE_HEADER_RE = re.compile(r"^\s*\[\[([^\[\]]+)\]\]\s*(?:#.*)?$")
 _KV_LINE_RE = re.compile(r"^\s*([A-Za-z0-9_-]+)\s*=")
 _STRING_LEAVES = frozenset({"model", "agent", "depth", "fail_on"})
-_INT_LEAVES = frozenset({"timeout", "max_input_tokens"})
+_INT_LEAVES = frozenset({"timeout", "max_input_tokens", "tool_call_budget"})
 _FLOAT_LEAVES = frozenset({"max_cost_usd"})
 _BOOL_LEAVES = frozenset({"enabled"})
 
