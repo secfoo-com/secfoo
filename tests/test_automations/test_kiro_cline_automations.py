@@ -7,7 +7,13 @@ from pathlib import Path
 
 from secfoo.automations.hosts.adapters import parse_for_host, render_for_host
 from secfoo.automations.hosts.base import HookResult
-from secfoo.automations.manager import enable_recipe, should_run_debounced
+from secfoo.automations.manager import (
+    disable_recipe,
+    doctor_automations,
+    enable_recipe,
+    should_run_debounced,
+    status_automations,
+)
 
 KIRO_FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "hooks" / "kiro"
 CLINE_FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "hooks" / "cline"
@@ -81,3 +87,41 @@ def test_enable_recipe_for_kiro_and_cline(tmp_path: Path) -> None:
     assert cline_change.config_path == tmp_path / ".clinerules" / "hooks" / "PreToolUse"
     assert "Hooks tab" in cline_change.note
     assert "secfoo hook commit-guard --host cline" in cline_change.config_path.read_text(encoding="utf-8")
+
+
+def test_kiro_and_cline_enable_status_disable_round_trip(tmp_path: Path) -> None:
+    enable_recipe("commit-guard", host="kiro", project_dir=tmp_path)
+    enable_recipe("secret-on-edit", host="cline", project_dir=tmp_path)
+    found = {(row["host"], row["event"]) for row in status_automations(tmp_path)}
+    assert ("kiro", "secfoo-commit-guard") in found
+    assert ("cline", "PostToolUse") in found
+    assert doctor_automations(tmp_path, home_dir=tmp_path) == []
+
+    assert disable_recipe("commit-guard", host="kiro", project_dir=tmp_path).action == "disabled"
+    assert disable_recipe("secret-on-edit", host="cline", project_dir=tmp_path).action == "disabled"
+    assert status_automations(tmp_path) == []
+    assert disable_recipe("secret-on-edit", host="cline", project_dir=tmp_path).action == "unchanged"
+
+
+def test_cline_never_overwrites_or_deletes_a_users_own_hook(tmp_path: Path) -> None:
+    own = tmp_path / ".clinerules" / "hooks" / "PreToolUse"
+    own.parent.mkdir(parents=True)
+    own.write_text("#!/bin/sh\nmy-own-linter\n", encoding="utf-8")
+
+    change = enable_recipe("commit-guard", host="cline", project_dir=tmp_path)
+    assert change.action == "skipped"
+    assert "my-own-linter" in own.read_text(encoding="utf-8")
+    assert disable_recipe("commit-guard", host="cline", project_dir=tmp_path).action == "unchanged"
+    assert own.is_file()
+
+
+def test_debounce_state_lives_in_the_secfoo_store_not_the_project(tmp_path: Path, monkeypatch) -> None:
+    store = tmp_path / "store"
+    project = tmp_path / "proj"
+    project.mkdir()
+    monkeypatch.setattr("secfoo.config.STORE_DIR", store)
+    monkeypatch.chdir(project)
+    assert should_run_debounced("file.py", now=100.0) is True
+    assert should_run_debounced("file.py", now=101.0) is False
+    assert not (project / ".secfoo").exists()
+    assert any((store / "hook-debounce").iterdir())
