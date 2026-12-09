@@ -220,6 +220,19 @@ def test_agent_resolution_uses_cli_recipe_and_config_default(tmp_path: Path, mon
     assert _resolve_hook_agent(r_custom, "claude") == "claude"
 
 
+def test_staged_files_returns_non_ascii_names_unquoted(tmp_path: Path):
+    import subprocess
+
+    from secfoo.automations.engine import _staged_files
+
+    for name in ("café.py", "plain.py"):
+        (tmp_path / name).write_text("x = 1\n", encoding="utf-8")
+    for args in (["init", "-q"], ["config", "core.quotePath", "true"], ["add", "."]):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    assert sorted(_staged_files(str(tmp_path))) == ["café.py", "plain.py"]
+
+
 def test_subprocess_timeout_returns_immediately_without_blocking_interpreter(tmp_path: Path):
     import subprocess
     import sys
