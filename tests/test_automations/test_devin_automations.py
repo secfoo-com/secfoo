@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from secfoo.automations.hosts.adapters import parse_for_host, render_for_host
 from secfoo.automations.hosts.base import HookResult
-from secfoo.automations.manager import doctor_automations, enable_recipe
+from secfoo.automations.manager import disable_recipe, doctor_automations, enable_recipe
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "hooks" / "devin"
 
@@ -75,3 +77,15 @@ def test_devin_doctor_flags_missing_timeout(tmp_path: Path) -> None:
     )
     issues = doctor_automations(tmp_path)
     assert any("timeout" in issue and "Restricted Mode" in issue for issue in issues)
+
+
+@pytest.mark.parametrize("scope", ["project", "user"])
+def test_devin_disable_removes_the_hook_enable_wrote(tmp_path: Path, scope: str) -> None:
+    home = tmp_path / "home"
+    project = tmp_path / "proj"
+    project.mkdir()
+    enabled = enable_recipe("commit-guard", host="devin", project_dir=project, scope=scope, home_dir=home)
+    disabled = disable_recipe("commit-guard", host="devin", project_dir=project, scope=scope, home_dir=home)
+    assert disabled.config_path == enabled.config_path
+    assert disabled.action == "disabled"
+    assert "secfoo hook" not in enabled.config_path.read_text(encoding="utf-8")

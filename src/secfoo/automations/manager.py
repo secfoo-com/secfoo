@@ -85,6 +85,8 @@ def _resolve_config_path(
         if scope == "project":
             return project_dir / ".claude" / "settings.json"
         raise ValueError(f"Unsupported scope {scope!r} for claude; expected user, project, or local.")
+    if host == "devin":
+        return _devin_config_path(project_dir, scope=scope, home_dir=home_dir)
     rel_path, _ = HOST_CONFIG_PATHS[host]
     return project_dir / rel_path
 
@@ -193,7 +195,8 @@ def disable_recipe(
         return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
 
     data = _read_json(cfg_path)
-    hooks = data.get("hooks")
+    # .devin/hooks.v1.json keeps the event map at the top level, not under "hooks".
+    hooks = data if (host == "devin" and scope == "project") else data.get("hooks")
     if not isinstance(hooks, dict):
         return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
 
