@@ -73,6 +73,9 @@ def _resolve_config_path(
         if scope == "project":
             return project_dir / ".claude" / "settings.json"
         raise ValueError(f"Unsupported scope {scope!r} for claude; expected user, project, or local.")
+    if host == "codex":
+        # enable and disable must agree on the user-scope path (~/.codex or $CODEX_HOME).
+        return _codex_config_path(project_dir, scope=scope, home_dir=home_dir)
     rel_path, _ = HOST_CONFIG_PATHS[host]
     return project_dir / rel_path
 
@@ -311,7 +314,7 @@ def doctor_automations(
         project_dir / ".claude" / "settings.local.json",
         (home_dir or Path.home()) / ".claude" / "settings.json",
     )
-    for claude_path in claude_paths:
+    for claude_path in claude_paths if tool in (None, "claude") else ():
         if not claude_path.is_file():
             continue
         try:

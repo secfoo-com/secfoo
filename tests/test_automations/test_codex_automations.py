@@ -98,3 +98,24 @@ def test_codex_doctor_detects_disabled_features_and_dual_format(tmp_path: Path) 
     issues = doctor_automations(tmp_path, tool="codex")
     assert any("disabled" in issue for issue in issues)
     assert any("config.toml" in issue for issue in issues)
+
+
+def test_codex_user_scope_disable_removes_the_hook_enable_wrote(tmp_path: Path) -> None:
+    from secfoo.automations.manager import disable_recipe
+
+    home = tmp_path / "home"
+    project = tmp_path / "proj"
+    project.mkdir()
+    enabled = enable_recipe("commit-guard", host="codex", project_dir=project, scope="user", home_dir=home)
+    disabled = disable_recipe("commit-guard", host="codex", project_dir=project, scope="user", home_dir=home)
+    assert disabled.config_path == enabled.config_path == home / ".codex" / "hooks.json"
+    assert disabled.action == "disabled"
+
+
+def test_doctor_tool_codex_skips_claude_settings_checks(tmp_path: Path) -> None:
+    from secfoo.automations.manager import doctor_automations
+
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "settings.json").write_text('{"disableAllHooks": true}', encoding="utf-8")
+    assert doctor_automations(tmp_path, tool="codex", home_dir=tmp_path) == []
+    assert doctor_automations(tmp_path, tool="claude", home_dir=tmp_path) != []
