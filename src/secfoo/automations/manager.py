@@ -91,6 +91,11 @@ def _resolve_config_path(
         if scope == "project":
             return project_dir / ".claude" / "settings.json"
         raise ValueError(f"Unsupported scope {scope!r} for claude; expected user, project, or local.")
+    if host == "gemini":
+        base = (home_dir if home_dir is not None else Path.home()) if scope == "user" else project_dir
+        return base / ".gemini" / "settings.json"
+    if host == "antigravity":
+        return _antigravity_config_path(project_dir, scope=scope, home_dir=home_dir)
     rel_path, _ = HOST_CONFIG_PATHS[host]
     return project_dir / rel_path
 
@@ -134,12 +139,7 @@ def enable_recipe(
         raise ValueError(f"Unsupported host {host!r}")
 
     recipe = recipes[recipe_id]
-    if host == "antigravity":
-        cfg_path = _antigravity_config_path(project_dir, scope=scope, home_dir=home_dir)
-    elif host == "gemini":
-        cfg_path = (home_dir / ".gemini" / "settings.json") if (scope == "user" and home_dir is not None) else (project_dir / ".gemini" / "settings.json")
-    else:
-        cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
+    cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
     data = _read_json(cfg_path)
     hooks = data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
@@ -215,6 +215,7 @@ def disable_recipe(
     home_dir: Path | None = None,
     dry_run: bool = False,
 ) -> AutomationChange:
+    host = _normalize_host(host)
     if host not in HOST_CONFIG_PATHS:
         raise ValueError(f"Unsupported host {host!r}")
     cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)

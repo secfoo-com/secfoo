@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from secfoo.automations.hosts.adapters import parse_for_host, render_for_host
 from secfoo.automations.hosts.base import HookResult
 from secfoo.automations.manager import enable_recipe
@@ -85,3 +87,25 @@ def test_enable_recipe_for_gemini_and_antigravity(tmp_path: Path) -> None:
     user_agy = enable_recipe("commit-guard", host="antigravity", project_dir=tmp_path, scope="user", home_dir=home)
     assert user_agy.config_path == home / ".gemini" / "config" / "hooks.json"
     assert user_agy.config_path.exists()
+
+
+def test_gemini_user_scope_writes_home_settings_without_explicit_home_dir(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    project = tmp_path / "proj"
+    project.mkdir()
+    change = enable_recipe("commit-guard", host="gemini", project_dir=project, scope="user", dry_run=True)
+    assert change.config_path == tmp_path / "home" / ".gemini" / "settings.json"
+
+
+@pytest.mark.parametrize("host", ["gemini", "antigravity", "agy"])
+@pytest.mark.parametrize("scope", ["project", "user"])
+def test_gemini_and_agy_disable_removes_the_hook_enable_wrote(tmp_path: Path, host: str, scope: str) -> None:
+    from secfoo.automations.manager import disable_recipe
+
+    home = tmp_path / "home"
+    project = tmp_path / "proj"
+    project.mkdir()
+    enabled = enable_recipe("secret-on-edit", host=host, project_dir=project, scope=scope, home_dir=home)
+    disabled = disable_recipe("secret-on-edit", host=host, project_dir=project, scope=scope, home_dir=home)
+    assert disabled.config_path == enabled.config_path
+    assert disabled.action == "disabled"
