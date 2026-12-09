@@ -68,3 +68,19 @@ def test_opencode_enable_and_disable_ts_plugin_without_touching_siblings(tmp_pat
     assert dis.action == "disabled"
     assert not plugin_path.exists()
     assert other_plugin.exists()
+
+
+def test_opencode_disable_keeps_other_recipes_in_the_plugin(tmp_path: Path) -> None:
+    enable_recipe("commit-guard", host="opencode", project_dir=tmp_path)
+    enable_recipe("secret-on-edit", host="opencode", project_dir=tmp_path)
+    plugin = tmp_path / ".opencode" / "plugins" / "secfoo.ts"
+
+    assert disable_recipe("commit-guard", host="opencode", project_dir=tmp_path).action == "disabled"
+    assert plugin.is_file()
+    ts = plugin.read_text(encoding="utf-8")
+    assert '"secret-on-edit"' in ts
+    assert '"commit-guard"' not in ts
+
+    assert disable_recipe("commit-guard", host="opencode", project_dir=tmp_path).action == "unchanged"
+    assert disable_recipe("secret-on-edit", host="opencode", project_dir=tmp_path).action == "disabled"
+    assert not plugin.exists()

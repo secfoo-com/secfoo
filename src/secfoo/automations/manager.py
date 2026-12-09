@@ -101,29 +101,54 @@ def _enable_opencode(
     dry_run: bool,
 ) -> AutomationChange:
     cfg_path = _opencode_plugin_path(project_dir, scope=scope, home_dir=home_dir)
-    recipe_map: dict[str, str] = {}
-    if cfg_path.is_file():
-        for line in cfg_path.read_text(encoding="utf-8").splitlines():
-            if line.startswith("const RECIPE_MAP"):
-                raw = line.split("=", 1)[1].strip().rstrip(";").strip()
-                # format: Record<string, string> = {...};
-                if "=" in raw:
-                    raw = raw.split("=", 1)[1].strip()
-                try:
-                    loaded = json.loads(raw)
-                    if isinstance(loaded, dict):
-                        recipe_map = {str(k): str(v) for k, v in loaded.items()}
-                except json.JSONDecodeError:
-                    # Treat malformed plugin map as empty so enable re-writes cleanly.
-                    recipe_map = {}
+    recipe_map = _read_opencode_recipe_map(cfg_path)
     event_slot = "post_edit" if "post_edit" in recipe.events else ("stop" if "stop" in recipe.events else "pre_shell")
     if recipe_map.get(event_slot) == recipe_id:
         return AutomationChange(recipe_id, "opencode", cfg_path, False, dry_run, "unchanged")
     recipe_map[event_slot] = recipe_id
     if not dry_run:
-        cfg_path.parent.mkdir(parents=True, exist_ok=True)
-        cfg_path.write_text(_OPENCODE_PLUGIN_TS.replace("__RECIPE_MAP__", json.dumps(recipe_map)), encoding="utf-8")
+        _write_opencode_plugin(cfg_path, recipe_map)
     return AutomationChange(recipe_id, "opencode", cfg_path, True, dry_run, "enabled")
+
+
+def _read_opencode_recipe_map(cfg_path: Path) -> dict[str, str]:
+    """The event-slot -> recipe map embedded in a generated plugin ({} if absent or malformed)."""
+    if not cfg_path.is_file():
+        return {}
+    for line in cfg_path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("const RECIPE_MAP"):
+            # format: const RECIPE_MAP: Record<string, string> = {...};
+            raw = line.split("=", 1)[1].strip().rstrip(";").strip()
+            try:
+                loaded = json.loads(raw)
+            except json.JSONDecodeError:
+                # Treat a malformed map as empty so enable re-writes it cleanly.
+                return {}
+            if isinstance(loaded, dict):
+                return {str(k): str(v) for k, v in loaded.items()}
+    return {}
+
+
+def _write_opencode_plugin(cfg_path: Path, recipe_map: dict[str, str]) -> None:
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg_path.write_text(_OPENCODE_PLUGIN_TS.replace("__RECIPE_MAP__", json.dumps(recipe_map)), encoding="utf-8")
+
+
+def _disable_opencode(
+    recipe_id: str, *, project_dir: Path, scope: str, home_dir: Path | None, dry_run: bool
+) -> AutomationChange:
+    cfg_path = _opencode_plugin_path(project_dir, scope=scope, home_dir=home_dir)
+    recipe_map = _read_opencode_recipe_map(cfg_path)
+    kept = {slot: rid for slot, rid in recipe_map.items() if rid != recipe_id}
+    if not cfg_path.is_file() or kept == recipe_map:
+        return AutomationChange(recipe_id, "opencode", cfg_path, False, dry_run, "unchanged")
+    if not dry_run:
+        # Keep the plugin for the other recipes; remove it once none are left.
+        if kept:
+            _write_opencode_plugin(cfg_path, kept)
+        else:
+            cfg_path.unlink()
+    return AutomationChange(recipe_id, "opencode", cfg_path, True, dry_run, "disabled")
 
 
 def _event_key_for_host(host: str, recipe: Recipe) -> str:
@@ -253,12 +278,7 @@ def disable_recipe(
     if host not in HOST_CONFIG_PATHS:
         raise ValueError(f"Unsupported host {host!r}")
     if host == "opencode":
-        cfg_path = _opencode_plugin_path(project_dir, scope=scope, home_dir=home_dir)
-        if not cfg_path.is_file():
-            return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
-        if not dry_run:
-            cfg_path.unlink()
-        return AutomationChange(recipe_id, host, cfg_path, True, dry_run, "disabled")
+        return _disable_opencode(recipe_id, project_dir=project_dir, scope=scope, home_dir=home_dir, dry_run=dry_run)
     cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
     if not cfg_path.is_file():
         return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
