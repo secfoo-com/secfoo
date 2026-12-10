@@ -1,0 +1,32 @@
+{
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command",
+        "sequential": true,
+        "hooks": [
+          {
+            "name": "secfoo-commit-guard",
+            "type": "command",
+            "command": "secfoo hook commit-guard --host gemini",
+            "timeout": 60000
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": "write_file|replace",
+        "sequential": false,
+        "hooks": [
+          {
+            "name": "secfoo-secret-on-edit",
+            "type": "command",
+            "command": "secfoo hook secret-on-edit --host gemini",
+            "timeout": 60000
+          }
+        ]
+      }
+    ]
+  }
+}

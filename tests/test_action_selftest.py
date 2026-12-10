@@ -91,7 +91,7 @@ def test_action_yml_and_selftest_workflow_structure():
     assert "cache" in action["inputs"]
     raw_action = (ROOT / "action.yml").read_text(encoding="utf-8")
     assert "<!-- secfoo -->" in raw_action
-    assert "actions/cache@v4" in raw_action
+    assert "actions/cache@v6" in raw_action
 
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "action-selftest.yml").read_text(encoding="utf-8"))
     assert set(wf["jobs"].keys()) == {"exit-0-clean", "exit-1-failed", "exit-2-findings", "exit-3-cost"}

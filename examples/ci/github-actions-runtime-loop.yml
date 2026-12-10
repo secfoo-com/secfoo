@@ -1,0 +1,83 @@
+# Developer-stage runtime reachability loop in GitHub Actions (#327)
+# Runs SCA scan, builds watchlist, runs tests under the Secfoo probe,
+# ingests runtime events, exports SARIF, and gates on executed findings.
+
+name: secfoo runtime loop
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  runtime-loop:
+    runs-on: ubuntu-latest
+    env:
+      SECFOO_PROJECT_NAME: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install project and secfoo
+        run: |
+          pip install secfoo
+          # Install your app's dependencies (and @rakfortltd/secfoo-sensor for Node.js apps)
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+      - name: 1. Run SCA scan
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          secfoo run --agent api --target . --skill sca-reachability \
+            --project-name "$SECFOO_PROJECT_NAME" --rescan --json > secfoo-sca.json
+
+      - name: 2. Build runtime watchlist
+        run: |
+          secfoo runtime watchlist --project "$SECFOO_PROJECT_NAME" \
+            --output .secfoo-watchlist.json
+
+      - name: 3. Run app test suite under Secfoo probe
+        env:
+          SECFOO_SENSOR: "1"
+          SECFOO_ENV: ci
+          SECFOO_WATCHLIST: ${{ github.workspace }}/.secfoo-watchlist.json
+          SECFOO_EVENTS_OUT: ${{ github.workspace }}/.secfoo-events-{pid}.ndjson
+          SECFOO_FLUSH_INTERVAL: "0.2"
+        run: |
+          # Python tests under the probe:
+          if [ -d tests ]; then python -m secfoo.sensor -m pytest; fi
+          # Node.js tests under the probe (if applicable):
+          # NODE_OPTIONS="--require $(node -e 'console.log(require.resolve("@rakfortltd/secfoo-sensor"))')" npm test
+
+      - name: 4. Ingest runtime events from tests
+        run: |
+          shopt -s nullglob
+          for events in .secfoo-events-*.ndjson; do
+            if [ -s "$events" ]; then
+              secfoo runtime ingest "$events" --project "$SECFOO_PROJECT_NAME"
+            fi
+          done
+
+      - name: 5. Export SARIF and gate on executed high/critical findings
+        run: |
+          secfoo findings export --format sarif --runtime-priority \
+            --output secfoo-runtime.sarif
+          secfoo findings check --fail-on executed:high
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: secfoo-runtime.sarif
+          category: secfoo-runtime

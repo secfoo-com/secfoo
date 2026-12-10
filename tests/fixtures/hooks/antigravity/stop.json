@@ -1,0 +1,7 @@
+{
+  "hook_event_name": "Stop",
+  "continuationActive": true,
+  "fullyIdle": true,
+  "cwd": "/repo",
+  "session_id": "agy-sess-3"
+}

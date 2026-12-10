@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-10T00:00:00Z",
+  "entries": [
+    {
+      "finding_fingerprint": "field-node-001",
+      "advisory": "GHSA-field-node-001",
+      "ecosystem": "npm",
+      "package": "vuln-lib",
+      "version": "1.0.0",
+      "granularity": "symbol",
+      "symbols": ["vuln-lib#unsafeEvalHelper"],
+      "source": "field-test"
+    },
+    {
+      "finding_fingerprint": "field-node-002",
+      "advisory": "GHSA-field-node-002",
+      "ecosystem": "npm",
+      "package": "vuln-lib",
+      "version": "1.0.0",
+      "granularity": "symbol",
+      "symbols": ["vuln-lib#unusedDeserialHelper"],
+      "source": "field-test"
+    }
+  ]
+}

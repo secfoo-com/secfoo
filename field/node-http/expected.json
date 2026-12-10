@@ -1,0 +1,18 @@
+{
+  "advisories": [
+    {
+      "advisory": "GHSA-field-node-001",
+      "package": "vuln-lib",
+      "symbol": "vuln-lib#unsafeEvalHelper",
+      "expected_state": "executed",
+      "why": "Tests and /eval-demo traffic call vuln-lib#unsafeEvalHelper."
+    },
+    {
+      "advisory": "GHSA-field-node-002",
+      "package": "vuln-lib",
+      "symbol": "vuln-lib#unusedDeserialHelper",
+      "expected_state": "not_observed",
+      "why": "/unused is never called by tests or traffic."
+    }
+  ]
+}
