@@ -1,15 +1,17 @@
 """#68: runtime package inventory -- drift, unscanned dependencies, never loaded, real-time advisories."""
 from __future__ import annotations
 
+import http.client
 import json
 
 import pytest
 from typer.testing import CliRunner
 
 from secfoo.cli import app
+from secfoo.osv import OsvError
 from secfoo.report.sca import findings_with_fingerprints
 from secfoo.runtime.evidence import ingest_events
-from secfoo.runtime.inventory import analyze, cyclonedx, recheck
+from secfoo.runtime.inventory import analyze, cyclonedx, osv_querybatch, recheck
 from secfoo.storage.repository import RunRepository
 from secfoo.web import sca_runtime
 
@@ -154,6 +156,79 @@ def test_recheck_without_runtime_data_makes_no_request(tmp_path, monkeypatch):
     monkeypatch.setattr("secfoo.storage.repository.ensure_store_dirs", lambda: None)
     with RunRepository() as repo:
         assert recheck(repo, query_batch=lambda keys: pytest.fail("no runtime data, no OSV call")) == []
+
+
+class _FakeResponse:
+    def __init__(self, body: bytes):
+        self._body = body
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _osv_responds(monkeypatch, body: bytes | None = None, *, raises: Exception | None = None):
+    def _fake_urlopen(request, timeout=None):
+        if raises is not None:
+            raise raises
+        return _FakeResponse(body)
+
+    monkeypatch.setattr("secfoo.runtime.inventory.urllib.request.urlopen", _fake_urlopen)
+
+
+KEYS = [("PyPI", "pyyaml", "5.3"), ("PyPI", "requests", "2.31.0")]
+
+
+def test_osv_querybatch_returns_vulns_per_query_in_order(monkeypatch):
+    _osv_responds(monkeypatch, json.dumps({"results": [{"vulns": [{"id": "GHSA-1"}]}, {}]}).encode("utf-8"))
+    assert osv_querybatch(KEYS) == [[{"id": "GHSA-1"}], []]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [TimeoutError("timed out"), ConnectionResetError("reset by peer"), http.client.IncompleteRead(b"{")],
+)
+def test_osv_querybatch_wraps_errors_urlopen_does_not(monkeypatch, error):
+    # urlopen raises these bare, not as URLError, once the request is sent.
+    _osv_responds(monkeypatch, raises=error)
+    with pytest.raises(OsvError, match="Could not reach OSV.dev"):
+        osv_querybatch(KEYS)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"<html><body>Proxy login required</body></html>",  # a 200 that isn't JSON
+        b"\xff\xfe{}",  # not UTF-8
+        b"[]",  # JSON, but not an object
+        b'{"results": {}}',  # results not a list
+        b'{"results": [{}]}',  # one result for two queries
+        b'{"results": [{}, "GHSA-1"]}',  # a result that isn't an object
+        b'{"results": [{}, {"vulns": {"id": "GHSA-1"}}]}',  # vulns not a list
+        b'{"results": [{}, {"vulns": ["GHSA-1"]}]}',  # vulns entries not objects
+    ],
+)
+def test_osv_querybatch_reports_a_malformed_response_as_osv_error(monkeypatch, body):
+    _osv_responds(monkeypatch, body)
+    with pytest.raises(OsvError):
+        osv_querybatch(KEYS)
+
+
+def test_cli_recheck_reports_a_malformed_osv_response_and_keeps_the_cache(project, monkeypatch):
+    _osv_responds(monkeypatch, b"<html>Proxy login required</html>")
+    with RunRepository() as repo:
+        before = repo.osv_lookup_map()
+    result = CliRunner(env={"COLUMNS": "250"}).invoke(app, ["runtime", "recheck", "--project", "payments"])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)  # a clean exit, not a JSONDecodeError traceback
+    assert "OSV.dev returned a response that is not JSON" in result.output
+    with RunRepository() as repo:
+        assert repo.osv_lookup_map() == before
 
 
 def test_cyclonedx_runtime_sbom(project):

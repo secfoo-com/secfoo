@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from secfoo.automations.hosts import claude, codex
+from secfoo.automations.hosts import claude, codex, copilot, grok_build
 from secfoo.automations.hosts.base import HookEvent, HookResult
 
 
@@ -37,25 +37,6 @@ def _parse_generic(stdin_json: Mapping[str, Any], env: Mapping[str, str]) -> Hoo
     )
 
 
-def _render_cursor(result: HookResult) -> tuple[str, int]:
-    if result.decision == "deny":
-        if result.event == "stop":
-            return json.dumps({"followup_message": result.reason or result.message}), 0
-        return (
-            json.dumps(
-                {
-                    "permission": "deny",
-                    "user_message": result.reason or result.message,
-                    "agent_message": result.reason or result.message,
-                }
-            ),
-            0,
-        )
-    if result.message:
-        return json.dumps({"user_message": result.message, "agent_message": result.message}), 0
-    return json.dumps({"permission": "allow"}), 0
-
-
 def _render_copilot(result: HookResult) -> tuple[str, int]:
     if result.decision == "deny":
         return json.dumps({"permissionDecision": "deny", "reason": result.reason or result.message}), 0
@@ -81,6 +62,10 @@ def parse_for_host(host: str, stdin_json: Mapping[str, Any], env: Mapping[str, s
         return claude.parse(stdin_json, env)
     if host == "codex":
         return codex.parse(stdin_json, env)
+    elif host == "copilot":
+        return copilot.parse(stdin_json, env)
+    elif host in ("cursor", "grok-build"):
+        return grok_build.parse(stdin_json, env)
     return _parse_generic(stdin_json, env)
 
 
@@ -89,10 +74,10 @@ def render_for_host(host: str, result: HookResult) -> tuple[str, int]:
         return claude.render(result)
     if host == "codex":
         return codex.render(result)
-    if host == "cursor":
-        return _render_cursor(result)
+    if host in ("cursor", "grok-build"):
+        return grok_build.render(result)
     if host == "copilot":
-        return _render_copilot(result)
+        return copilot.render(result)
     if host in ("gemini", "antigravity"):
         return _render_decision(result)
     if host == "kiro":

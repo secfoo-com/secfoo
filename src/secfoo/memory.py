@@ -23,6 +23,7 @@ Opting out: `[memory] enabled = false` in config.toml, `secfoo run
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
@@ -182,7 +183,7 @@ def _request(url: str, *, payload: dict | None = None, api_key: str | None = Non
     request = urllib.request.Request(url, data=data, headers=headers)  # nosec B310 -- user-configured memory URL
     try:
         with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:  # nosec B310 -- user-configured memory URL, same trust as MCP settings
-            return json.loads(response.read().decode("utf-8") or "{}")
+            data = json.loads(response.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
         try:
@@ -192,6 +193,15 @@ def _request(url: str, *, payload: dict | None = None, api_key: str | None = Non
         raise MemoryServiceError(f"secfoo-memory returned {exc.code}: {detail or exc.reason}") from exc
     except urllib.error.URLError as exc:
         raise MemoryServiceError(f"Could not reach secfoo-memory: {exc.reason}") from exc
+    except (OSError, http.client.HTTPException) as exc:
+        # urlopen wraps only connect/send errors in URLError: a timeout
+        # waiting for the response, a reset or a truncated body arrives bare.
+        raise MemoryServiceError(f"Could not reach secfoo-memory: {exc}") from exc
+    except ValueError as exc:
+        raise MemoryServiceError(f"secfoo-memory returned a response that is not JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise MemoryServiceError("secfoo-memory returned a response that is not a JSON object")
+    return data
 
 
 def request_signup(email: str, *, url: str = DEFAULT_MEMORY_URL) -> dict:
