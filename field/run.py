@@ -132,6 +132,10 @@ def _probe_env(
     env["SECFOO_WATCHLIST"] = str(watchlist_path)
     env["SECFOO_FLUSH_INTERVAL"] = "0.1"
     env["SECFOO_APP_ROOT"] = str(recipe_dir)
+    vendor_dir = recipe_dir / "vendor"
+    if runtime == "node" and vendor_dir.is_dir():
+        existing_node_path = env.get("NODE_PATH", "")
+        env["NODE_PATH"] = os.pathsep.join([str(vendor_dir)] + ([existing_node_path] if existing_node_path else []))
     if enabled:
         env["SECFOO_SENSOR"] = "1"
         env["SECFOO_SENSOR_ADDR"] = sensor_addr
