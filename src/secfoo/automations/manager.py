@@ -21,6 +21,7 @@ HOST_CONFIG_PATHS: dict[str, tuple[str, str]] = {
     "droid": (".factory/settings.json", "PreToolUse"),
     "codex": (".codex/hooks.json", "PreToolUse"),
     "opencode": (".opencode/hooks.json", "preToolUse"),
+    "devin": (".devin/hooks.v1.json", "PreToolUse"),
 }
 
 
@@ -56,8 +57,30 @@ def _antigravity_config_path(project_dir: Path, *, scope: str = "project", home_
     return project_dir / ".agents" / "hooks.json"
 
 
+def _devin_config_path(project_dir: Path, *, scope: str = "project", home_dir: Path | None = None) -> Path:
+    if scope == "user":
+        appdata = os.environ.get("APPDATA")
+        if appdata and home_dir is None:
+            return Path(appdata) / "devin" / "config.json"
+        base = home_dir if home_dir is not None else Path.home()
+        return base / ".config" / "devin" / "config.json"
+    return project_dir / ".devin" / "hooks.v1.json"
+
+
+def _claude_already_covers_recipe(project_dir: Path, recipe_id: str) -> bool:
+    expected = _hook_command(recipe_id, "claude")
+    for rel in (".claude/settings.json", ".claude/settings.local.json"):
+        claude_cfg = project_dir / rel
+        if not claude_cfg.is_file():
+            continue
+        raw = claude_cfg.read_text(encoding="utf-8")
+        if expected in raw or "secfoo automations hook" in raw:
+            return True
+    return False
+
+
 def _event_key_for_host(host: str, recipe: Recipe) -> str:
-    if host in ("claude", "codex"):
+    if host in ("claude", "codex", "devin"):
         if "post_edit" in recipe.events:
             return "PostToolUse"
         if "stop" in recipe.events:
@@ -119,7 +142,9 @@ def _resolve_config_path(
         if scope == "project":
             return project_dir / ".claude" / "settings.json"
         raise ValueError(f"Unsupported scope {scope!r} for claude; expected user, project, or local.")
-    if host == "gemini":
+    if host == "devin":
+        return _devin_config_path(project_dir, scope=scope, home_dir=home_dir)
+    elif host == "gemini":
         base = (home_dir if home_dir is not None else Path.home()) if scope == "user" else project_dir
         return base / ".gemini" / "settings.json"
     if host == "antigravity":
@@ -143,17 +168,6 @@ def _copilot_config_path(project_dir: Path, scope: str = "project", home_dir: Pa
             base = (home_dir if home_dir is not None else Path.home()) / ".copilot"
         return base / "hooks" / "secfoo.json"
     return project_dir / ".github" / "hooks" / "secfoo.json"
-
-
-def _claude_already_covers_recipe(project_dir: Path, recipe_id: str) -> bool:
-    claude_cfg = project_dir / ".claude" / "settings.json"
-    if not claude_cfg.is_file():
-        return False
-    try:
-        raw = claude_cfg.read_text(encoding="utf-8")
-    except OSError:
-        return False
-    return f"secfoo hook {recipe_id}" in raw
 
 
 def _hook_command(recipe_id: str, host: str) -> str:
@@ -196,13 +210,17 @@ def enable_recipe(
 
     recipe = recipes[recipe_id]
     cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
-    if host == "copilot" and scope == "project" and _claude_already_covers_recipe(project_dir, recipe_id):
+    if host in ("copilot", "devin") and scope == "project" and _claude_already_covers_recipe(
+        project_dir, recipe_id
+    ):
         return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "covered_by_claude")
     data = _read_json(cfg_path)
-    hooks = data.setdefault("hooks", {})
+    # .devin/hooks.v1.json keeps the event map at the top level, not under "hooks".
+    hooks = data if (host == "devin" and scope == "project") else data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         hooks = {}
-        data["hooks"] = hooks
+        if host != "devin" or scope != "project":
+            data["hooks"] = hooks
 
     event_key = _event_key_for_host(host, recipe)
     entries = hooks.setdefault(event_key, [])
@@ -281,7 +299,7 @@ def enable_recipe(
         if event_key == "stop":
             entry["loop_limit"] = 2
         entries.append(entry)
-    elif host in ("claude", "droid"):
+    elif host in ("claude", "droid", "devin"):
         entries.append(
             {
                 "matcher": "Bash" if "pre_shell" in recipe.events else "Write|Edit",
@@ -318,7 +336,8 @@ def disable_recipe(
         return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
 
     data = _read_json(cfg_path)
-    hooks = data.get("hooks")
+    # .devin/hooks.v1.json keeps the event map at the top level, not under "hooks".
+    hooks = data if (host == "devin" and scope == "project") else data.get("hooks")
     if not isinstance(hooks, dict):
         return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
 
@@ -361,7 +380,7 @@ def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
             continue
         seen.add(cfg_path)
         data = _read_json(cfg_path)
-        hooks = data.get("hooks")
+        hooks = data if host == "devin" else data.get("hooks")
         if not isinstance(hooks, dict):
             continue
         for event_key, entries in hooks.items():
@@ -429,9 +448,20 @@ def doctor_automations(
             continue
         seen.add(cfg_path)
         try:
-            _read_json(cfg_path)
+            data = _read_json(cfg_path)
         except ValueError as exc:
             issues.append(f"{host}: invalid JSON in {cfg_path}: {exc}")
+            continue
+        if host == "devin":
+            for event_key, entries in data.items():
+                if not isinstance(entries, list):
+                    continue
+                for entry in entries:
+                    if not isinstance(entry, dict):
+                        continue
+                    for h in entry.get("hooks", []):
+                        if isinstance(h, dict) and "timeout" not in h:
+                            issues.append(f"devin: hook in {event_key} should set an explicit timeout (hooks do not run in Restricted Mode)")
 
     # Check Claude Code settings files for admin/global hook-disabling flags (#243)
     claude_paths = (
