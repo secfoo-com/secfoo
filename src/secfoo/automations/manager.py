@@ -18,7 +18,7 @@ HOST_CONFIG_PATHS: dict[str, tuple[str, str]] = {
     "antigravity": (".agents/hooks.json", "PreToolUse"),
     "copilot": (".github/hooks/secfoo.json", "preToolUse"),
     "kiro": (".kiro/hooks/secfoo.json", "preToolUse"),
-    "droid": (".factory/settings.json", "PreToolUse"),
+    "droid": (".factory/hooks.json", "PreToolUse"),
     "codex": (".codex/hooks.json", "PreToolUse"),
     "opencode": (".opencode/hooks.json", "preToolUse"),
     "devin": (".devin/hooks.v1.json", "PreToolUse"),
@@ -80,7 +80,7 @@ def _claude_already_covers_recipe(project_dir: Path, recipe_id: str) -> bool:
 
 
 def _event_key_for_host(host: str, recipe: Recipe) -> str:
-    if host in ("claude", "codex", "devin"):
+    if host in ("claude", "codex", "devin", "droid"):
         if "post_edit" in recipe.events:
             return "PostToolUse"
         if "stop" in recipe.events:
@@ -142,7 +142,9 @@ def _resolve_config_path(
         if scope == "project":
             return project_dir / ".claude" / "settings.json"
         raise ValueError(f"Unsupported scope {scope!r} for claude; expected user, project, or local.")
-    if host == "devin":
+    if host == "droid" and scope == "user":
+        return (home_dir if home_dir is not None else Path.home()) / ".factory" / "hooks.json"
+    elif host == "devin":
         return _devin_config_path(project_dir, scope=scope, home_dir=home_dir)
     elif host == "gemini":
         base = (home_dir if home_dir is not None else Path.home()) if scope == "user" else project_dir
@@ -299,7 +301,15 @@ def enable_recipe(
         if event_key == "stop":
             entry["loop_limit"] = 2
         entries.append(entry)
-    elif host in ("claude", "droid", "devin"):
+    elif host == "droid":
+        matcher = "Bash" if "pre_shell" in recipe.events else "Create|Edit|ApplyPatch"
+        entries.append(
+            {
+                "matcher": matcher,
+                "hooks": [{"type": "command", "command": cmd, "timeout": timeout_s}],
+            }
+        )
+    elif host in ("claude", "devin"):
         entries.append(
             {
                 "matcher": "Bash" if "pre_shell" in recipe.events else "Write|Edit",

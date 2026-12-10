@@ -12,6 +12,7 @@ from secfoo.automations.hosts import (
     codex,
     copilot,
     devin,
+    droid,
     gemini_cli,
     grok_build,
 )
@@ -68,7 +69,9 @@ def _render_kiro(result: HookResult) -> tuple[str, int]:
 def parse_for_host(host: str, stdin_json: Mapping[str, Any], env: Mapping[str, str]) -> HookEvent:
     if host == "claude":
         return claude.parse(stdin_json, env)
-    if host == "devin":
+    if host == "droid":
+        return droid.parse(stdin_json, env)
+    elif host == "devin":
         return devin.parse(stdin_json, env)
     elif host == "gemini":
         return gemini_cli.parse(stdin_json, env)
@@ -86,6 +89,8 @@ def parse_for_host(host: str, stdin_json: Mapping[str, Any], env: Mapping[str, s
 def render_for_host(host: str, result: HookResult) -> tuple[str, int]:
     if host == "claude":
         return claude.render(result)
+    if host == "droid":
+        return droid.render(result)
     if host == "devin":
         return devin.render(result)
     if host == "codex":
