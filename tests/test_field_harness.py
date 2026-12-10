@@ -106,6 +106,18 @@ class TestFieldHarnessWorkflow(unittest.TestCase):
         self.assertIn("GITHUB_STEP_SUMMARY", content)
         self.assertIn("upload-artifact", content)
 
+    def test_workflow_is_read_only_and_pins_actions_to_a_commit(self) -> None:
+        import re
+
+        content = (REPO_ROOT / ".github" / "workflows" / "field-tests.yml").read_text(encoding="utf-8")
+        self.assertRegex(content, r"(?m)^permissions:\n  contents: read$")
+        uses = re.findall(r"uses:\s*(\S+)", content)
+        self.assertTrue(uses)
+        for ref in uses:
+            self.assertRegex(ref, r"@[0-9a-f]{40}$", f"{ref} is not pinned to a commit SHA")
+        # Matrix values reach the shell through env, not expression interpolation.
+        self.assertNotIn('field.run "' + "$" + "{{", content)
+
     def test_docs_exist(self) -> None:
         doc = REPO_ROOT / "docs" / "field-tests" / "README.md"
         self.assertTrue(doc.is_file())
