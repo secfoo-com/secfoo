@@ -135,6 +135,36 @@ def test_server_evidence_is_fetched_with_the_key_and_cached_for_offline(store):
     assert any("cache" in note for note in lookup.notes)
 
 
+def test_corrupt_offline_cache_degrades_gracefully(store):
+    config = CloudConfig(api_key="sfk_secret", portal_url="https://secfoo.internal")
+
+    def offline(url, key):
+        raise urllib.error.URLError("no route to host")
+
+    with RunRepository() as repo:
+        lookup = RuntimeLookup(repo, fetch=offline, cloud_config=config)
+        cache_file = lookup._cache_path(PROJECT)
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        cache_file.write_text("{truncated json", encoding="utf-8")
+        rows = {row["fingerprint"]: row for _, row in repo.list_structured_findings(skill_ids=["sca-reachability"])}
+        fallback = lookup.for_finding("sca-reachability", rows["fp-quiet"])
+    assert fallback.state == "none" and fallback.source == "none"
+    assert any("cache unreadable" in note for note in lookup.notes)
+
+
+@pytest.mark.parametrize("bad_payload", [[], {"findings": None}, {"findings": ["not-a-dict"]}])
+def test_malformed_server_payload_does_not_crash_or_poison_cache(store, bad_payload):
+    config = CloudConfig(api_key="sfk_secret", portal_url="https://secfoo.internal")
+    with RunRepository() as repo:
+        lookup = RuntimeLookup(repo, fetch=lambda u, k: bad_payload, cloud_config=config)
+        rows = {row["fingerprint"]: row for _, row in repo.list_structured_findings(skill_ids=["sca-reachability"])}
+        result = lookup.for_finding("sca-reachability", rows["fp-quiet"])
+        cache_file = lookup._cache_path(PROJECT)
+    assert result.state == "none"
+    if not isinstance(bad_payload, dict):
+        assert not cache_file.exists()
+
+
 def test_stronger_of_local_and_server_wins(store):
     _ingest(store)
     weaker = {"findings": [{"finding_fingerprint": "fp-reached", "runtime_state": "loaded", "runtime_summary": "Loaded"}]}

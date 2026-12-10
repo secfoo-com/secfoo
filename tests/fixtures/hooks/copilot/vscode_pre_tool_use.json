@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "PreToolUse",
+  "tool_name": "run_in_terminal",
+  "tool_input": {
+    "command": "pytest -q"
+  },
+  "cwd": "/repo",
+  "session_id": "vscode-sess-1"
+}
