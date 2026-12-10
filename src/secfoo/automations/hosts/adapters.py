@@ -15,6 +15,7 @@ from secfoo.automations.hosts import (
     droid,
     gemini_cli,
     grok_build,
+    opencode,
 )
 from secfoo.automations.hosts.base import HookEvent, HookResult
 
@@ -69,7 +70,9 @@ def _render_kiro(result: HookResult) -> tuple[str, int]:
 def parse_for_host(host: str, stdin_json: Mapping[str, Any], env: Mapping[str, str]) -> HookEvent:
     if host == "claude":
         return claude.parse(stdin_json, env)
-    if host == "droid":
+    if host == "opencode":
+        return opencode.parse(stdin_json, env)
+    elif host == "droid":
         return droid.parse(stdin_json, env)
     elif host == "devin":
         return devin.parse(stdin_json, env)
@@ -89,6 +92,8 @@ def parse_for_host(host: str, stdin_json: Mapping[str, Any], env: Mapping[str, s
 def render_for_host(host: str, result: HookResult) -> tuple[str, int]:
     if host == "claude":
         return claude.render(result)
+    if host == "opencode":
+        return opencode.render(result)
     if host == "droid":
         return droid.render(result)
     if host == "devin":

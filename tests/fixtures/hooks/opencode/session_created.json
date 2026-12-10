@@ -1,0 +1,5 @@
+{
+  "event": "session.created",
+  "sessionID": "oc-sess-4",
+  "cwd": "/repo"
+}

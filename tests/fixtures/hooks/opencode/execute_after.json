@@ -1,0 +1,9 @@
+{
+  "event": "execute.after",
+  "tool": "edit",
+  "args": {
+    "filePath": "src/app.ts"
+  },
+  "cwd": "/repo",
+  "sessionID": "oc-sess-2"
+}
