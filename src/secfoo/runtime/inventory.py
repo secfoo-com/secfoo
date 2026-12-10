@@ -16,8 +16,8 @@ runtime SBOM. Findings raised here live in `runtime_findings`.
 
 from __future__ import annotations
 
+import http.client
 import json
-import urllib.error
 import urllib.request
 from collections import defaultdict
 from collections.abc import Callable
@@ -247,10 +247,34 @@ def osv_querybatch(keys: list[tuple[str, str, str]]) -> list[list[dict]]:
         try:
             with urllib.request.urlopen(request, timeout=osv.REQUEST_TIMEOUT_SECONDS * 4) as response:  # nosec B310
                 data = json.loads(response.read().decode("utf-8"))
-        except (urllib.error.URLError, OSError) as exc:
+        except (OSError, http.client.HTTPException) as exc:
+            # URLError is an OSError; a truncated body (IncompleteRead) is neither.
             raise osv.OsvError(f"Could not reach OSV.dev: {exc}") from exc
-        results.extend(r.get("vulns", []) for r in data.get("results", []))
+        except ValueError as exc:
+            # A 200 that isn't JSON (a proxy's HTML login page) or isn't UTF-8.
+            raise osv.OsvError(f"OSV.dev returned a response that is not JSON: {exc}") from exc
+        results.extend(_batch_vulns(data, len(chunk)))
     return results
+
+
+def _batch_vulns(data: object, expected: int) -> list[list[dict]]:
+    """The vulns of each query in one querybatch response. recheck() pairs
+    results with keys by position, so a short or malformed body must fail
+    rather than cache one package's advisories against another."""
+    rows = data.get("results") if isinstance(data, dict) else None
+    if not isinstance(rows, list) or len(rows) != expected:
+        raise osv.OsvError(f"OSV.dev returned a querybatch response without {expected} results")
+    batch: list[list[dict]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise osv.OsvError("OSV.dev returned a querybatch result that is not a JSON object")
+        vulns = row.get("vulns")
+        if vulns is None:  # OSV returns {} for a version with no advisories
+            vulns = []
+        if not isinstance(vulns, list) or not all(isinstance(vuln, dict) for vuln in vulns):
+            raise osv.OsvError("OSV.dev returned a querybatch result that is not a list of advisories")
+        batch.append(vulns)
+    return batch
 
 
 def recheck(repo, *, project_id: int | None = None, query_batch: QueryBatch = osv_querybatch) -> list[dict]:

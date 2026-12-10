@@ -1,0 +1,9 @@
+{
+  "hookEventName": "postToolUse",
+  "toolName": "edit",
+  "toolArgs": {
+    "file_path": "src/app.py"
+  },
+  "cwd": "/repo",
+  "sessionId": "copilot-sess-2"
+}
