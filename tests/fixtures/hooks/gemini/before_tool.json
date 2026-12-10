@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "BeforeTool",
+  "tool_name": "run_shell_command",
+  "tool_input": {
+    "command": "git commit -m 'wip'"
+  },
+  "cwd": "/repo",
+  "session_id": "gemini-sess-1"
+}

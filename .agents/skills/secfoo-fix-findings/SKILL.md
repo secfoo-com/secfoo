@@ -1,6 +1,6 @@
 ---
 name: secfoo-fix-findings
-description: Triage and remediate open secfoo security findings in the repository. Shared by OpenAI Codex (`$secfoo-fix-findings` / `/skills`) and Antigravity.
+description: Triage and remediate open secfoo security findings in the repository. Shared by OpenAI Codex (`$secfoo-fix-findings` / `/skills`) and Antigravity (`agy`).
 ---
 
 # Fix secfoo Findings

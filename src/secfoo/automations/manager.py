@@ -13,8 +13,8 @@ from secfoo.automations.recipes import Recipe, load_recipes
 HOST_CONFIG_PATHS: dict[str, tuple[str, str]] = {
     "claude": (".claude/settings.json", "PreToolUse"),
     "cursor": (".cursor/hooks.json", "beforeShellExecution"),
+    "gemini": (".gemini/settings.json", "BeforeTool"),
     "grok-build": (".cursor/hooks.json", "beforeShellExecution"),
-    "gemini": (".gemini/hooks.json", "BeforeTool"),
     "antigravity": (".agents/hooks.json", "PreToolUse"),
     "copilot": (".github/hooks/secfoo.json", "preToolUse"),
     "kiro": (".kiro/hooks/secfoo.json", "preToolUse"),
@@ -45,6 +45,17 @@ def _codex_config_path(project_dir: Path, *, scope: str = "project", home_dir: P
     return project_dir / ".codex" / "hooks.json"
 
 
+def _normalize_host(host: str) -> str:
+    return "antigravity" if host == "agy" else host
+
+
+def _antigravity_config_path(project_dir: Path, *, scope: str = "project", home_dir: Path | None = None) -> Path:
+    if scope == "user":
+        base = home_dir if home_dir is not None else Path.home()
+        return base / ".gemini" / "config" / "hooks.json"
+    return project_dir / ".agents" / "hooks.json"
+
+
 def _event_key_for_host(host: str, recipe: Recipe) -> str:
     if host in ("claude", "codex"):
         if "post_edit" in recipe.events:
@@ -56,7 +67,25 @@ def _event_key_for_host(host: str, recipe: Recipe) -> str:
         if "session_end" in recipe.events:
             return "SessionEnd"
         return "PreToolUse"
-    if host == "copilot":
+    if host == "gemini":
+        if "post_edit" in recipe.events:
+            return "AfterTool"
+        if "stop" in recipe.events:
+            return "AfterAgent"
+        if "session_start" in recipe.events:
+            return "SessionStart"
+        if "session_end" in recipe.events:
+            return "SessionEnd"
+        return "BeforeTool"
+    if host == "antigravity":
+        if "post_edit" in recipe.events:
+            return "PostToolUse"
+        if "stop" in recipe.events:
+            return "Stop"
+        if "session_start" in recipe.events:
+            return "SessionStart"
+        return "PreToolUse"
+    elif host == "copilot":
         if "post_edit" in recipe.events:
             return "postToolUse"
         if "stop" in recipe.events:
@@ -90,7 +119,12 @@ def _resolve_config_path(
         if scope == "project":
             return project_dir / ".claude" / "settings.json"
         raise ValueError(f"Unsupported scope {scope!r} for claude; expected user, project, or local.")
-    if host == "codex":
+    if host == "gemini":
+        base = (home_dir if home_dir is not None else Path.home()) if scope == "user" else project_dir
+        return base / ".gemini" / "settings.json"
+    if host == "antigravity":
+        return _antigravity_config_path(project_dir, scope=scope, home_dir=home_dir)
+    elif host == "codex":
         # enable and disable must agree on the user-scope path (~/.codex or $CODEX_HOME).
         return _codex_config_path(project_dir, scope=scope, home_dir=home_dir)
     elif host == "copilot":
@@ -153,6 +187,7 @@ def enable_recipe(
     dry_run: bool = False,
     user_recipes_dir: Path | None = None,
 ) -> AutomationChange:
+    host = _normalize_host(host)
     recipes = load_recipes(user_dir=user_recipes_dir)
     if recipe_id not in recipes:
         raise ValueError(f"Unknown recipe {recipe_id!r}")
@@ -190,7 +225,32 @@ def enable_recipe(
     if already_present:
         return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
 
-    if host == "codex":
+    if host == "gemini":
+        entries.append(
+            {
+                "matcher": "run_shell_command" if "pre_shell" in recipe.events else "write_file|replace",
+                "sequential": True,
+                "hooks": [
+                    {
+                        "name": f"secfoo-{recipe_id}",
+                        "type": "command",
+                        "command": cmd,
+                        "timeout": max((recipe.budget_seconds + 30) * 1000, 60000),
+                    }
+                ],
+            }
+        )
+    elif host == "antigravity":
+        entry: dict[str, Any] = {
+            "enabled": True,
+            "command": cmd,
+            "timeout": max(recipe.budget_seconds + 30, 30),
+            "secfoo_recipe": recipe_id,
+        }
+        if event_key in ("PreToolUse", "PostToolUse"):
+            entry["matcher"] = "run_command" if "pre_shell" in recipe.events else "write_to_file|replace_file_content"
+        entries.append(entry)
+    elif host == "codex":
         hook_item: dict[str, Any] = {
             "type": "command",
             "command": cmd,
@@ -250,6 +310,7 @@ def disable_recipe(
     home_dir: Path | None = None,
     dry_run: bool = False,
 ) -> AutomationChange:
+    host = _normalize_host(host)
     if host not in HOST_CONFIG_PATHS:
         raise ValueError(f"Unsupported host {host!r}")
     cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
