@@ -9,12 +9,14 @@ from typing import Any
 from secfoo.automations.hosts import (
     antigravity,
     claude,
+    cline,
     codex,
     copilot,
     devin,
     droid,
     gemini_cli,
     grok_build,
+    kiro,
     opencode,
 )
 from secfoo.automations.hosts.base import HookEvent, HookResult
@@ -70,7 +72,11 @@ def _render_kiro(result: HookResult) -> tuple[str, int]:
 def parse_for_host(host: str, stdin_json: Mapping[str, Any], env: Mapping[str, str]) -> HookEvent:
     if host == "claude":
         return claude.parse(stdin_json, env)
-    if host == "opencode":
+    if host == "kiro":
+        return kiro.parse(stdin_json, env)
+    if host == "cline":
+        return cline.parse(stdin_json, env)
+    elif host == "opencode":
         return opencode.parse(stdin_json, env)
     elif host == "droid":
         return droid.parse(stdin_json, env)
@@ -109,5 +115,7 @@ def render_for_host(host: str, result: HookResult) -> tuple[str, int]:
     if host in ("antigravity", "agy"):
         return antigravity.render(result)
     if host == "kiro":
-        return _render_kiro(result)
+        return kiro.render(result)
+    if host == "cline":
+        return cline.render(result)
     return claude.render(result)

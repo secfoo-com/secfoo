@@ -1,0 +1,13 @@
+{
+  "hookName": "PostToolUse",
+  "postToolUse": {
+    "tool": "write_to_file",
+    "parameters": {
+      "path": "src/main.ts"
+    }
+  },
+  "taskMetadata": {
+    "taskId": "cline-task-2"
+  },
+  "cwd": "/repo"
+}

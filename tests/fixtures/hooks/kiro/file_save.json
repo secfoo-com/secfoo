@@ -1,0 +1,6 @@
+{
+  "trigger": "FileSave",
+  "files": ["package-lock.json", "src/app.ts"],
+  "cwd": "/repo",
+  "session_id": "kiro-sess-2"
+}

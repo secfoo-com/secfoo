@@ -21,6 +21,7 @@ HOST_CONFIG_PATHS: dict[str, tuple[str, str]] = {
     "droid": (".factory/hooks.json", "PreToolUse"),
     "codex": (".codex/hooks.json", "PreToolUse"),
     "opencode": (".opencode/plugins/secfoo.ts", "execute.before"),
+    "cline": (".clinerules/hooks/PreToolUse", "PreToolUse"),
     "devin": (".devin/hooks.v1.json", "PreToolUse"),
 }
 
@@ -34,6 +35,73 @@ class AutomationChange:
     dry_run: bool
     action: str  # "enabled" | "disabled" | "unchanged"
     note: str = ""
+
+
+def should_run_debounced(
+    key: str,
+    *,
+    window_seconds: float = 5.0,
+    state_dir: Path | None = None,
+    now: float | None = None,
+) -> bool:
+    """Return True if *key* has not fired within *window_seconds* (File Save debounce)."""
+    import hashlib
+    import time
+
+    ts = time.time() if now is None else now
+    if state_dir is None:
+        from secfoo import config as config_module
+
+        # Keep debounce stamps in the secfoo store, not the user's project.
+        state_dir = config_module.STORE_DIR / "hook-debounce"
+    base = state_dir
+    base.mkdir(parents=True, exist_ok=True)
+    stamp = base / f"{hashlib.sha256(key.encode('utf-8')).hexdigest()[:16]}.ts"
+    if stamp.is_file():
+        try:
+            prev = float(stamp.read_text(encoding="utf-8").strip())
+            if (ts - prev) < window_seconds:
+                return False
+        except ValueError:
+            # Corrupted debounce timestamp; overwrite it below.
+            stamp.unlink(missing_ok=True)
+    stamp.write_text(str(ts), encoding="utf-8")
+    return True
+
+
+_CLINE_EVENTS = ("PreToolUse", "PostToolUse", "TaskComplete")
+
+
+def _kiro_hooks_dir(project_dir: Path, scope: str, home_dir: Path | None) -> Path:
+    base = (home_dir if home_dir is not None else Path.home()) if scope == "user" else project_dir
+    return base / ".kiro" / "hooks"
+
+
+def _cline_hooks_dir(project_dir: Path, scope: str, home_dir: Path | None) -> Path:
+    if scope == "user":
+        return (home_dir if home_dir is not None else Path.home()) / "Documents" / "Cline" / "Hooks"
+    return project_dir / ".clinerules" / "hooks"
+
+
+def _disable_kiro_or_cline(
+    recipe_id: str, host: str, *, project_dir: Path, scope: str, home_dir: Path | None, dry_run: bool
+) -> AutomationChange:
+    if host == "kiro":
+        candidates = [_kiro_hooks_dir(project_dir, scope, home_dir) / f"secfoo-{recipe_id}.json"]
+    else:
+        cline_dir = _cline_hooks_dir(project_dir, scope, home_dir)
+        candidates = [cline_dir / event for event in _CLINE_EVENTS]
+    cmd = _hook_command(recipe_id, host)
+    for path in candidates:
+        if not path.is_file():
+            continue
+        # Only remove a file secfoo wrote for this recipe, never a user's own hook.
+        if cmd not in path.read_text(encoding="utf-8", errors="replace"):
+            continue
+        if not dry_run:
+            path.unlink()
+        return AutomationChange(recipe_id, host, path, True, dry_run, "disabled")
+    return AutomationChange(recipe_id, host, candidates[0], False, dry_run, "unchanged")
 
 
 def _codex_config_path(project_dir: Path, *, scope: str = "project", home_dir: Path | None = None) -> Path:
@@ -329,6 +397,63 @@ def enable_recipe(
         raise ValueError(f"Unsupported host {host!r}")
 
     recipe = recipes[recipe_id]
+    cmd = _hook_command(recipe_id, host)
+    timeout_s = max(recipe.budget_seconds + 30, 60)
+
+    if host == "kiro":
+        cfg_path = _kiro_hooks_dir(project_dir, scope, home_dir) / f"secfoo-{recipe_id}.json"
+        if cfg_path.is_file():
+            return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
+        trigger = "FileSave" if "post_edit" in recipe.events else ("AgentStop" if "stop" in recipe.events else "PreToolUse")
+        payload = {
+            "version": "v1",
+            "hooks": [
+                {
+                    "name": f"secfoo-{recipe_id}",
+                    "trigger": trigger,
+                    "matcher": "*" if trigger == "FileSave" else "Bash",
+                    "action": {"type": "command", "command": cmd},
+                    "timeout": timeout_s,
+                    "enabled": True,
+                }
+            ],
+        }
+        if not dry_run:
+            _write_json_atomic(cfg_path, payload)
+        return AutomationChange(recipe_id, host, cfg_path, True, dry_run, "enabled")
+
+    if host == "cline":
+        event_name = "PostToolUse" if "post_edit" in recipe.events else ("TaskComplete" if "stop" in recipe.events else "PreToolUse")
+        cfg_path = _cline_hooks_dir(project_dir, scope, home_dir) / event_name
+        if cfg_path.is_file():
+            existing = cfg_path.read_text(encoding="utf-8", errors="replace")
+            if cmd in existing:
+                return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
+            # Cline runs one script per event: never overwrite a hook the user wrote.
+            return AutomationChange(
+                recipe_id,
+                host,
+                cfg_path,
+                False,
+                dry_run,
+                "skipped",
+                note=f"{cfg_path} already exists and is not a secfoo hook; add `{cmd}` to it yourself.",
+            )
+        script = f"#!/usr/bin/env sh\nexec {cmd}\n"
+        if not dry_run:
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            cfg_path.write_text(script, encoding="utf-8")
+            cfg_path.chmod(0o755)
+        return AutomationChange(
+            recipe_id,
+            host,
+            cfg_path,
+            True,
+            dry_run,
+            "enabled",
+            note="Enable hooks in the Cline Hooks tab so this script runs.",
+        )
+
     if host == "opencode":
         return _enable_opencode(recipe_id, recipe, project_dir=project_dir, scope=scope, home_dir=home_dir, dry_run=dry_run)
     cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
@@ -461,7 +586,11 @@ def disable_recipe(
     host = _normalize_host(host)
     if host not in HOST_CONFIG_PATHS:
         raise ValueError(f"Unsupported host {host!r}")
-    if host == "opencode":
+    if host in ("kiro", "cline"):
+        return _disable_kiro_or_cline(
+            recipe_id, host, project_dir=project_dir, scope=scope, home_dir=home_dir, dry_run=dry_run
+        )
+    elif host == "opencode":
         return _disable_opencode(recipe_id, project_dir=project_dir, scope=scope, home_dir=home_dir, dry_run=dry_run)
     cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
     if not cfg_path.is_file():
@@ -504,8 +633,17 @@ def disable_recipe(
 
 def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
     found: list[dict[str, str]] = []
+    # Kiro and Cline get one file per recipe / event rather than one JSON config.
+    for path in sorted(_kiro_hooks_dir(project_dir, "project", None).glob("secfoo-*.json")):
+        found.append({"host": "kiro", "event": path.stem, "path": str(path)})
+    for event in _CLINE_EVENTS:
+        path = _cline_hooks_dir(project_dir, "project", None) / event
+        if path.is_file() and "secfoo hook " in path.read_text(encoding="utf-8", errors="replace"):
+            found.append({"host": "cline", "event": event, "path": str(path)})
     seen: set[Path] = set()
     for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
+        if host in ("kiro", "cline"):
+            continue
         cfg_path = project_dir / rel_path
         # cursor and grok-build share .cursor/hooks.json: report it once.
         if cfg_path in seen or not cfg_path.is_file():
@@ -571,9 +709,15 @@ def doctor_automations(
     home_dir: Path | None = None,
 ) -> list[str]:
     issues: list[str] = []
+    kiro_hooks = _kiro_hooks_dir(project_dir, "project", None).glob("secfoo-*.json") if tool in (None, "kiro") else ()
+    for kiro_hook in sorted(kiro_hooks):
+        try:
+            _read_json(kiro_hook)
+        except ValueError as exc:
+            issues.append(f"kiro: invalid JSON in {kiro_hook}: {exc}")
     seen: set[Path] = set()
     for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
-        if tool and host != tool:
+        if host in ("kiro", "cline") or (tool and host != tool):
             continue
         if host == "codex":
             issues.extend(_doctor_codex(project_dir))
