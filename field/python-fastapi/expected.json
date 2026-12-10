@@ -1,0 +1,18 @@
+{
+  "advisories": [
+    {
+      "advisory": "GHSA-field-py-001",
+      "package": "vuln_pkg",
+      "symbol": "vuln_pkg.render_template_unsafe",
+      "expected_state": "executed",
+      "why": "Traffic hits /render, which calls vuln_pkg.render_template_unsafe."
+    },
+    {
+      "advisory": "GHSA-field-py-002",
+      "package": "vuln_pkg",
+      "symbol": "vuln_pkg.unused_legacy_parser",
+      "expected_state": "not_observed",
+      "why": "/unused is never called by tests or traffic."
+    }
+  ]
+}

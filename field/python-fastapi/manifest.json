@@ -1,0 +1,9 @@
+{
+  "name": "python-fastapi",
+  "runtime": "python",
+  "health_path": "/health",
+  "watchlist": "watchlist.json",
+  "test_command": ["{python}", "-m", "secfoo.sensor", "-m", "unittest", "test_app.py"],
+  "serve_command": ["{python}", "-m", "secfoo.sensor", "app.py", "--port", "{port}"],
+  "traffic_command": ["{python}", "traffic.py", "--port", "{port}"]
+}
