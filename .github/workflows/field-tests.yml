@@ -1,0 +1,59 @@
+name: Field Tests
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly on Monday at 06:00 UTC (never a required check on PRs).
+    - cron: "0 6 * * 1"
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      recipes: ${{ steps.list.outputs.recipes }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Discover field test recipes
+        id: list
+        run: |
+          recipes=$(PYTHONPATH=src:. python -m field.run --list)
+          echo "recipes=$recipes" >> "$GITHUB_OUTPUT"
+
+  field-test:
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe: ${{ fromJson(needs.discover.outputs.recipes) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install secfoo
+        run: pip install -e .
+      - name: Run field test (${{ matrix.recipe }})
+        run: |
+          PYTHONPATH=src:. python -m field.run "${{ matrix.recipe }}" \
+            --json-out scorecard.json \
+            --markdown-out summary.md
+      - name: Write job summary
+        if: always()
+        run: |
+          if [ -f summary.md ]; then
+            cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload scorecard artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scorecard-${{ strategy.job-index }}
+          path: scorecard.json
+          if-no-files-found: ignore

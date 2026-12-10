@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-10T00:00:00Z",
+  "entries": [
+    {
+      "finding_fingerprint": "field-py-001",
+      "advisory": "GHSA-field-py-001",
+      "ecosystem": "PyPI",
+      "package": "vuln_pkg",
+      "version": "1.0.0",
+      "granularity": "symbol",
+      "symbols": ["vuln_pkg.render_template_unsafe"],
+      "source": "field-test"
+    },
+    {
+      "finding_fingerprint": "field-py-002",
+      "advisory": "GHSA-field-py-002",
+      "ecosystem": "PyPI",
+      "package": "vuln_pkg",
+      "version": "1.0.0",
+      "granularity": "symbol",
+      "symbols": ["vuln_pkg.unused_legacy_parser"],
+      "source": "field-test"
+    }
+  ]
+}

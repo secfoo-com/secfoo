@@ -1,0 +1,158 @@
+"""Tests for the rerunnable real-app field-test harness (`field/`, #318)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from field.run import (
+    REPO_ROOT,
+    AdvisoryVerdict,
+    Scorecard,
+    diff_verdicts,
+    discover_recipes,
+    format_scorecard,
+    run_recipe,
+)
+from field.run import (
+    main as field_main,
+)
+
+
+class TestFieldHarnessDiscovery(unittest.TestCase):
+    def test_discovers_builtin_python_and_node_recipes(self) -> None:
+        recipes = discover_recipes()
+        names = {p.name for p in recipes}
+        self.assertIn("python-fastapi", names)
+        self.assertIn("node-http", names)
+
+    def test_adding_new_directory_requires_no_runner_change(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app_dir = root / "python-custom"
+            app_dir.mkdir()
+            (app_dir / "manifest.json").write_text('{"runtime":"python"}', encoding="utf-8")
+            (app_dir / "expected.json").write_text('{"advisories":[]}', encoding="utf-8")
+            # Incomplete dir should be ignored
+            (root / "incomplete").mkdir()
+
+            found = discover_recipes(root)
+            self.assertEqual([p.name for p in found], ["python-custom"])
+
+
+class TestFieldHarnessDiff(unittest.TestCase):
+    def test_diff_verdicts_classifies_correct_fp_and_fn(self) -> None:
+        expected = [
+            {"advisory": "ADV-1", "package": "pkg", "symbol": "pkg.hit", "expected_state": "executed", "expected_route": "GET /hit", "why": "hit"},
+            {"advisory": "ADV-2", "package": "pkg", "symbol": "pkg.fp", "expected_state": "not_observed", "why": "not hit"},
+            {"advisory": "ADV-3", "package": "pkg", "symbol": "pkg.fn", "expected_state": "executed", "why": "missed"},
+            {"advisory": "ADV-4", "package": "pkg", "symbol": "pkg.ok_unused", "expected_state": "not_observed", "why": "unused"},
+        ]
+        hit_counts = {"pkg.hit": 3, "pkg.fp": 1}
+        routes = {"pkg.hit": {"GET /hit"}}
+        correct, fps, fns = diff_verdicts(expected, hit_counts, routes, {"pkg"})
+
+        self.assertEqual([v.advisory_id for v in correct], ["ADV-1", "ADV-4"])
+        self.assertEqual([v.advisory_id for v in fps], ["ADV-2"])
+        self.assertEqual([v.advisory_id for v in fns], ["ADV-3"])
+
+    def test_scorecard_fails_with_readable_diff_on_regression(self) -> None:
+        card = Scorecard(
+            app="demo",
+            runtime="python",
+            recipe_dir="field/demo",
+            tests_passed=True,
+            tests_duration_s=0.1,
+            protocol_errors=[],
+            false_negatives=[
+                AdvisoryVerdict(
+                    advisory_id="ADV-MISS",
+                    symbol="pkg.missed",
+                    expected_state="executed",
+                    observed_state="not_observed",
+                    hit_count=0,
+                    observed_routes=[],
+                    expected_route=None,
+                    status="false_negative",
+                )
+            ],
+        )
+        self.assertFalse(card.passed)
+        text = format_scorecard(card)
+        self.assertIn("FAIL", text)
+        self.assertIn("ADV-MISS", text)
+        self.assertIn("pkg.missed", text)
+
+
+class TestFieldHarnessWorkflow(unittest.TestCase):
+    def test_weekly_workflow_exists_and_is_not_pr_check(self) -> None:
+        wf = REPO_ROOT / ".github" / "workflows" / "field-tests.yml"
+        self.assertTrue(wf.is_file())
+        content = wf.read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", content)
+        self.assertIn("schedule:", content)
+        self.assertNotIn("pull_request:", content)
+        self.assertIn("python -m field.run", content)
+        self.assertIn("GITHUB_STEP_SUMMARY", content)
+        self.assertIn("upload-artifact", content)
+
+    def test_docs_exist(self) -> None:
+        doc = REPO_ROOT / "docs" / "field-tests" / "README.md"
+        self.assertTrue(doc.is_file())
+        self.assertIn("python -m field.run", doc.read_text(encoding="utf-8"))
+
+
+class TestFieldHarnessEndToEnd(unittest.TestCase):
+    def test_python_fastapi_recipe_end_to_end(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_out = Path(tmp) / "scorecard.json"
+            md_out = Path(tmp) / "summary.md"
+            rc = field_main([
+                str(REPO_ROOT / "field" / "python-fastapi"),
+                "--json-out",
+                str(json_out),
+                "--markdown-out",
+                str(md_out),
+            ])
+            self.assertEqual(rc, 0)
+            data = json.loads(json_out.read_text(encoding="utf-8"))
+            self.assertEqual(len(data), 1)
+            self.assertEqual(len(data[0]["correct"]), 2)
+            self.assertEqual(data[0]["false_positives"], [])
+            self.assertEqual(data[0]["false_negatives"], [])
+            self.assertTrue(md_out.is_file())
+
+    def test_node_http_recipe_end_to_end(self) -> None:
+        if not shutil.which("node"):
+            self.skipTest("node not installed")
+        card = run_recipe(REPO_ROOT / "field" / "node-http")
+        self.assertTrue(card.passed, format_scorecard(card))
+        self.assertEqual(len(card.correct), 2)
+        self.assertEqual(card.false_positives, [])
+        self.assertEqual(card.false_negatives, [])
+
+    def test_cli_list_returns_json_array(self) -> None:
+        env = dict(os.environ)
+        env["PYTHONPATH"] = os.pathsep.join([str(REPO_ROOT / "src"), str(REPO_ROOT)])
+        proc = subprocess.run(
+            [sys.executable, "-m", "field.run", "--list"],
+            cwd=str(REPO_ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        dirs = json.loads(proc.stdout)
+        self.assertIn("field/python-fastapi", dirs)
+        self.assertIn("field/node-http", dirs)
+
+
+if __name__ == "__main__":
+    unittest.main()
