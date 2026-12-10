@@ -32,10 +32,21 @@ class AutomationChange:
     changed: bool
     dry_run: bool
     action: str  # "enabled" | "disabled" | "unchanged"
+    note: str = ""
+
+
+def _codex_config_path(project_dir: Path, *, scope: str = "project", home_dir: Path | None = None) -> Path:
+    if scope == "user":
+        codex_home = os.environ.get("CODEX_HOME")
+        if codex_home and home_dir is None:
+            return Path(codex_home) / "hooks.json"
+        base = home_dir if home_dir is not None else Path.home()
+        return base / ".codex" / "hooks.json"
+    return project_dir / ".codex" / "hooks.json"
 
 
 def _event_key_for_host(host: str, recipe: Recipe) -> str:
-    if host == "claude":
+    if host in ("claude", "codex"):
         if "post_edit" in recipe.events:
             return "PostToolUse"
         if "stop" in recipe.events:
@@ -79,7 +90,10 @@ def _resolve_config_path(
         if scope == "project":
             return project_dir / ".claude" / "settings.json"
         raise ValueError(f"Unsupported scope {scope!r} for claude; expected user, project, or local.")
-    if host == "copilot":
+    if host == "codex":
+        # enable and disable must agree on the user-scope path (~/.codex or $CODEX_HOME).
+        return _codex_config_path(project_dir, scope=scope, home_dir=home_dir)
+    elif host == "copilot":
         # enable and disable must agree on the user-scope path (~/.copilot or $COPILOT_HOME).
         return _copilot_config_path(project_dir, scope=scope, home_dir=home_dir)
     rel_path, _ = HOST_CONFIG_PATHS[host]
@@ -146,12 +160,9 @@ def enable_recipe(
         raise ValueError(f"Unsupported host {host!r}")
 
     recipe = recipes[recipe_id]
-    if host == "copilot":
-        cfg_path = _copilot_config_path(project_dir, scope=scope, home_dir=home_dir)
-        if scope == "project" and _claude_already_covers_recipe(project_dir, recipe_id):
-            return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "covered_by_claude")
-    else:
-        cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
+    cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
+    if host == "copilot" and scope == "project" and _claude_already_covers_recipe(project_dir, recipe_id):
+        return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "covered_by_claude")
     data = _read_json(cfg_path)
     hooks = data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
@@ -179,7 +190,21 @@ def enable_recipe(
     if already_present:
         return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
 
-    if host == "copilot":
+    if host == "codex":
+        hook_item: dict[str, Any] = {
+            "type": "command",
+            "command": cmd,
+            "timeout": min(timeout_s, 3) if event_key == "SessionEnd" else timeout_s,
+        }
+        if event_key == "PostToolUse":
+            hook_item["async"] = True
+        entry: dict[str, Any] = {"hooks": [hook_item]}
+        if event_key == "PreToolUse":
+            entry["matcher"] = "^Bash$"
+        elif event_key == "PostToolUse":
+            entry["matcher"] = "Write|Edit"
+        entries.append(entry)
+    elif host == "copilot":
         data.setdefault("version", 1)
         entries.append(
             {
@@ -208,7 +233,12 @@ def enable_recipe(
 
     if not dry_run:
         _write_json_atomic(cfg_path, data)
-    return AutomationChange(recipe_id, host, cfg_path, True, dry_run, "enabled")
+    note = (
+        "Codex requires reviewing and trusting project hooks before they run; approve them in Codex when prompted."
+        if host == "codex"
+        else ""
+    )
+    return AutomationChange(recipe_id, host, cfg_path, True, dry_run, "enabled", note=note)
 
 
 def disable_recipe(
@@ -283,14 +313,56 @@ def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
     return found
 
 
+def _doctor_codex(project_dir: Path) -> list[str]:
+    issues: list[str] = []
+    hooks_json = project_dir / ".codex" / "hooks.json"
+    config_toml = project_dir / ".codex" / "config.toml"
+
+    if config_toml.is_file():
+        raw_toml = config_toml.read_text(encoding="utf-8")
+        if ("[hooks]" in raw_toml or "[[hooks." in raw_toml) and hooks_json.is_file():
+            issues.append(
+                "codex: both .codex/hooks.json and [hooks] in .codex/config.toml exist; "
+                "use one format per layer to avoid duplicate hook warnings"
+            )
+        if "[features]" in raw_toml and (
+            "codex_hooks = false" in raw_toml or "hooks = false" in raw_toml
+        ):
+            issues.append("codex: hooks are disabled in .codex/config.toml [features]")
+
+    if hooks_json.is_file():
+        try:
+            data = _read_json(hooks_json)
+        except ValueError as exc:
+            issues.append(f"codex: invalid JSON in {hooks_json}: {exc}")
+            return issues
+        hooks = data.get("hooks")
+        if isinstance(hooks, dict):
+            session_end = hooks.get("SessionEnd")
+            if isinstance(session_end, list):
+                for entry in session_end:
+                    if not isinstance(entry, dict):
+                        continue
+                    for h in entry.get("hooks", []):
+                        if isinstance(h, dict) and isinstance(h.get("timeout"), (int, float)) and h["timeout"] > 3:
+                            issues.append("codex: SessionEnd hooks have a 3 s maximum timeout")
+    return issues
+
+
 def doctor_automations(
     project_dir: Path = Path("."),
     *,
+    tool: str | None = None,
     home_dir: Path | None = None,
 ) -> list[str]:
     issues: list[str] = []
     seen: set[Path] = set()
     for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
+        if tool and host != tool:
+            continue
+        if host == "codex":
+            issues.extend(_doctor_codex(project_dir))
+            continue
         cfg_path = project_dir / rel_path
         if cfg_path in seen or not cfg_path.is_file():
             continue
@@ -306,7 +378,7 @@ def doctor_automations(
         project_dir / ".claude" / "settings.local.json",
         (home_dir or Path.home()) / ".claude" / "settings.json",
     )
-    for claude_path in claude_paths:
+    for claude_path in claude_paths if tool in (None, "claude") else ():
         if not claude_path.is_file():
             continue
         try:

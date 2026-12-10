@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "requirements.txt"
+  },
+  "cwd": "/repo",
+  "session_id": "codex-sess-2"
+}

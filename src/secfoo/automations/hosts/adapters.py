@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from secfoo.automations.hosts import claude, copilot, grok_build
+from secfoo.automations.hosts import claude, codex, copilot, grok_build
 from secfoo.automations.hosts.base import HookEvent, HookResult
 
 
@@ -60,7 +60,9 @@ def _render_kiro(result: HookResult) -> tuple[str, int]:
 def parse_for_host(host: str, stdin_json: Mapping[str, Any], env: Mapping[str, str]) -> HookEvent:
     if host == "claude":
         return claude.parse(stdin_json, env)
-    if host == "copilot":
+    if host == "codex":
+        return codex.parse(stdin_json, env)
+    elif host == "copilot":
         return copilot.parse(stdin_json, env)
     elif host in ("cursor", "grok-build"):
         return grok_build.parse(stdin_json, env)
@@ -70,6 +72,8 @@ def parse_for_host(host: str, stdin_json: Mapping[str, Any], env: Mapping[str, s
 def render_for_host(host: str, result: HookResult) -> tuple[str, int]:
     if host == "claude":
         return claude.render(result)
+    if host == "codex":
+        return codex.render(result)
     if host in ("cursor", "grok-build"):
         return grok_build.render(result)
     if host == "copilot":
