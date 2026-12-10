@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "PostToolUse",
+  "tool_name": "write_to_file",
+  "tool_input": {
+    "TargetFile": "src/config.py"
+  },
+  "cwd": "/repo",
+  "session_id": "agy-sess-2"
+}

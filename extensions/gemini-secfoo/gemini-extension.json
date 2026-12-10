@@ -1,0 +1,6 @@
+{
+  "name": "secfoo",
+  "version": "0.1.0",
+  "description": "secfoo security hooks, commands, and skills for Gemini CLI",
+  "contextFileName": "GEMINI.md"
+}

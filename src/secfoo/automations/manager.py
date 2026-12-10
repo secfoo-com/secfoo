@@ -12,8 +12,9 @@ from secfoo.automations.recipes import Recipe, load_recipes
 
 HOST_CONFIG_PATHS: dict[str, tuple[str, str]] = {
     "claude": (".claude/settings.json", "PreToolUse"),
-    "cursor": (".cursor/hooks.json", "preToolUse"),
-    "gemini": (".gemini/hooks.json", "BeforeTool"),
+    "cursor": (".cursor/hooks.json", "beforeShellExecution"),
+    "gemini": (".gemini/settings.json", "BeforeTool"),
+    "grok-build": (".cursor/hooks.json", "beforeShellExecution"),
     "antigravity": (".agents/hooks.json", "PreToolUse"),
     "copilot": (".github/hooks/secfoo.json", "preToolUse"),
     "kiro": (".kiro/hooks/secfoo.json", "preToolUse"),
@@ -32,6 +33,28 @@ class AutomationChange:
     changed: bool
     dry_run: bool
     action: str  # "enabled" | "disabled" | "unchanged"
+    note: str = ""
+
+
+def _codex_config_path(project_dir: Path, *, scope: str = "project", home_dir: Path | None = None) -> Path:
+    if scope == "user":
+        codex_home = os.environ.get("CODEX_HOME")
+        if codex_home and home_dir is None:
+            return Path(codex_home) / "hooks.json"
+        base = home_dir if home_dir is not None else Path.home()
+        return base / ".codex" / "hooks.json"
+    return project_dir / ".codex" / "hooks.json"
+
+
+def _normalize_host(host: str) -> str:
+    return "antigravity" if host == "agy" else host
+
+
+def _antigravity_config_path(project_dir: Path, *, scope: str = "project", home_dir: Path | None = None) -> Path:
+    if scope == "user":
+        base = home_dir if home_dir is not None else Path.home()
+        return base / ".gemini" / "config" / "hooks.json"
+    return project_dir / ".agents" / "hooks.json"
 
 
 def _devin_config_path(project_dir: Path, *, scope: str = "project", home_dir: Path | None = None) -> Path:
@@ -57,7 +80,7 @@ def _claude_already_covers_recipe(project_dir: Path, recipe_id: str) -> bool:
 
 
 def _event_key_for_host(host: str, recipe: Recipe) -> str:
-    if host in ("claude", "devin"):
+    if host in ("claude", "codex", "devin"):
         if "post_edit" in recipe.events:
             return "PostToolUse"
         if "stop" in recipe.events:
@@ -67,6 +90,40 @@ def _event_key_for_host(host: str, recipe: Recipe) -> str:
         if "session_end" in recipe.events:
             return "SessionEnd"
         return "PreToolUse"
+    if host == "gemini":
+        if "post_edit" in recipe.events:
+            return "AfterTool"
+        if "stop" in recipe.events:
+            return "AfterAgent"
+        if "session_start" in recipe.events:
+            return "SessionStart"
+        if "session_end" in recipe.events:
+            return "SessionEnd"
+        return "BeforeTool"
+    if host == "antigravity":
+        if "post_edit" in recipe.events:
+            return "PostToolUse"
+        if "stop" in recipe.events:
+            return "Stop"
+        if "session_start" in recipe.events:
+            return "SessionStart"
+        return "PreToolUse"
+    elif host == "copilot":
+        if "post_edit" in recipe.events:
+            return "postToolUse"
+        if "stop" in recipe.events:
+            return "agentStop"
+        if "session_start" in recipe.events:
+            return "sessionStart"
+        if "session_end" in recipe.events:
+            return "sessionEnd"
+        return "preToolUse"
+    elif host in ("cursor", "grok-build"):
+        if "post_edit" in recipe.events:
+            return "afterFileEdit"
+        if "stop" in recipe.events:
+            return "stop"
+        return "beforeShellExecution"
     return HOST_CONFIG_PATHS.get(host, (".claude/settings.json", "PreToolUse"))[1]
 
 
@@ -87,8 +144,30 @@ def _resolve_config_path(
         raise ValueError(f"Unsupported scope {scope!r} for claude; expected user, project, or local.")
     if host == "devin":
         return _devin_config_path(project_dir, scope=scope, home_dir=home_dir)
+    elif host == "gemini":
+        base = (home_dir if home_dir is not None else Path.home()) if scope == "user" else project_dir
+        return base / ".gemini" / "settings.json"
+    if host == "antigravity":
+        return _antigravity_config_path(project_dir, scope=scope, home_dir=home_dir)
+    elif host == "codex":
+        # enable and disable must agree on the user-scope path (~/.codex or $CODEX_HOME).
+        return _codex_config_path(project_dir, scope=scope, home_dir=home_dir)
+    elif host == "copilot":
+        # enable and disable must agree on the user-scope path (~/.copilot or $COPILOT_HOME).
+        return _copilot_config_path(project_dir, scope=scope, home_dir=home_dir)
     rel_path, _ = HOST_CONFIG_PATHS[host]
     return project_dir / rel_path
+
+
+def _copilot_config_path(project_dir: Path, scope: str = "project", home_dir: Path | None = None) -> Path:
+    if scope == "user":
+        copilot_home = os.environ.get("COPILOT_HOME")
+        if copilot_home and home_dir is None:
+            base = Path(copilot_home).expanduser()
+        else:
+            base = (home_dir if home_dir is not None else Path.home()) / ".copilot"
+        return base / "hooks" / "secfoo.json"
+    return project_dir / ".github" / "hooks" / "secfoo.json"
 
 
 def _hook_command(recipe_id: str, host: str) -> str:
@@ -122,6 +201,7 @@ def enable_recipe(
     dry_run: bool = False,
     user_recipes_dir: Path | None = None,
 ) -> AutomationChange:
+    host = _normalize_host(host)
     recipes = load_recipes(user_dir=user_recipes_dir)
     if recipe_id not in recipes:
         raise ValueError(f"Unknown recipe {recipe_id!r}")
@@ -129,16 +209,14 @@ def enable_recipe(
         raise ValueError(f"Unsupported host {host!r}")
 
     recipe = recipes[recipe_id]
-    if host == "devin":
-        cfg_path = _devin_config_path(project_dir, scope=scope, home_dir=home_dir)
-        if scope == "project" and _claude_already_covers_recipe(project_dir, recipe_id):
-            return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "covered_by_claude")
-        data = _read_json(cfg_path)
-        hooks = data if scope == "project" else data.setdefault("hooks", {})
-    else:
-        cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
-        data = _read_json(cfg_path)
-        hooks = data.setdefault("hooks", {})
+    cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
+    if host in ("copilot", "devin") and scope == "project" and _claude_already_covers_recipe(
+        project_dir, recipe_id
+    ):
+        return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "covered_by_claude")
+    data = _read_json(cfg_path)
+    # .devin/hooks.v1.json keeps the event map at the top level, not under "hooks".
+    hooks = data if (host == "devin" and scope == "project") else data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         hooks = {}
         if host != "devin" or scope != "project":
@@ -157,6 +235,7 @@ def enable_recipe(
         isinstance(e, dict)
         and (
             e.get("command") == cmd
+            or e.get("secfoo_recipe") == recipe_id
             or any(isinstance(h, dict) and h.get("command") == cmd for h in e.get("hooks", []))
         )
         for e in entries
@@ -164,7 +243,63 @@ def enable_recipe(
     if already_present:
         return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
 
-    if host in ("claude", "droid", "devin"):
+    if host == "gemini":
+        entries.append(
+            {
+                "matcher": "run_shell_command" if "pre_shell" in recipe.events else "write_file|replace",
+                "sequential": True,
+                "hooks": [
+                    {
+                        "name": f"secfoo-{recipe_id}",
+                        "type": "command",
+                        "command": cmd,
+                        "timeout": max((recipe.budget_seconds + 30) * 1000, 60000),
+                    }
+                ],
+            }
+        )
+    elif host == "antigravity":
+        entry: dict[str, Any] = {
+            "enabled": True,
+            "command": cmd,
+            "timeout": max(recipe.budget_seconds + 30, 30),
+            "secfoo_recipe": recipe_id,
+        }
+        if event_key in ("PreToolUse", "PostToolUse"):
+            entry["matcher"] = "run_command" if "pre_shell" in recipe.events else "write_to_file|replace_file_content"
+        entries.append(entry)
+    elif host == "codex":
+        hook_item: dict[str, Any] = {
+            "type": "command",
+            "command": cmd,
+            "timeout": min(timeout_s, 3) if event_key == "SessionEnd" else timeout_s,
+        }
+        if event_key == "PostToolUse":
+            hook_item["async"] = True
+        entry: dict[str, Any] = {"hooks": [hook_item]}
+        if event_key == "PreToolUse":
+            entry["matcher"] = "^Bash$"
+        elif event_key == "PostToolUse":
+            entry["matcher"] = "Write|Edit"
+        entries.append(entry)
+    elif host == "copilot":
+        data.setdefault("version", 1)
+        entries.append(
+            {
+                "type": "command",
+                "exec": "secfoo",
+                "args": ["hook", recipe_id, "--host", "copilot"],
+                "timeoutSec": timeout_s,
+                "secfoo_recipe": recipe_id,
+            }
+        )
+    elif host in ("cursor", "grok-build"):
+        data.setdefault("version", 1)
+        entry: dict[str, Any] = {"command": cmd, "timeout": timeout_s, "secfoo_recipe": recipe_id}
+        if event_key == "stop":
+            entry["loop_limit"] = 2
+        entries.append(entry)
+    elif host in ("claude", "droid", "devin"):
         entries.append(
             {
                 "matcher": "Bash" if "pre_shell" in recipe.events else "Write|Edit",
@@ -176,7 +311,12 @@ def enable_recipe(
 
     if not dry_run:
         _write_json_atomic(cfg_path, data)
-    return AutomationChange(recipe_id, host, cfg_path, True, dry_run, "enabled")
+    note = (
+        "Codex requires reviewing and trusting project hooks before they run; approve them in Codex when prompted."
+        if host == "codex"
+        else ""
+    )
+    return AutomationChange(recipe_id, host, cfg_path, True, dry_run, "enabled", note=note)
 
 
 def disable_recipe(
@@ -188,6 +328,7 @@ def disable_recipe(
     home_dir: Path | None = None,
     dry_run: bool = False,
 ) -> AutomationChange:
+    host = _normalize_host(host)
     if host not in HOST_CONFIG_PATHS:
         raise ValueError(f"Unsupported host {host!r}")
     cfg_path = _resolve_config_path(host, project_dir, scope, home_dir=home_dir)
@@ -231,10 +372,13 @@ def disable_recipe(
 
 def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
     found: list[dict[str, str]] = []
+    seen: set[Path] = set()
     for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
         cfg_path = project_dir / rel_path
-        if not cfg_path.is_file():
+        # cursor and grok-build share .cursor/hooks.json: report it once.
+        if cfg_path in seen or not cfg_path.is_file():
             continue
+        seen.add(cfg_path)
         data = _read_json(cfg_path)
         hooks = data if host == "devin" else data.get("hooks")
         if not isinstance(hooks, dict):
@@ -249,16 +393,60 @@ def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
     return found
 
 
+def _doctor_codex(project_dir: Path) -> list[str]:
+    issues: list[str] = []
+    hooks_json = project_dir / ".codex" / "hooks.json"
+    config_toml = project_dir / ".codex" / "config.toml"
+
+    if config_toml.is_file():
+        raw_toml = config_toml.read_text(encoding="utf-8")
+        if ("[hooks]" in raw_toml or "[[hooks." in raw_toml) and hooks_json.is_file():
+            issues.append(
+                "codex: both .codex/hooks.json and [hooks] in .codex/config.toml exist; "
+                "use one format per layer to avoid duplicate hook warnings"
+            )
+        if "[features]" in raw_toml and (
+            "codex_hooks = false" in raw_toml or "hooks = false" in raw_toml
+        ):
+            issues.append("codex: hooks are disabled in .codex/config.toml [features]")
+
+    if hooks_json.is_file():
+        try:
+            data = _read_json(hooks_json)
+        except ValueError as exc:
+            issues.append(f"codex: invalid JSON in {hooks_json}: {exc}")
+            return issues
+        hooks = data.get("hooks")
+        if isinstance(hooks, dict):
+            session_end = hooks.get("SessionEnd")
+            if isinstance(session_end, list):
+                for entry in session_end:
+                    if not isinstance(entry, dict):
+                        continue
+                    for h in entry.get("hooks", []):
+                        if isinstance(h, dict) and isinstance(h.get("timeout"), (int, float)) and h["timeout"] > 3:
+                            issues.append("codex: SessionEnd hooks have a 3 s maximum timeout")
+    return issues
+
+
 def doctor_automations(
     project_dir: Path = Path("."),
     *,
+    tool: str | None = None,
     home_dir: Path | None = None,
 ) -> list[str]:
     issues: list[str] = []
+    seen: set[Path] = set()
     for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
-        cfg_path = project_dir / rel_path
-        if not cfg_path.is_file():
+        if tool and host != tool:
             continue
+        if host == "codex":
+            issues.extend(_doctor_codex(project_dir))
+            continue
+        cfg_path = project_dir / rel_path
+        if cfg_path in seen or not cfg_path.is_file():
+            continue
+        seen.add(cfg_path)
         try:
             data = _read_json(cfg_path)
         except ValueError as exc:
@@ -281,7 +469,7 @@ def doctor_automations(
         project_dir / ".claude" / "settings.local.json",
         (home_dir or Path.home()) / ".claude" / "settings.json",
     )
-    for claude_path in claude_paths:
+    for claude_path in claude_paths if tool in (None, "claude") else ():
         if not claude_path.is_file():
             continue
         try:

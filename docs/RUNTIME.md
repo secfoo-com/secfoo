@@ -23,6 +23,18 @@ Every probe and deployment artifact is strictly opt-in:
 | **Direct (no sidecar)** | AWS Lambda (direct or Extension layer), Cloud Functions, single-process PaaS | `https://<your-secfoo-server>` (`DirectTransport`, 200 ms cap) or Lambda Extension (`tcp://127.0.0.1:7461`) | Bundled `SECFOO_WATCHLIST` or Extension | Serverless & PaaS without multi-container sidecars |
 | **Offline / CI file** | CI test runs, air-gapped environments | `file:///path/events.ndjson` or `SECFOO_EVENTS_OUT` (`{pid}` expanded) | Local `secfoo runtime watchlist` JSON | Test runs ingested later with `secfoo runtime ingest` |
 
+### Runtime evidence from your tests
+
+To turn CI test runs into runtime reachability evidence (works offline with the local SQLite store or with `secfoo cloud login`):
+
+1. `secfoo run --skill sca-reachability --project-name "$PROJECT"`
+2. `secfoo runtime watchlist --project "$PROJECT" -o .secfoo-watchlist.json`
+3. Run tests with `SECFOO_SENSOR=1 SECFOO_ENV=ci SECFOO_WATCHLIST=.secfoo-watchlist.json SECFOO_EVENTS_OUT=".secfoo-events-{pid}.ndjson"`
+4. `secfoo runtime ingest .secfoo-events-<pid>.ndjson --project "$PROJECT"`
+5. `secfoo findings export --format sarif --runtime-priority -o secfoo-runtime.sarif && secfoo findings check --fail-on executed:high`
+
+See [examples/ci/github-actions-runtime-loop.yml](../examples/ci/github-actions-runtime-loop.yml) and [examples/ci/gitlab-runtime-loop.yml](../examples/ci/gitlab-runtime-loop.yml). |
+
 ### Supported Language Probes & Zero-Code Hooks
 
 | Runtime | Environment Injection | Implemented / Status |

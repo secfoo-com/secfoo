@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess  # nosec B404 -- runs JVM conformance and agent tests
+import time
 import zipfile
 from pathlib import Path
 
@@ -39,20 +41,35 @@ requires_jdk = pytest.mark.skipif(not (JAVA_BIN and JAVAC_BIN), reason="java/jav
 requires_maven = pytest.mark.skipif(not (JAVA_BIN and JAVAC_BIN and MVN_BIN), reason="maven/jdk not installed")
 
 
+def _run_maven(*args: str) -> subprocess.CompletedProcess[str]:
+    for attempt in range(3):
+        proc = subprocess.run(  # nosec B603 -- fixed Maven args from this test module
+            [MVN_BIN, "-B", *args],
+            cwd=JVM_DIR,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+        output = f"{proc.stdout}\n{proc.stderr}"
+        transient_download_failure = re.search(
+            r"status code:\s*(?:429|5\d\d)\b|(?:read|connect) timed out|connection reset",
+            output,
+            re.IGNORECASE,
+        )
+        if proc.returncode == 0 or not transient_download_failure or attempt == 2:
+            return proc
+        time.sleep(2**attempt)
+    raise AssertionError("unreachable")
+
+
 @pytest.fixture(scope="module")
 def built_agent_jar() -> Path:
     if AGENT_JAR.is_file() and os.environ.get("SECFOO_JVM_REBUILD") != "1":
         return AGENT_JAR
     if not MVN_BIN:
         pytest.skip("mvn not installed and secfoo-agent.jar not prebuilt")
-    proc = subprocess.run(  # nosec B603
-        [MVN_BIN, "-B", "package"],
-        cwd=JVM_DIR,
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
+    proc = _run_maven("package")
     assert proc.returncode == 0, proc.stdout + "\n" + proc.stderr
     assert AGENT_JAR.is_file()
     return AGENT_JAR
@@ -88,16 +105,26 @@ def _build_second_agent_jar(classes_dir: Path, dest_jar: Path) -> Path:
 
 @requires_maven
 def test_maven_junit_suite_passes():
-    proc = subprocess.run(  # nosec B603
-        [MVN_BIN, "-B", "test"],
-        cwd=JVM_DIR,
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
+    proc = _run_maven("test")
     assert proc.returncode == 0, proc.stdout + "\n" + proc.stderr
     assert "Failures: 0, Errors: 0" in proc.stdout
+
+
+def test_maven_retries_transient_repository_rate_limit(monkeypatch):
+    responses = iter(
+        [
+            subprocess.CompletedProcess([], 1, "status code: 429", ""),
+            subprocess.CompletedProcess([], 0, "BUILD SUCCESS", ""),
+        ]
+    )
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: calls.append(args) or next(responses))
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+
+    proc = _run_maven("package")
+
+    assert proc.returncode == 0
+    assert len(calls) == 2
 
 
 @requires_jdk

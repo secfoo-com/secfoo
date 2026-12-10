@@ -15,6 +15,7 @@ user-authored TOML.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -275,12 +276,21 @@ def _request(url: str, *, api_key: str, payload: dict | None = None, timeout: fl
     request = urllib.request.Request(url, data=data, headers=headers)  # nosec B310 -- user-configured portal URL
     try:
         with urllib.request.urlopen(request, timeout=timeout or REQUEST_TIMEOUT_SECONDS) as response:  # nosec B310 -- user-configured portal URL, same trust as MCP settings
-            return json.loads(response.read().decode("utf-8"))
+            data = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
         raise CloudError(f"Portal returned {exc.code}: {detail or exc.reason}") from exc
     except urllib.error.URLError as exc:
         raise CloudError(f"Could not reach the portal: {exc.reason}") from exc
+    except (OSError, http.client.HTTPException) as exc:
+        # urlopen wraps only connect/send errors in URLError: a timeout
+        # waiting for the response, a reset or a truncated body arrives bare.
+        raise CloudError(f"Could not reach the portal: {exc}") from exc
+    except ValueError as exc:
+        raise CloudError(f"Portal returned a response that is not JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise CloudError("Portal returned a response that is not a JSON object")
+    return data
 
 
 def whoami(config: CloudConfig, *, timeout: float | None = None) -> dict:

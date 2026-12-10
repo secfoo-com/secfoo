@@ -1,0 +1,5 @@
+{
+  "hook_event_name": "SessionStart",
+  "cwd": "/repo",
+  "session_id": "codex-sess-4"
+}
