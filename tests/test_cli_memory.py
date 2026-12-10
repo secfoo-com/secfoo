@@ -98,6 +98,18 @@ def test_login_with_a_rejected_key_saves_nothing(monkeypatch):
     assert memory.load_memory_config() is None
 
 
+def test_login_when_the_service_times_out_fails_cleanly(monkeypatch):
+    def _fake(request, timeout=None):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr("secfoo.memory.urllib.request.urlopen", _fake)
+    result = runner.invoke(app, ["memory", "login", "--api-key", "sfm_team_x"])
+    assert result.exit_code == 1
+    assert not isinstance(result.exception, TimeoutError)
+    assert "Could not reach secfoo-memory" in result.output
+    assert memory.load_memory_config() is None
+
+
 def test_status_and_logout(monkeypatch, tmp_path):
     monkeypatch.setattr("secfoo.settings.CONFIG_PATH", tmp_path / "config.toml")
     _service(monkeypatch)

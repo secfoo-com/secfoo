@@ -445,6 +445,16 @@ def test_config_set_get_typed_values_and_errors(tmp_path, monkeypatch):
     assert cli_runner.invoke(app, ["config", "set", "defaults.timeout", "notanint"]).exit_code == 1
 
 
+def test_config_set_writes_tool_call_budget_as_an_integer(tmp_path):
+    cfg_path = tmp_path / "config.toml"
+    set_config_value("agents.api.tool_call_budget", "5", path=cfg_path)
+
+    assert get_config_value("agents.api.tool_call_budget", path=cfg_path) == 5
+    assert load_config(cfg_path).agent_tool_call_budget == {"api": 5}
+    with pytest.raises(ConfigError, match="tool_call_budget must be an integer"):
+        set_config_value("agents.api.tool_call_budget", "lots", path=cfg_path)
+
+
 def test_models_edge_cases_cache_corrupt_and_cli_errors(tmp_path, monkeypatch):
     monkeypatch.setattr("secfoo.config.STORE_DIR", tmp_path)
     cache_path = models_module.models_cache_path()

@@ -1,0 +1,35 @@
+# Developer-stage runtime reachability loop in GitLab CI (#327)
+stages:
+  - security
+
+secfoo_runtime_loop:
+  stage: security
+  image: python:3.12-slim
+  variables:
+    SECFOO_HOME: "$CI_PROJECT_DIR/.secfoo"
+    SECFOO_PROJECT_NAME: "$CI_PROJECT_PATH"
+  script:
+    - pip install secfoo
+    - if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+    - secfoo run --agent api --target . --skill sca-reachability --project-name "$SECFOO_PROJECT_NAME" --rescan --json > secfoo-sca.json
+    - secfoo runtime watchlist --project "$SECFOO_PROJECT_NAME" --output .secfoo-watchlist.json
+    - |
+      SECFOO_SENSOR=1 \
+      SECFOO_ENV=ci \
+      SECFOO_WATCHLIST="$CI_PROJECT_DIR/.secfoo-watchlist.json" \
+      SECFOO_EVENTS_OUT="$CI_PROJECT_DIR/.secfoo-events-{pid}.ndjson" \
+      SECFOO_FLUSH_INTERVAL="0.2" \
+      python -m secfoo.sensor -m pytest
+    - |
+      for events in .secfoo-events-*.ndjson; do
+        [ -s "$events" ] && secfoo runtime ingest "$events" --project "$SECFOO_PROJECT_NAME"
+      done
+    - secfoo findings export --format sarif --runtime-priority --output secfoo-runtime.sarif
+    - secfoo findings check --fail-on executed:high
+  artifacts:
+    when: always
+    paths:
+      - secfoo-sca.json
+      - secfoo-runtime.sarif
+      - .secfoo-events-*.ndjson
+    expire_in: 14 days
