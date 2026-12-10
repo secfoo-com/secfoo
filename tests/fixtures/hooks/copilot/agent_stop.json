@@ -1,0 +1,6 @@
+{
+  "hookEventName": "agentStop",
+  "continuationActive": true,
+  "cwd": "/repo",
+  "sessionId": "copilot-sess-3"
+}
