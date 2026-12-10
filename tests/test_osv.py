@@ -11,8 +11,9 @@ from secfoo.storage.repository import RunRepository
 
 
 class _FakeResponse:
-    def __init__(self, payload: dict):
-        self._body = json.dumps(payload).encode("utf-8")
+    def __init__(self, payload: object):
+        # bytes are sent as the raw body; anything else is JSON-encoded.
+        self._body = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
 
     def read(self):
         return self._body
@@ -34,7 +35,7 @@ def fake_urlopen(monkeypatch):
     """
     calls = []
 
-    def _install(*, response: dict | None = None, raises: Exception | None = None, sequence: list | None = None):
+    def _install(*, response: object = None, raises: Exception | None = None, sequence: list | None = None):
         queue = list(sequence) if sequence is not None else None
 
         def _fake_urlopen(request, timeout=None):
@@ -137,6 +138,27 @@ def test_query_osv_wraps_errors_urlopen_does_not(fake_urlopen, error):
     fake_urlopen(raises=error)
     with pytest.raises(osv.OsvError):
         osv.query_osv("PyPI", "aiohttp", "3.8.0")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"<html><body>Proxy login required</body></html>",  # a 200 that isn't JSON
+        b"\xff\xfe{}",  # not UTF-8
+        b"[]",  # JSON, but not an object
+        b'{"vulns": {"id": "CVE-2022-33124"}}',  # vulns not a list
+        b'{"vulns": ["CVE-2022-33124"]}',  # vulns entries not objects
+    ],
+)
+def test_query_osv_reports_a_malformed_response_as_osv_error(fake_urlopen, body):
+    fake_urlopen(response=body)
+    with pytest.raises(osv.OsvError):
+        osv.query_osv("PyPI", "aiohttp", "3.8.0")
+
+
+def test_query_osv_treats_null_vulns_as_clean(fake_urlopen):
+    fake_urlopen(response={"vulns": None})
+    assert osv.query_osv("PyPI", "some-safe-package", "1.0.0") == []
 
 
 # ---------------------------------------------------------------------------
@@ -251,4 +273,17 @@ def test_enrich_lookups_response_timeout_aborts_pass(tmp_path, fake_urlopen):
     hit_failure = osv.enrich_lookups(repo, keys)
     assert hit_failure is True
     assert len(calls) == 1
+    repo.close()
+
+
+def test_enrich_lookups_malformed_response_aborts_pass_without_raising(tmp_path, fake_urlopen):
+    # enrich_lookups runs inside the SCA dashboard's GET; a proxy's HTML page
+    # must surface as "OSV unreachable", not a 500, and must not be cached.
+    calls = fake_urlopen(sequence=[b"<html>Proxy login required</html>"])
+    repo = _repo(tmp_path)
+    keys = [("PyPI", f"pkg{i}", "1.0.0") for i in range(5)]
+    hit_failure = osv.enrich_lookups(repo, keys)
+    assert hit_failure is True
+    assert len(calls) == 1
+    assert repo.osv_lookup_map() == {}
     repo.close()

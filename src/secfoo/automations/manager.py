@@ -12,7 +12,8 @@ from secfoo.automations.recipes import Recipe, load_recipes
 
 HOST_CONFIG_PATHS: dict[str, tuple[str, str]] = {
     "claude": (".claude/settings.json", "PreToolUse"),
-    "cursor": (".cursor/hooks.json", "preToolUse"),
+    "cursor": (".cursor/hooks.json", "beforeShellExecution"),
+    "grok-build": (".cursor/hooks.json", "beforeShellExecution"),
     "gemini": (".gemini/hooks.json", "BeforeTool"),
     "antigravity": (".agents/hooks.json", "PreToolUse"),
     "copilot": (".github/hooks/secfoo.json", "preToolUse"),
@@ -54,6 +55,12 @@ def _event_key_for_host(host: str, recipe: Recipe) -> str:
         if "session_end" in recipe.events:
             return "sessionEnd"
         return "preToolUse"
+    elif host in ("cursor", "grok-build"):
+        if "post_edit" in recipe.events:
+            return "afterFileEdit"
+        if "stop" in recipe.events:
+            return "stop"
+        return "beforeShellExecution"
     return HOST_CONFIG_PATHS.get(host, (".claude/settings.json", "PreToolUse"))[1]
 
 
@@ -183,6 +190,12 @@ def enable_recipe(
                 "secfoo_recipe": recipe_id,
             }
         )
+    elif host in ("cursor", "grok-build"):
+        data.setdefault("version", 1)
+        entry: dict[str, Any] = {"command": cmd, "timeout": timeout_s, "secfoo_recipe": recipe_id}
+        if event_key == "stop":
+            entry["loop_limit"] = 2
+        entries.append(entry)
     elif host in ("claude", "droid"):
         entries.append(
             {
@@ -249,10 +262,13 @@ def disable_recipe(
 
 def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
     found: list[dict[str, str]] = []
+    seen: set[Path] = set()
     for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
         cfg_path = project_dir / rel_path
-        if not cfg_path.is_file():
+        # cursor and grok-build share .cursor/hooks.json: report it once.
+        if cfg_path in seen or not cfg_path.is_file():
             continue
+        seen.add(cfg_path)
         data = _read_json(cfg_path)
         hooks = data.get("hooks")
         if not isinstance(hooks, dict):
@@ -273,10 +289,12 @@ def doctor_automations(
     home_dir: Path | None = None,
 ) -> list[str]:
     issues: list[str] = []
+    seen: set[Path] = set()
     for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
         cfg_path = project_dir / rel_path
-        if not cfg_path.is_file():
+        if cfg_path in seen or not cfg_path.is_file():
             continue
+        seen.add(cfg_path)
         try:
             _read_json(cfg_path)
         except ValueError as exc:

@@ -1,0 +1,7 @@
+{
+  "conversation_id": "grok-conv-1",
+  "hook_event_name": "afterFileEdit",
+  "file_path": "src/payments.py",
+  "workspace_roots": ["/repo"],
+  "cursor_version": "2.1.0"
+}
