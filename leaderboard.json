@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-10T02:57:41Z",
+  "generated_at": "2026-12-10T22:35:16Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -24,13 +24,13 @@
   "contributors": [
     {
       "login": "Sanjai-Gopal",
-      "points": 104,
+      "points": 170,
       "counts": {
         "hard": 8,
-        "medium": 4,
+        "medium": 15,
         "low": 0
       },
-      "merged_prs": 13,
+      "merged_prs": 24,
       "awards": [
         {
           "pr": 269,
@@ -161,6 +161,127 @@
           "issue_title": "Automations for Claude Code: hooks + plugin recipes (reference implementation)",
           "contributor": "Sanjai-Gopal",
           "merged_at": "2026-12-07T10:16:55Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 294,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/294",
+          "issue": 244,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/244",
+          "issue_title": "Automations for Grok Build (formerly Cursor): hooks, cloud agents and Automations",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-10T10:13:19Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 295,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/295",
+          "issue": 245,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/245",
+          "issue_title": "Automations for GitHub Copilot: hooks in CLI, VS Code and the cloud agent",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-10T10:37:42Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 333,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/333",
+          "issue": 326,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/326",
+          "issue_title": "Measure watchlist symbol coverage on real projects: how many findings can ever reach \"Executed\"?",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-10T10:44:21Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 332,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/332",
+          "issue": 327,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/327",
+          "issue_title": "Run the developer-stage runtime loop in real CI: tests under the probe, ingest, gate, SARIF",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-10T10:53:22Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 331,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/331",
+          "issue": 318,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/318",
+          "issue_title": "Field tests: a rerunnable real-app harness (`field/` recipes, expected verdicts, weekly workflow)",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-10T11:01:37Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 296,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/296",
+          "issue": 246,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/246",
+          "issue_title": "Automations for OpenAI Codex: trusted hooks, shared skills, scheduled tasks",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-10T11:10:58Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 297,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/297",
+          "issue": 247,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/247",
+          "issue_title": "Automations for Gemini CLI and Antigravity (agy): extension hooks and .agents/hooks.json",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-10T11:20:24Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 298,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/298",
+          "issue": 248,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/248",
+          "issue_title": "Automations for Devin: Devin Local hooks (ex-Windsurf) and cloud Automations",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-10T11:28:50Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 299,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/299",
+          "issue": 249,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/249",
+          "issue_title": "Automations for Factory Droid: Claude-compatible hooks, with a recursion guard for droid exec",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-10T11:37:11Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 300,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/300",
+          "issue": 250,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/250",
+          "issue_title": "Automations for OpenCode: a thin TS plugin that calls secfoo hook",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-10T11:44:36Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 301,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/301",
+          "issue": 251,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/251",
+          "issue_title": "Automations for Kiro and Cline: file-save and tool hooks",
+          "contributor": "Sanjai-Gopal",
+          "merged_at": "2026-12-10T11:53:43Z",
           "difficulty": "medium",
           "points": 6
         }
@@ -883,7 +1004,7 @@
         "medium": 0,
         "low": 1
       },
-      "merged_prs": 8,
+      "merged_prs": 9,
       "awards": [
         {
           "pr": 182,
@@ -1047,7 +1168,7 @@
         "medium": 0,
         "low": 0
       },
-      "merged_prs": 5,
+      "merged_prs": 6,
       "awards": [],
       "rank": 22,
       "level": null
@@ -1132,6 +1253,127 @@
     }
   ],
   "awards": [
+    {
+      "pr": 301,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/301",
+      "issue": 251,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/251",
+      "issue_title": "Automations for Kiro and Cline: file-save and tool hooks",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-10T11:53:43Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 300,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/300",
+      "issue": 250,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/250",
+      "issue_title": "Automations for OpenCode: a thin TS plugin that calls secfoo hook",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-10T11:44:36Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 299,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/299",
+      "issue": 249,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/249",
+      "issue_title": "Automations for Factory Droid: Claude-compatible hooks, with a recursion guard for droid exec",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-10T11:37:11Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 298,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/298",
+      "issue": 248,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/248",
+      "issue_title": "Automations for Devin: Devin Local hooks (ex-Windsurf) and cloud Automations",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-10T11:28:50Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 297,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/297",
+      "issue": 247,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/247",
+      "issue_title": "Automations for Gemini CLI and Antigravity (agy): extension hooks and .agents/hooks.json",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-10T11:20:24Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 296,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/296",
+      "issue": 246,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/246",
+      "issue_title": "Automations for OpenAI Codex: trusted hooks, shared skills, scheduled tasks",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-10T11:10:58Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 331,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/331",
+      "issue": 318,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/318",
+      "issue_title": "Field tests: a rerunnable real-app harness (`field/` recipes, expected verdicts, weekly workflow)",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-10T11:01:37Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 332,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/332",
+      "issue": 327,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/327",
+      "issue_title": "Run the developer-stage runtime loop in real CI: tests under the probe, ingest, gate, SARIF",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-10T10:53:22Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 333,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/333",
+      "issue": 326,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/326",
+      "issue_title": "Measure watchlist symbol coverage on real projects: how many findings can ever reach \"Executed\"?",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-10T10:44:21Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 295,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/295",
+      "issue": 245,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/245",
+      "issue_title": "Automations for GitHub Copilot: hooks in CLI, VS Code and the cloud agent",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-10T10:37:42Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 294,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/294",
+      "issue": 244,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/244",
+      "issue_title": "Automations for Grok Build (formerly Cursor): hooks, cloud agents and Automations",
+      "contributor": "Sanjai-Gopal",
+      "merged_at": "2026-12-10T10:13:19Z",
+      "difficulty": "medium",
+      "points": 6
+    },
     {
       "pr": 293,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/293",
