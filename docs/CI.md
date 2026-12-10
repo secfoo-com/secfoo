@@ -497,3 +497,15 @@ exit $code
 Everything the dashboard shows is also in the local SQLite store under
 `~/.secfoo` (override with `SECFOO_HOME`), so a job can archive it, and
 `secfoo serve` can show it later.
+
+## Runtime evidence from your tests
+
+You can capture runtime reachability evidence directly from your CI test suite without a sidecar sensor:
+
+1. Run `secfoo run --skill sca-reachability --project-name "$PROJECT" ...` to populate open SCA findings.
+2. Build the watchlist: `secfoo runtime watchlist --project "$PROJECT" -o .secfoo-watchlist.json`.
+3. Run your test suite with `SECFOO_SENSOR=1`, `SECFOO_ENV=ci`, `SECFOO_WATCHLIST=.secfoo-watchlist.json`, and `SECFOO_EVENTS_OUT=".secfoo-events-{pid}.ndjson"` (`{pid}` avoids multi-process file contention; e.g. `python -m secfoo.sensor -m pytest` or `NODE_OPTIONS="--require @rakfortltd/secfoo-sensor" npm test`).
+4. Ingest every non-empty event file: `secfoo runtime ingest "$events" --project "$PROJECT"`.
+5. Export SARIF (`secfoo findings export --format sarif --runtime-priority -o secfoo-runtime.sarif`) and gate (`secfoo findings check --fail-on executed:high`, exit code `4` on failure).
+
+This works identically offline (local SQLite store under `SECFOO_HOME`) and with `secfoo cloud login`. Full reference workflows: [examples/ci/github-actions-runtime-loop.yml](../examples/ci/github-actions-runtime-loop.yml) and [examples/ci/gitlab-runtime-loop.yml](../examples/ci/gitlab-runtime-loop.yml).

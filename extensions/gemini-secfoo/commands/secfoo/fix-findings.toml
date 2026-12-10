@@ -1,0 +1,4 @@
+description = "Run secfoo security review and remediate open findings"
+prompt = """
+Run `secfoo run --json` to scan the workspace, group findings by severity, fix each finding cleanly, and re-run `secfoo run --json` to confirm zero open issues.
+"""

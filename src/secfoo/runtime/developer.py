@@ -120,17 +120,33 @@ class RuntimeLookup:
                    + urllib.parse.urlencode({"project": project.identifier}))
             payload, source = None, "server"
             try:
-                payload = self._fetch(url, config.api_key)
+                fetched = self._fetch(url, config.api_key)
+                if not isinstance(fetched, dict):
+                    raise TypeError(f"expected JSON object, got {type(fetched).__name__}")
+                payload = fetched
                 cache.parent.mkdir(parents=True, exist_ok=True)
                 cache.write_text(json.dumps(payload), encoding="utf-8")
-            except (OSError, ValueError, urllib.error.URLError) as exc:
+            except (OSError, ValueError, TypeError, urllib.error.URLError) as exc:
                 if cache.is_file():
-                    payload, source = json.loads(cache.read_text(encoding="utf-8")), "cache"
-                    self.notes.append(f"runtime evidence from cache (server unreachable: {exc.__class__.__name__})")
-            for row in (payload or {}).get("findings", []):
-                runtime = _from_server(row)
-                runtime.source = source
-                states[row.get("finding_fingerprint", "")] = runtime
+                    try:
+                        cached = json.loads(cache.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        cached = None
+                    if isinstance(cached, dict):
+                        payload, source = cached, "cache"
+                        self.notes.append(f"runtime evidence from cache (server unreachable: {exc.__class__.__name__})")
+                    else:
+                        self.notes.append(
+                            f"runtime evidence cache unreadable (server unreachable: {exc.__class__.__name__})"
+                        )
+            findings = payload.get("findings") if isinstance(payload, dict) else None
+            if isinstance(findings, list):
+                for row in findings:
+                    if not isinstance(row, dict):
+                        continue
+                    runtime = _from_server(row)
+                    runtime.source = source
+                    states[row.get("finding_fingerprint") or ""] = runtime
         self._server[project_id] = states
         return states
 

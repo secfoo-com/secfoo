@@ -1,0 +1,9 @@
+{
+  "event": "execute.before",
+  "tool": "bash",
+  "args": {
+    "command": "git commit -m 'wip'"
+  },
+  "cwd": "/repo",
+  "sessionID": "oc-sess-1"
+}
