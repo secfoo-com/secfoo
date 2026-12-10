@@ -142,7 +142,7 @@ runs:
 
     - name: Restore secfoo store cache
       if: inputs.cache == 'true'
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.secfoo
         key: ${{ runner.os }}-secfoo-${{ github.repository }}-${{ github.ref_name }}
