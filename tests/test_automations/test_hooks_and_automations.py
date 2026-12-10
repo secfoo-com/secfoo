@@ -220,6 +220,55 @@ def test_agent_resolution_uses_cli_recipe_and_config_default(tmp_path: Path, mon
     assert _resolve_hook_agent(r_custom, "claude") == "claude"
 
 
+def test_hook_without_a_configured_default_agent_runs_claude(tmp_path: Path, monkeypatch):
+    # No config.toml (or one without [defaults].agent) must fall back to claude,
+    # like `secfoo run` does, not hand `--agent None` to the detached run.
+    from secfoo.settings import Defaults, SecfooConfig
+
+    monkeypatch.setattr("secfoo.settings.load_config", lambda: SecfooConfig(defaults=Defaults(), mcp_servers=[]))
+    spawned: list[list[str]] = []
+
+    def fake_spawn(argv, *, stdout_target):
+        spawned.append(argv)
+
+    monkeypatch.setattr("secfoo.automations.engine._spawn_detached_process", fake_spawn)
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Write",
+            "tool_input": {"file_path": str(tmp_path / "app.py")},
+            "cwd": str(tmp_path),
+            "session_id": "s-default-agent",
+        }
+    )
+    _, _, warning = execute_hook(
+        "secret-on-edit",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        user_recipes_dir=tmp_path / "none",
+        dedup_dir=tmp_path / "dedup",
+    )
+
+    assert warning is None
+    assert len(spawned) == 1
+    argv = spawned[0]
+    assert argv[argv.index("--agent") + 1] == "claude"
+
+
+def test_staged_files_returns_non_ascii_names_unquoted(tmp_path: Path):
+    import subprocess
+
+    from secfoo.automations.engine import _staged_files
+
+    for name in ("café.py", "plain.py"):
+        (tmp_path / name).write_text("x = 1\n", encoding="utf-8")
+    for args in (["init", "-q"], ["config", "core.quotePath", "true"], ["add", "."]):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    assert sorted(_staged_files(str(tmp_path))) == ["café.py", "plain.py"]
+
+
 def test_subprocess_timeout_returns_immediately_without_blocking_interpreter(tmp_path: Path):
     import subprocess
     import sys

@@ -1,0 +1,6 @@
+{
+  "hook_event_name": "AfterAgent",
+  "retry_active": true,
+  "cwd": "/repo",
+  "session_id": "gemini-sess-3"
+}

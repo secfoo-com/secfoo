@@ -1,0 +1,9 @@
+{
+  "name": "node-http",
+  "runtime": "node",
+  "health_path": "/health",
+  "watchlist": "watchlist.json",
+  "test_command": ["node", "test.js"],
+  "serve_command": ["node", "app.js", "--port", "{port}"],
+  "traffic_command": ["node", "traffic.js", "--port", "{port}"]
+}

@@ -1,0 +1,6 @@
+{
+  "conversation_id": "grok-conv-1",
+  "hook_event_name": "sessionStart",
+  "workspace_roots": ["/repo"],
+  "cursor_version": "2.1.0"
+}

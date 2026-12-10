@@ -1,0 +1,17 @@
+# Copy to .github/workflows/copilot-setup-steps.yml to pre-install secfoo
+# for GitHub Copilot cloud agent runs (#245).
+name: Copilot Setup Steps
+
+on:
+  workflow_dispatch:
+
+jobs:
+  copilot-setup-steps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install secfoo
+        run: pip install --quiet secfoo

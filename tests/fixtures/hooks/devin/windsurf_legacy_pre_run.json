@@ -1,0 +1,7 @@
+{
+  "agent_action_name": "pre_run_command",
+  "tool_info": {
+    "command_line": "npm test"
+  },
+  "trajectory_id": "windsurf-traj-1"
+}

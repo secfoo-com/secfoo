@@ -170,3 +170,29 @@ def test_cloud_sync_pushes_unsynced_runs(monkeypatch, tmp_path):
     repo2 = RunRepository(db_path=tmp_path / "db.sqlite")
     assert repo2.get_run(run_uuid).cloud_synced_at is not None
     repo2.close()
+
+
+def test_cloud_sync_reports_a_portal_timeout_per_run_without_crashing(monkeypatch, tmp_path):
+    from secfoo.storage.repository import RunRepository
+
+    _configure_store(monkeypatch, tmp_path)
+    _mock_urlopen(monkeypatch, response={"tenant_slug": "acme", "tenant_display_name": "Acme Corp", "scope": "ingest"})
+    runner.invoke(app, ["cloud", "login", "--api-key", "sfc_ingest_abc"])
+
+    repo = RunRepository(db_path=tmp_path / "db.sqlite")
+    project_id = repo.upsert_project("https://github.com/acme/app", "acme/app", "github")
+    run_uuid = repo.create_run(
+        project_id=project_id, skill_id="sast", skill_name="SAST", agent_id="claude", confluence_urls=[],
+    )
+    repo.complete_run(
+        run_uuid, status="success", exit_code=0, duration_seconds=1.0, report_path=None,
+        prompt_path=None, stderr_excerpt=None,
+    )
+    repo.close()
+
+    # A response slower than the timeout: urlopen raises a bare TimeoutError.
+    _mock_urlopen(monkeypatch, raises=TimeoutError("timed out"))
+    result = runner.invoke(app, ["cloud", "sync"])
+    assert result.exit_code == 0, result.output
+    assert f"Failed to sync {run_uuid}" in result.output
+    assert "Synced 0/1" in result.stdout

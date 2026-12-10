@@ -1,0 +1,9 @@
+{
+  "conversation_id": "grok-conv-1",
+  "hook_event_name": "beforeShellExecution",
+  "command": "git commit -m 'feat: auth'",
+  "workspace_roots": ["/repo"],
+  "cursor_version": "2.1.0",
+  "user_email": "alice@example.com",
+  "transcript_path": "/tmp/transcript.jsonl"
+}
