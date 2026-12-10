@@ -193,10 +193,18 @@ def _python_frameworks(path: Path, text: str) -> set[str]:
         # are good enough -- a false positive needs a framework name in
         # quotes, which in a manifest means it is a dependency.
         names.update(match.group(1).lower() for match in _QUOTED_NAME_RE.finditer(text))
-        if path.name == "Pipfile":
+        if path.name in ("Pipfile", "pyproject.toml"):
+            # Pipfile and Poetry's [tool.poetry.*dependencies] tables use
+            # bare keys: `fastapi = "^0.110"`.
             names.update(
                 line.split("=")[0].strip().strip('"').lower() for line in text.splitlines() if "=" in line
             )
+        elif path.name == "setup.cfg":
+            # install_requires lists one unquoted requirement per line.
+            for line in text.splitlines():
+                match = _PY_REQUIREMENT_NAME_RE.match(line)
+                if match:
+                    names.add(match.group(1).lower())
     return _match_names(names, _PY_FRAMEWORKS)
 
 
