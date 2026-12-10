@@ -77,3 +77,27 @@ def test_pyproject_dependencies_are_detected(tmp_path):
         '[project]\ndependencies = ["fastapi>=0.110", "uvicorn[standard]"]\n', encoding="utf-8"
     )
     assert detect_stack(tmp_path).frameworks_for("python") == ["fastapi"]
+
+
+def test_poetry_dependency_tables_are_detected(tmp_path):
+    # Poetry declares dependencies as bare TOML keys, not quoted strings.
+    (tmp_path / "main.py").write_text("", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.poetry]\nname = "svc"\n\n'
+        '[tool.poetry.dependencies]\npython = "^3.11"\nfastapi = "^0.110"\n\n'
+        '[tool.poetry.group.dev.dependencies]\npytest = "^8"\n',
+        encoding="utf-8",
+    )
+    assert detect_stack(tmp_path).frameworks_for("python") == ["fastapi"]
+
+
+def test_setup_cfg_install_requires_is_detected(tmp_path):
+    # setup.cfg lists one unquoted requirement per line.
+    (tmp_path / "app.py").write_text("", encoding="utf-8")
+    (tmp_path / "setup.cfg").write_text(
+        "[metadata]\nname = svc\n\n"
+        "[options]\ninstall_requires =\n    Flask>=2.3\n    requests\n\n"
+        "[tool:pytest]\nDJANGO_SETTINGS_MODULE = svc.settings\n",
+        encoding="utf-8",
+    )
+    assert detect_stack(tmp_path).frameworks_for("python") == ["flask"]

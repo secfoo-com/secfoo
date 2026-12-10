@@ -3086,6 +3086,8 @@ def automations_enable(
 
     res = enable_recipe(recipe, host=host, project_dir=project_dir, dry_run=dry_run)
     console.print(f"{res.action}: {res.recipe_id} for {res.host} ({res.config_path})")
+    if res.note:
+        console.print(res.note)
 
 
 @automations_app.command(name="disable")
@@ -3120,11 +3122,12 @@ def automations_status(
 @automations_app.command(name="doctor")
 def automations_doctor(
     project_dir: Annotated[Path, typer.Option("--project-dir", help="Project root to validate.")] = Path("."),
+    tool: Annotated[str | None, typer.Option("--tool", help="Limit diagnostics to a single host tool.")] = None,
 ) -> None:
     """Validate host hook configuration files."""
     from secfoo.automations.manager import doctor_automations
 
-    issues = doctor_automations(project_dir)
+    issues = doctor_automations(project_dir, tool=tool)
     if issues:
         for issue in issues:
             err_console.print(f"[red]Error:[/] {issue}")
