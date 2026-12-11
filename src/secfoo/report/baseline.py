@@ -149,7 +149,7 @@ def load_baseline(
 
     try:
         version = int(payload.get("version") or 1)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise BaselineError(f"Invalid baseline file {path}: 'version' must be an integer.") from exc
     baseline = BaselineFile(
         version=version,
