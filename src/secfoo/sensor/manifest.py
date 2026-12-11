@@ -206,10 +206,10 @@ spec:
       - secfoo_ipc:/var/run/secfoo
       - secfoo_spool:/var/spool/secfoo
     environment:
-      SECFOO_SERVER: {srv}
-      SECFOO_PROJECT: {proj}
-      SECFOO_APP: {app_name}
-      SECFOO_ENV: {env_name}
+      SECFOO_SERVER: {json.dumps(srv)}
+      SECFOO_PROJECT: {json.dumps(proj)}
+      SECFOO_APP: {json.dumps(app_name)}
+      SECFOO_ENV: {json.dumps(env_name)}
       SECFOO_API_KEY_FILE: /run/secrets/secfoo_api_key
     command: ["run", "--listen", "unix:///var/run/secfoo/sensor.sock", "--watchlist-out", "/var/run/secfoo/watchlist.json", "--spool-dir", "/var/spool/secfoo"]
   app:
