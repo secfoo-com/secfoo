@@ -174,7 +174,7 @@ def _package_json_frameworks(text: str) -> set[str]:
     if not isinstance(data, dict):
         return set()
     names: set[str] = set()
-    for key in ("dependencies", "devDependencies", "peerDependencies"):
+    for key in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
         section = data.get(key)
         if isinstance(section, dict):
             names.update(name.lower() for name in section)
