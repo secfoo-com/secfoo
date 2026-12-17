@@ -515,3 +515,55 @@ def test_dedup_lock_respects_secfoo_home_env(tmp_path: Path):
     assert proc.returncode == 0, proc.stderr
     locks = list((custom_home / "hook-dedup").glob("*.lock"))
     assert len(locks) == 1
+
+
+def test_cli_automations_scope_enable_disable_status_and_doctor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from secfoo.automations.manager import doctor_automations, status_automations
+
+    fake_home = tmp_path / "home"
+    proj = tmp_path / "proj"
+    fake_home.mkdir()
+    proj.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+
+    # local scope works for claude
+    res_local = CliRunner().invoke(
+        app,
+        ["automations", "enable", "commit-guard", "--host", "claude", "--project-dir", str(proj), "--scope", "local"],
+    )
+    assert res_local.exit_code == 0, res_local.stdout
+    assert (proj / ".claude" / "settings.local.json").is_file()
+
+    # local scope rejected for hosts without a local config file
+    res_bad = CliRunner().invoke(
+        app,
+        ["automations", "enable", "commit-guard", "--host", "codex", "--project-dir", str(proj), "--scope", "local"],
+    )
+    assert res_bad.exit_code == 1
+    assert "local" in res_bad.stderr.lower()
+
+    # user scope enable + status + disable
+    res_user = CliRunner().invoke(
+        app,
+        ["automations", "enable", "commit-guard", "--host", "claude", "--project-dir", str(proj), "--scope", "user"],
+    )
+    assert res_user.exit_code == 0, res_user.stdout
+    user_cfg = fake_home / ".claude" / "settings.json"
+    assert user_cfg.is_file()
+    assert any(Path(entry["path"]) == user_cfg for entry in status_automations(proj, home_dir=fake_home))
+
+    # doctor reports user-scope codex config issues
+    codex_user = fake_home / ".codex" / "hooks.json"
+    codex_user.parent.mkdir(parents=True)
+    codex_user.write_text("{bad json", encoding="utf-8")
+    issues = doctor_automations(proj, tool="codex", home_dir=fake_home)
+    assert any("invalid JSON" in issue for issue in issues)
+
+    res_dis = CliRunner().invoke(
+        app,
+        ["automations", "disable", "commit-guard", "--host", "claude", "--project-dir", str(proj), "--scope", "user"],
+    )
+    assert res_dis.exit_code == 0, res_dis.stdout
+    assert not any(Path(entry["path"]) == user_cfg for entry in status_automations(proj, home_dir=fake_home))

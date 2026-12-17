@@ -3079,12 +3079,17 @@ def automations_enable(
     recipe: Annotated[str, typer.Argument(help="Recipe id to enable.")],
     host: Annotated[str, typer.Option("--host", help="Target AI tool host.")] = "claude",
     project_dir: Annotated[Path, typer.Option("--project-dir", help="Project root containing host config.")] = Path("."),
+    scope: Annotated[str, typer.Option("--scope", help="Config scope: project, local, or user.")] = "project",
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Preview without modifying files.")] = False,
 ) -> None:
     """Enable an automation recipe for a host tool (idempotent)."""
     from secfoo.automations.manager import enable_recipe
 
-    res = enable_recipe(recipe, host=host, project_dir=project_dir, dry_run=dry_run)
+    try:
+        res = enable_recipe(recipe, host=host, project_dir=project_dir, scope=scope, dry_run=dry_run)
+    except ValueError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=1) from exc
     console.print(f"{res.action}: {res.recipe_id} for {res.host} ({res.config_path})")
     if res.note:
         console.print(res.note)
@@ -3095,12 +3100,17 @@ def automations_disable(
     recipe: Annotated[str, typer.Argument(help="Recipe id to disable.")],
     host: Annotated[str, typer.Option("--host", help="Target AI tool host.")] = "claude",
     project_dir: Annotated[Path, typer.Option("--project-dir", help="Project root containing host config.")] = Path("."),
+    scope: Annotated[str, typer.Option("--scope", help="Config scope: project, local, or user.")] = "project",
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Preview without modifying files.")] = False,
 ) -> None:
     """Disable an automation recipe for a host tool (idempotent)."""
     from secfoo.automations.manager import disable_recipe
 
-    res = disable_recipe(recipe, host=host, project_dir=project_dir, dry_run=dry_run)
+    try:
+        res = disable_recipe(recipe, host=host, project_dir=project_dir, scope=scope, dry_run=dry_run)
+    except ValueError as exc:
+        err_console.print(f"[red]Error:[/] {exc}")
+        raise typer.Exit(code=1) from exc
     console.print(f"{res.action}: {res.recipe_id} for {res.host} ({res.config_path})")
 
 

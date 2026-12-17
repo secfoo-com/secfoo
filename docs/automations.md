@@ -16,11 +16,15 @@ Secfoo integrates with Claude Code across five hook lifecycle events and three s
 
 ```bash
 secfoo automations list
-secfoo automations enable commit-guard --host claude
+secfoo automations enable commit-guard --host claude --scope project
+secfoo automations enable commit-guard --host claude --scope local
+secfoo automations enable commit-guard --host claude --scope user
 secfoo automations status
 secfoo automations doctor
-secfoo automations disable commit-guard --host claude
+secfoo automations disable commit-guard --host claude --scope user
 ```
+
+Pass `--scope [project|local|user]` on `enable` and `disable` (`project` is the default). `local` is supported for hosts with a local settings file (`claude`); `status` and `doctor` inspect both project- and user-scope hooks.
 
 In Claude Code, settings can live at:
 - **Project (shared):** `.claude/settings.json`
