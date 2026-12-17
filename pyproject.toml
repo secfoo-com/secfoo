@@ -56,23 +56,23 @@ dependencies = [
   "markdown-it-py>=4.3.0",
   "python-multipart>=0.0.32",
   "tomli>=2.0; python_version < '3.11'",
-  "tomlkit>=0.13.0",
+  "tomlkit>=0.15.3",
   # Pure-Python text extraction for uploaded third-party vendor documents
   # (docext.py) -- deliberately no system-level binaries (no poppler, no
   # LibreOffice) so the Docker/Kubernetes image stays lean and doesn't
   # need extra OS packages installed.
-  "pypdf>=7.1.1",
+  "pypdf>=7.3.1",
   "python-docx>=1.2.0",
   "python-pptx>=1.0.2",
-  "langgraph>=1.2.24",
-  "litellm>=1.110.2",
+  "langgraph>=1.2.25",
+  "litellm>=1.113.4",
   # MCP client for the `api` agent's tool loop (agents/mcp_tools.py, #123).
   # <2: the 2.x SDK reworks the client transports this module uses.
-  "mcp>=1.12,<2",
+  "mcp>=2.3.0,<3",
 ]
 
 [project.optional-dependencies]
-dev = ["jsonschema>=4.26.0", "pytest>=9.2.0", "pytest-cov>=7.1.0", "hypothesis>=6.168.5", "httpx>=0.28.1", "ruff==0.17.6", "bandit>=1.9.4", "pip-audit>=2.10.1", "langgraph>=1.2.24"]
+dev = ["jsonschema>=4.26.0", "pytest>=9.2.0", "pytest-cov>=7.1.0", "hypothesis>=6.168.5", "httpx>=0.29.0", "ruff==0.17.7", "bandit>=1.9.4", "pip-audit>=2.10.1", "langgraph>=1.2.25"]
 build = ["pyinstaller>=6.22.3"]
 # The `api` agent (secfoo/agents/api.py) needs litellm, langgraph and mcp, which are regular
 # dependencies above, so there is no separate `api` extra to install.
