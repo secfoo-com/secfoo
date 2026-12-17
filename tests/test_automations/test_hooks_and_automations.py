@@ -70,7 +70,7 @@ def test_host_mismatch_recursion_loop_dedup_nonblocking_budget_and_fail_open(tmp
         calls.append("ran")
         return DelegateOutcome(passed=False, findings_count=1, summary="AWS key found")
 
-    # 1. Host mismatch warning when CURSOR_VERSION is present but --host claude is passed
+    # 1. Explicit --host claude stays authoritative even when CURSOR_VERSION is set (no warning, no adapter switch)
     out, code, warn = execute_hook(
         "commit-guard",
         declared_host="claude",
@@ -80,8 +80,8 @@ def test_host_mismatch_recursion_loop_dedup_nonblocking_budget_and_fail_open(tmp
         delegate_fn=failing_scan,
     )
     assert code == 0
-    assert warn is not None and "cursor" in warn
-    assert json.loads(out)["permission"] == "deny"
+    assert warn is None
+    assert "hookSpecificOutput" in json.loads(out)
     assert len(calls) == 1
 
     # 2. Deduplication: second call with identical recipe/session/diff skips scan
@@ -381,3 +381,72 @@ def test_hook_writes_a_block_reason_to_stderr_on_exit_2(monkeypatch: pytest.Monk
     assert res.exit_code == 2
     assert "secret found" in res.stderr
     assert "secret found" not in res.stdout
+
+
+@pytest.mark.parametrize(
+    ("host", "fixture_rel"),
+    [
+        ("antigravity", "antigravity/pre_tool_use.json"),
+        ("claude", "claude/v1/pre_shell.json"),
+        ("cline", "cline/pre_tool_use.json"),
+        ("codex", "codex/pre_tool_use.json"),
+        ("copilot", "copilot/pre_tool_use.json"),
+        ("cursor", "cursor/v1/pre_shell.json"),
+        ("devin", "devin/pre_tool_use.json"),
+        ("droid", "droid/pre_tool_use.json"),
+        ("gemini", "gemini/before_tool.json"),
+        ("grok-build", "grok_build/before_shell.json"),
+        ("kiro", "kiro/pre_tool_use.json"),
+        ("opencode", "opencode/execute_before.json"),
+    ],
+)
+def test_declared_host_is_authoritative_with_empty_env(
+    host: str,
+    fixture_rel: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    raw = (FIXTURES / fixture_rel).read_text(encoding="utf-8")
+    parsed_hosts: list[str] = []
+    parsed_events: list[str] = []
+    orig_parse = parse_for_host
+
+    def spy_parse(effective_host: str, payload, env):
+        parsed_hosts.append(effective_host)
+        event = orig_parse(effective_host, payload, env)
+        parsed_events.append(event.event)
+        return event
+
+    monkeypatch.setattr("secfoo.automations.engine.parse_for_host", spy_parse)
+
+    def fake_delegate(_recipe, _event, _files) -> DelegateOutcome:
+        return DelegateOutcome(passed=False, findings_count=1, summary="secret found")
+
+    _, code, warn = execute_hook(
+        "commit-guard",
+        declared_host=host,
+        stdin_text=raw,
+        env={},
+        user_recipes_dir=tmp_path / "none",
+        dedup_dir=tmp_path / host,
+        delegate_fn=fake_delegate,
+    )
+
+    assert warn is None
+    assert parsed_hosts == [host]
+    assert parsed_events == ["pre_shell"]
+    if host == "kiro":
+        assert code == 2
+
+
+def test_detect_host_autodetects_when_declared_host_omitted(caplog: pytest.LogCaptureFixture):
+    from secfoo.automations.hosts.base import detect_host
+
+    assert detect_host(None, {}, {"CURSOR_VERSION": "1.2.3"}) == ("cursor", None)
+    assert detect_host(None, {"hook_event_name": "PreToolUse"}, {}) == ("claude", None)
+
+    with caplog.at_level("DEBUG", logger="secfoo.automations.hosts.base"):
+        host, warn = detect_host("kiro", {"hook_event_name": "preToolUse"}, {})
+    assert host == "kiro"
+    assert warn is None
+    assert any("keeping declared host" in rec.message for rec in caplog.records)
