@@ -446,3 +446,66 @@ def test_dedup_lock_respects_secfoo_home_env(tmp_path: Path):
     assert proc.returncode == 0, proc.stderr
     locks = list((custom_home / "hook-dedup").glob("*.lock"))
     assert len(locks) == 1
+
+
+def _automations(*args: str) -> str:
+    result = runner.invoke(app, ["automations", *args])
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def test_automations_list_keeps_event_brackets():
+    output = _automations("list")
+    assert "[pre_shell]" in output
+    assert "[post_edit]" in output
+
+
+def test_automations_status_distinguishes_recipes_with_same_event(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for recipe in ("commit-guard", "pr-security-review"):
+        _automations("enable", recipe, "--host", "claude")
+    rows = _automations("status").splitlines()
+    assert len(rows) == 2
+    for recipe in ("commit-guard", "pr-security-review"):
+        assert any(f"claude  {recipe}  PreToolUse" in row and "settings.json" in row for row in rows)
+
+
+def test_automations_status_distinguishes_hosts_sharing_cursor_config(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _automations("enable", "commit-guard", "--host", "grok-build")
+    _automations("enable", "secret-on-edit", "--host", "cursor")
+    rows = _automations("status").splitlines()
+    assert len(rows) == 2
+    assert any(row.startswith("grok-build  commit-guard  beforeShellExecution") for row in rows)
+    assert any(row.startswith("cursor  secret-on-edit  afterFileEdit") for row in rows)
+
+
+def test_automations_opencode_reenable_is_unchanged(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    args = ("enable", "commit-guard", "--host", "opencode")
+    assert _automations(*args).startswith("enabled:")
+    assert _automations(*args).startswith("unchanged:")
+
+
+def test_automations_status_lists_each_opencode_recipe(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _automations("enable", "commit-guard", "--host", "opencode")
+    _automations("enable", "secret-on-edit", "--host", "opencode")
+    output = _automations("status")
+    assert "opencode  commit-guard  pre_shell" in output
+    assert "opencode  secret-on-edit  post_edit" in output
+
+
+@pytest.mark.parametrize("host", ["copilot", "kiro", "cline"])
+def test_automations_status_names_recipe_for_other_hook_formats(host, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _automations("enable", "commit-guard", "--host", host)
+    assert _automations("status").startswith(f"{host}  commit-guard  ")
+
+
+def test_automations_status_ignores_malformed_opencode_map(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    plugin = tmp_path / ".opencode" / "plugins" / "secfoo.ts"
+    plugin.parent.mkdir(parents=True)
+    plugin.write_text("const RECIPE_MAP", encoding="utf-8")
+    assert "No secfoo automations enabled" in _automations("status")

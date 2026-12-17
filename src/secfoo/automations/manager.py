@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -232,7 +234,7 @@ def _read_opencode_recipe_map(cfg_path: Path) -> dict[str, str]:
     for line in cfg_path.read_text(encoding="utf-8").splitlines():
         if line.startswith("const RECIPE_MAP"):
             # format: const RECIPE_MAP: Record<string, string> = {...};
-            raw = line.split("=", 1)[1].strip().rstrip(";").strip()
+            raw = line.partition("=")[2].strip().rstrip(";").strip()
             try:
                 loaded = json.loads(raw)
             except json.JSONDecodeError:
@@ -631,15 +633,45 @@ def disable_recipe(
     return AutomationChange(recipe_id, host, cfg_path, removed, dry_run, "disabled" if removed else "unchanged")
 
 
+_HOOK_COMMAND = re.compile(r"\bsecfoo hook (\S+)(?: --host (\S+))?")
+
+
+def _entry_recipes(entry: dict[str, Any], host: str) -> Iterator[tuple[str, str]]:
+    """Yield (host, recipe) for flat commands, nested hooks and Copilot's exec/args."""
+    match entry:
+        case {"exec": "secfoo", "args": ["hook", str(recipe), *_]}:
+            yield host, recipe
+
+    hooks = [entry]
+    if isinstance(entry.get("hooks"), list):
+        hooks.extend(entry["hooks"])
+    for hook in hooks:
+        if not isinstance(hook, dict) or not isinstance(hook.get("command"), str):
+            continue
+        match = _HOOK_COMMAND.search(hook["command"])
+        if match:
+            recipe, declared = match.groups()
+            # Only Cursor and Grok Build share a config. Resolve it per command.
+            shared = ("cursor", "grok-build")
+            actual_host = declared if host in shared and declared in shared else host
+            yield actual_host, recipe
+
+
 def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
     found: list[dict[str, str]] = []
+
+    def add(host: str, recipe: str, event: str, path: Path) -> None:
+        found.append({"host": host, "recipe": recipe, "event": event, "path": str(path)})
+
     # Kiro and Cline get one file per recipe / event rather than one JSON config.
     for path in sorted(_kiro_hooks_dir(project_dir, "project", None).glob("secfoo-*.json")):
-        found.append({"host": "kiro", "event": path.stem, "path": str(path)})
+        add("kiro", path.stem.removeprefix("secfoo-"), path.stem, path)
     for event in _CLINE_EVENTS:
         path = _cline_hooks_dir(project_dir, "project", None) / event
-        if path.is_file() and "secfoo hook " in path.read_text(encoding="utf-8", errors="replace"):
-            found.append({"host": "cline", "event": event, "path": str(path)})
+        if path.is_file():
+            script = path.read_text(encoding="utf-8", errors="replace")
+            for match in _HOOK_COMMAND.finditer(script):
+                add("cline", match.group(1), event, path)
     seen: set[Path] = set()
     for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
         if host in ("kiro", "cline"):
@@ -649,7 +681,8 @@ def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
         if cfg_path in seen or not cfg_path.is_file():
             continue
         if host == "opencode":
-            found.append({"host": host, "event": "plugin", "path": str(cfg_path)})
+            for slot, recipe in _read_opencode_recipe_map(cfg_path).items():
+                add(host, recipe, slot, cfg_path)
             continue
         seen.add(cfg_path)
         data = _read_json(cfg_path)
@@ -660,9 +693,9 @@ def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
             if not isinstance(entries, list):
                 continue
             for entry in entries:
-                raw_dump = json.dumps(entry)
-                if "secfoo hook " in raw_dump:
-                    found.append({"host": host, "event": str(event_key), "path": str(cfg_path)})
+                if isinstance(entry, dict):
+                    for actual_host, recipe in _entry_recipes(entry, host):
+                        add(actual_host, recipe, event_key, cfg_path)
     return found
 
 
