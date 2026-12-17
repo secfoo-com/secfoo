@@ -56,6 +56,34 @@ def test_sensor_manifest_rejects_unknown_platform_and_newlines():
         generate_manifest(platform="compose", project="p\nevil", app="a")
 
 
+@pytest.mark.parametrize("value", ["2024", "on", "1.10", "null", "acme: web", "*prod"])
+def test_cloud_run_manifest_keeps_name_and_environment_values_as_strings(value):
+    rendered = generate_manifest(platform="cloud-run", project=value, app=value, env=value)
+    service = yaml.safe_load(rendered)
+    assert service["metadata"]["name"] == value
+    sensor = service["spec"]["template"]["spec"]["containers"][1]
+    environment = {item["name"]: item.get("value") for item in sensor["env"]}
+    for name in ("SECFOO_PROJECT", "SECFOO_APP", "SECFOO_ENV"):
+        assert environment[name] == value
+
+
+@pytest.mark.parametrize("platform", ["kubernetes", "cloud-run", "compose"])
+@pytest.mark.parametrize("image", ["1.10", "registry.local:5000/sensor:1.0", "*img"])
+def test_yaml_manifests_keep_image_values_as_strings(platform, image):
+    rendered = generate_manifest(
+        platform=platform, project="p", app="a", sensor_image=image, probe_image=image
+    )
+    parsed = yaml.safe_load(rendered)
+    if platform == "kubernetes":
+        containers = parsed["spec"]["containers"][1:] + parsed["spec"]["initContainers"]
+    elif platform == "cloud-run":
+        containers = parsed["spec"]["template"]["spec"]["containers"][1:]
+    else:
+        containers = [parsed["services"]["secfoo-sensor"]]
+    for container in containers:
+        assert container["image"] == image
+
+
 def test_examples_runtime_deliverables_and_dockerfiles_parse_cleanly():
     ex = ROOT / "examples" / "runtime"
     k8s_dep = yaml.safe_load((ex / "kubernetes" / "deployment-sidecar.yaml").read_text(encoding="utf-8"))
