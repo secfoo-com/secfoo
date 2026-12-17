@@ -555,10 +555,14 @@ def enable_recipe(
             }
         )
     elif host in ("claude", "devin"):
+        claude_hook: dict[str, Any] = {"type": "command", "command": cmd, "timeout": timeout_s}
+        if host == "claude" and event_key == "PostToolUse":
+            # Match plugins/secfoo/hooks/hooks.json: post-edit scans must not hold the agent.
+            claude_hook["async"] = True
         entries.append(
             {
                 "matcher": "Bash" if "pre_shell" in recipe.events else "Write|Edit",
-                "hooks": [{"type": "command", "command": cmd, "timeout": timeout_s}],
+                "hooks": [claude_hook],
             }
         )
     else:
