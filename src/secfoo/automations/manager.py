@@ -527,7 +527,7 @@ def enable_recipe(
         if event_key == "PreToolUse":
             entry["matcher"] = "^Bash$"
         elif event_key == "PostToolUse":
-            entry["matcher"] = "Write|Edit"
+            entry["matcher"] = "apply_patch|Write|Edit"
         entries.append(entry)
     elif host == "copilot":
         data.setdefault("version", 1)
