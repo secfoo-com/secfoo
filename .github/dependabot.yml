@@ -20,6 +20,11 @@ updates:
     groups:
       python:
         patterns: ["*"]
+    ignore:
+      # mcp 2.x renamed FastMCP to MCPServer and reworked the client
+      # transports; pyproject pins mcp<2 until secfoo migrates (#308, #340).
+      - dependency-name: mcp
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
     directory: /
