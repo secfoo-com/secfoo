@@ -409,3 +409,10 @@ def test_load_baseline_rejects_non_integer_version(tmp_path, version):
     path.write_text(json.dumps({"version": version, "entries": []}), encoding="utf-8")
     with pytest.raises(BaselineError, match="version"):
         load_baseline(path)
+
+
+def test_load_baseline_rejects_overflowing_version(tmp_path):
+    path = tmp_path / "baseline.json"
+    path.write_text('{"version": 1e309, "entries": []}', encoding="utf-8")
+    with pytest.raises(BaselineError, match="version"):
+        load_baseline(path)

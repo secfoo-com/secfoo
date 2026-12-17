@@ -49,6 +49,15 @@ def test_sensor_manifest_cli_outputs_valid_config(platform):
         assert isinstance(parsed, dict)
 
 
+@pytest.mark.parametrize("value", ["2024", "on", "1.10", "null", "acme: web", "*prod"])
+def test_compose_manifest_keeps_environment_values_as_strings(value):
+    rendered = generate_manifest(platform="compose", project=value, app=value, env=value)
+    environment = yaml.safe_load(rendered)["services"]["secfoo-sensor"]["environment"]
+    for name in ("SECFOO_PROJECT", "SECFOO_APP", "SECFOO_ENV"):
+        assert environment[name] == value
+    assert environment["SECFOO_SERVER"] == "https://app.secfoo.com"
+
+
 def test_sensor_manifest_rejects_unknown_platform_and_newlines():
     with pytest.raises(ValueError, match="Unsupported --platform"):
         generate_manifest(platform="nomad", project="p", app="a")
