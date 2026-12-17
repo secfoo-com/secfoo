@@ -2,11 +2,11 @@
   <img src="https://raw.githubusercontent.com/secfoo-com/secfoo/main/docs/assets/terminal.gif" alt="secfoo run on OWASP NodeGoat: SAST and secret scanning finish with 6 and 3 High findings, one finding is shown (server-side JS injection via eval on a POST body), then the findings are exported as SARIF" width="900">
 </p>
 
-# secfoo — your coding agent, now your security reviewer
+# secfoo — the open-source cybersecurity digital worker
 
 <p align="center">
-  <strong>SAST, secret scanning, SCA, threat modeling and architecture review, with your design docs, Confluence and tickets as context.</strong><br>
-  Same checklist, same report shape, every run.
+  <strong>A security engineer on call for every change: it reviews your design, threat-models it, and checks your code, dependencies and secrets through the AI coding agent you already use.</strong><br>
+  For developers, citizen developers and security teams. Catch flaws at design time, not after release.
 </p>
 
 <p align="center">
@@ -25,6 +25,14 @@
   <a href="https://github.com/secfoo-com/secfoo/blob/main/examples/sample-output/nodegoat">Sample output</a>
 </p>
 
+**secfoo is a cybersecurity digital worker**: an open-source (MIT) AI security
+engineer that runs on your laptop and in CI. It gives Claude Code, Cursor,
+Codex, GitHub Copilot, Gemini CLI or your own LLM API key a security
+specialist's method, then checks the report, tracks every finding and gates
+your pipeline. Developers get a security review in minutes instead of waiting
+days, security teams stop repeating the same checklist by hand, and design
+flaws get caught before they are coded, when they are cheapest to fix.
+
 ```bash
 uvx secfoo run --skill sast --skill secret-scanning --target https://github.com/OWASP/NodeGoat
 ```
@@ -35,6 +43,33 @@ Antigravity, OpenCode, ...) or, if none is installed, uses the
 `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` already in your
 shell. Pass `--agent` to choose. Keep it around with `pipx install secfoo`
 or `pip install secfoo`; more channels under [Install](#install).
+
+## Who it's for
+
+| You are | secfoo does the job of |
+|---|---|
+| **A developer** | A security reviewer on call for every branch. Findings come in plain language with a suggested fix, and a rescan closes what you fixed. |
+| **A citizen developer or vibe coder** building with Cursor, Copilot, Claude Code or another AI tool | The security colleague you don't have. One command checks your app against the standard a security team would apply, no security background needed. |
+| **A security architect or AppSec engineer** | The first pass of every review: threat models (STRIDE and LINDDUN), architecture verdicts, CSA CCM v4 conformance and residual-risk statements, so you spend your time on judgement calls. |
+| **Platform and DevOps** | A security gate in the pipeline: severity and AI-spend limits, SARIF for code scanning, JSON output and distinct exit codes. |
+
+## Secure by design, not just by scan
+
+Most tools start once the code exists. secfoo starts at the design:
+
+- **Design review before code.** `security-architecture-review` and
+  `threat-modeling` read the design doc, ADRs and Confluence pages, then
+  report where what is documented and what is built disagree.
+- **Learn from mistakes other developers already made.** With
+  [pattern memory](https://github.com/secfoo-com/secfoo/blob/main/docs/REFERENCE.md#pattern-memory-secfoo-memory)
+  on (free key: `secfoo memory signup`), the agent checks each candidate
+  finding against a curated library of vulnerability patterns developers
+  commonly get wrong: what triggers them, how they're fixed, and which
+  look-alikes are false positives. Only a short description of the
+  construct leaves your machine, never your code.
+- **Same standard every run.** Each activity is a fixed method with a fixed
+  report contract, so the review doesn't depend on who ran it or which agent
+  did the work.
 
 ## Context, not just code
 
@@ -291,6 +326,53 @@ steps:
 - [CLI reference](https://secfoo.com/docs/cli.html)
 - [Running an assessment](https://secfoo.com/docs/guide-running-an-assessment.html)
 - [Editions](https://secfoo.com/editions.html)
+
+## FAQ
+
+### What is secfoo?
+
+secfoo is an open-source cybersecurity digital worker. It runs security
+architecture review, threat modeling, SAST, SCA with reachability, secret
+scanning, prompt review and more through the AI coding agent you already use,
+or through your own OpenAI, Anthropic or Google API key. Results go into a
+local dashboard, SARIF and JSON.
+
+### Is secfoo free?
+
+Yes. The CLI and dashboard are MIT-licensed and need no account. An optional
+[Cloud edition](https://secfoo.com/editions.html) gathers runs from a whole
+team.
+
+### Do I need security experience to use it?
+
+No. Pick an activity, point it at a folder or repository, and read the
+report. Each finding explains the risk in plain language and suggests a fix.
+
+### Does my code leave my machine?
+
+secfoo itself keeps runs, reports and the dashboard local. The review is done
+by the coding agent or LLM provider you choose, under that provider's terms.
+Pattern memory, if you turn it on, receives only a language, a framework, an
+optional CWE and a construct description of at most 200 characters.
+
+### How is secfoo different from a rule-based SAST scanner?
+
+A rule-based scanner matches known patterns in code. secfoo also reviews the
+design and its documentation, models threats, checks whether a vulnerable
+dependency is actually reachable, and explains each finding. It works
+alongside existing scanners: findings can be saved as SARIF 2.1.0.
+
+### Which agents and models does it support?
+
+Claude Code, Cursor, Codex, GitHub Copilot, Gemini CLI, Antigravity,
+OpenCode, Factory Droid and Devin, or the built-in `api` agent with an OpenAI,
+Anthropic or Gemini key. Choose a model with `--model`.
+
+### Can it run in CI?
+
+Yes: a GitHub Action, pre-commit hooks, GitLab CI and Docker, with
+`--fail-on high`, `--max-cost` and SARIF upload. See
+[docs/CI.md](https://github.com/secfoo-com/secfoo/blob/main/docs/CI.md).
 
 ## Contributing
 

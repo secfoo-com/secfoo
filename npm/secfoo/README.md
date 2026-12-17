@@ -1,7 +1,7 @@
 # @rakfortltd/secfoo
 
-AI security review CLI: SAST, secret scanning, SCA, threat modeling and
-architecture review, as a standalone binary distributed via npm's
+The open-source cybersecurity digital worker: design review, threat modeling,
+SAST, SCA and secret scanning through your AI coding agent, as a standalone binary distributed via npm's
 `optionalDependencies` pattern (no Python required).
 
 ```bash

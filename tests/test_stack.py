@@ -66,6 +66,15 @@ def test_typescript_projects_inherit_package_json_frameworks(tmp_path):
     assert stack.frameworks_for("typescript") == ["nestjs"]
 
 
+def test_optional_npm_dependencies_are_detected(tmp_path):
+    (tmp_path / "app.js").write_text("", encoding="utf-8")
+    (tmp_path / "package.json").write_text(
+        json.dumps({"optionalDependencies": {"fastify": "^5.0.0"}}), encoding="utf-8"
+    )
+
+    assert detect_stack(tmp_path).frameworks_for("javascript") == ["fastify"]
+
+
 def test_detect_stack_on_a_missing_directory_is_empty(tmp_path):
     assert detect_stack(tmp_path / "nope") == Stack()
     assert detect_stack(None) == Stack()
