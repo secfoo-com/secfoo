@@ -119,3 +119,102 @@ def test_doctor_tool_codex_skips_claude_settings_checks(tmp_path: Path) -> None:
     (tmp_path / ".claude" / "settings.json").write_text('{"disableAllHooks": true}', encoding="utf-8")
     assert doctor_automations(tmp_path, tool="codex", home_dir=tmp_path) == []
     assert doctor_automations(tmp_path, tool="claude", home_dir=tmp_path) != []
+
+
+def _patch_event(command, tool_name: str = "apply_patch"):
+    return parse_for_host(
+        "codex",
+        {
+            "hook_event_name": "PostToolUse",
+            "cwd": "/repo",
+            "tool_name": tool_name,
+            "tool_input": {"command": command},
+        },
+        {},
+    )
+
+
+def test_codex_apply_patch_edited_paths() -> None:
+    patch = (
+        "*** Begin Patch\r\n"
+        "*** Add File: new.py\r\n"
+        "+x\r\n"
+        "*** Update File: util.py  \r\n"
+        "@@\r\n-a\r\n+b\r\n"
+        "*** Update File: old.py\n"
+        "*** Move to: pkg/moved.py\n"
+        "*** Delete File: gone.py\n"
+        "*** Update File: util.py\n"
+        "*** End Patch\n"
+    )
+    event = _patch_event(patch)
+    assert event.edited_paths == ("new.py", "util.py", "pkg/moved.py")
+
+
+def test_codex_apply_patch_indented_header_is_context() -> None:
+    patch = "*** Update File: a.py\n @@\n  *** Update File: ctx.py\n+x\n"
+    assert _patch_event(patch).edited_paths == ("a.py",)
+
+
+def test_codex_apply_patch_move_without_source_keeps_earlier_files() -> None:
+    patch = (
+        "*** Add File: keep.py\n"
+        "*** Update File: \n"
+        "*** Move to: z.py\n"
+        "*** Add File: other.py\n"
+        "*** Move to: y.py\n"
+    )
+    assert _patch_event(patch).edited_paths == ("keep.py", "z.py", "other.py", "y.py")
+
+
+def test_codex_apply_patch_moved_source_does_not_survive_repeat() -> None:
+    patch = (
+        "*** Update File: u.py\n"
+        "*** Update File: u.py\n"
+        "*** Move to: z.py\n"
+    )
+    assert _patch_event(patch).edited_paths == ("z.py",)
+    # an update after the move re-creates the source
+    later = patch + "*** Add File: u.py\n"
+    assert _patch_event(later).edited_paths == ("z.py", "u.py")
+
+
+def test_codex_apply_patch_ignores_bad_command() -> None:
+    assert _patch_event(None).edited_paths == ()
+    assert _patch_event(["*** Update File: a.py"]).edited_paths == ()
+    assert _patch_event("").edited_paths == ()
+    assert _patch_event("*** Update File: a.py", tool_name="Bash").edited_paths == ()
+
+
+def test_codex_enable_secret_on_edit_matches_apply_patch(tmp_path: Path) -> None:
+    enable_recipe("secret-on-edit", host="codex", project_dir=tmp_path)
+    data = json.loads((tmp_path / ".codex" / "hooks.json").read_text(encoding="utf-8"))
+    assert data["hooks"]["PostToolUse"][0]["matcher"] == "apply_patch|Write|Edit"
+
+
+def test_codex_apply_patch_engine_scans_patched_file(tmp_path: Path) -> None:
+    from secfoo.automations.engine import DelegateOutcome, execute_hook
+
+    seen: list[list[str]] = []
+
+    def fake_agent(_recipe, _event, files) -> DelegateOutcome:
+        seen.append(list(files))
+        return DelegateOutcome(passed=True, findings_count=0, summary="clean")
+
+    payload = {
+        "hook_event_name": "PostToolUse",
+        "cwd": str(tmp_path),
+        "tool_name": "apply_patch",
+        "tool_input": {"command": "*** Begin Patch\n*** Update File: util.py\n@@\n-a\n+b\n*** End Patch\n"},
+    }
+    _, code, warn = execute_hook(
+        "secret-on-edit",
+        declared_host="codex",
+        stdin_text=json.dumps(payload),
+        env={},
+        user_recipes_dir=tmp_path / "none",
+        dedup_dir=tmp_path / "dedup",
+        delegate_fn=fake_agent,
+    )
+    assert (code, warn) == (0, None)
+    assert seen == [["util.py"]]
