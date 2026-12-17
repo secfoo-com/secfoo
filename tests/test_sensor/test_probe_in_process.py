@@ -1088,3 +1088,23 @@ def test_the_package_runs_as_a_module(fresh_package, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         runpy.run_module("secfoo.sensor", run_name="__main__", alter_sys=False)
     assert exc.value.code == 2
+
+
+def test_snapshot_includes_hits_recorded_while_loads_scans(modules, make_probe, monkeypatch):
+    vuln, app = modules()
+    app_mod = importlib.import_module(app)
+    probe = make_probe([f"{vuln}.parse"])
+    probe.start()
+    fired = False
+
+    def recording_loads():
+        nonlocal fired
+        if not fired:
+            fired = True
+            app_mod.handle(f"token={SENTINEL}")
+        return []
+
+    monkeypatch.setattr(probe, "_loads", recording_loads)
+    events = probe.snapshot()
+    hits = [e for e in events if e.get("type") == "hit"]
+    assert any(h.get("symbol") == f"{vuln}.parse" and h.get("count") == 1 for h in hits)
