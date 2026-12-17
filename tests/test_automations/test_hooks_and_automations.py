@@ -381,3 +381,41 @@ def test_hook_writes_a_block_reason_to_stderr_on_exit_2(monkeypatch: pytest.Monk
     assert res.exit_code == 2
     assert "secret found" in res.stderr
     assert "secret found" not in res.stdout
+
+
+def test_execute_hook_dedup_dir_resolves_under_secfoo_home_at_call_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    custom_home = tmp_path / "secfoo-home"
+    monkeypatch.setenv("SECFOO_HOME", str(custom_home))
+
+    payload = json.loads((FIXTURES / "claude" / "v1" / "pre_shell.json").read_text(encoding="utf-8"))
+    called: list[str] = []
+
+    def ok_scan(recipe, event, files):
+        called.append(recipe.id)
+        return DelegateOutcome(passed=True)
+
+    payload["session_id"] = "s-home"
+    execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=json.dumps(payload),
+        delegate_fn=ok_scan,
+    )
+    assert len(called) == 1
+    assert any((custom_home / "hook-dedup").iterdir())
+
+    # Also verify fallback to secfoo.config.STORE_DIR when SECFOO_HOME is unset.
+    monkeypatch.delenv("SECFOO_HOME", raising=False)
+    patched_store = tmp_path / "patched-store"
+    monkeypatch.setattr("secfoo.config.STORE_DIR", patched_store)
+    payload["session_id"] = "s-store"
+    execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=json.dumps(payload),
+        delegate_fn=ok_scan,
+    )
+    assert len(called) == 2
+    assert any((patched_store / "hook-dedup").iterdir())
