@@ -55,6 +55,7 @@ class FakeSensor:
         self.lines: list[str] = []
         self.connections = 0
         self._stop = threading.Event()
+        self._readers: list[threading.Thread] = []
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
 
@@ -69,7 +70,9 @@ class FakeSensor:
             except (TimeoutError, OSError):
                 continue
             self.connections += 1
-            threading.Thread(target=self._read, args=(conn,), daemon=True).start()
+            reader = threading.Thread(target=self._read, args=(conn,), daemon=True)
+            self._readers.append(reader)
+            reader.start()
 
     def _read(self, conn: socket.socket) -> None:
         conn.settimeout(STEP_TIMEOUT_SECONDS)
@@ -94,6 +97,18 @@ class FakeSensor:
             pass
         finally:
             conn.close()
+
+    def drain(self, timeout: float = 2.0) -> None:
+        """Wait briefly for active reader threads to finish buffering lines."""
+        current = threading.current_thread()
+        deadline = time.monotonic() + max(0.0, timeout)
+        for reader in list(self._readers):
+            if reader is current or not reader.is_alive():
+                continue
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            reader.join(timeout=remaining)
 
     def close(self) -> None:
         self._stop.set()

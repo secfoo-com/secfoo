@@ -362,6 +362,10 @@ class Probe:
 
     def snapshot(self) -> list[dict]:
         """The session's running totals as #53 events."""
+        # Resolve installed distributions before acquiring `_lock` and taking
+        # `ended_at` so a slow cold-cache `packages_distributions()` scan never
+        # leaves newly recorded hits out of the snapshot or skews flush timing.
+        loads = self._loads()
         with self._lock:
             hits = {k: list(v) for k, v in self._hits.items()}
             routes_seen = dict(sorted(self._routes_seen.items()))
@@ -379,7 +383,7 @@ class Probe:
             session["app_functions_total"] = max(total, executed)
             session["app_functions_executed"] = executed
         session = {k: v for k, v in session.items() if v is not None}
-        events = [session, *self._loads()]
+        events = [session, *loads]
         for (fingerprint, symbol, route, auth), (count, first, last, stack, entry) in sorted(hits.items()):
             hit = {"type": "hit", "session": self.session_id, "finding_fingerprint": fingerprint,
                    "symbol": symbol, "route": route, "count": count, "first_seen": _iso(first),
