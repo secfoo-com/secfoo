@@ -63,7 +63,7 @@ spec:
         secretName: secfoo-runtime-secret
   initContainers:
     - name: secfoo-probe-init
-      image: {probe_image}
+      image: {json.dumps(probe_image)}
       command: ["sh", "-c", "cp -r /opt/secfoo/probe/. /secfoo-probes/"]
       securityContext:
         allowPrivilegeEscalation: false
@@ -94,7 +94,7 @@ spec:
           mountPath: /secfoo-probes
           readOnly: true
     - name: secfoo-sensor
-      image: {sensor_image}
+      image: {json.dumps(sensor_image)}
       args: ["run", "--listen", "unix:///var/run/secfoo/sensor.sock", "--watchlist-out", "/var/run/secfoo/watchlist.json", "--spool-dir", "/var/spool/secfoo"]
       env:
         - name: SECFOO_API_KEY_FILE
@@ -162,7 +162,7 @@ spec:
         return f"""apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:
-  name: {app_name}
+  name: {json.dumps(app_name)}
 spec:
   template:
     spec:
@@ -177,7 +177,7 @@ spec:
             - name: SECFOO_SENSOR_ADDR
               value: "tcp://127.0.0.1:7461"
         - name: secfoo-sensor
-          image: {sensor_image}
+          image: {json.dumps(sensor_image)}
           args: ["run", "--listen", "tcp://127.0.0.1:7461"]
           env:
             - name: SECFOO_SERVER
@@ -198,7 +198,7 @@ spec:
     if target == "compose":
         return f"""services:
   secfoo-sensor:
-    image: {sensor_image}
+    image: {json.dumps(sensor_image)}
     read_only: true
     tmpfs:
       - /tmp
@@ -206,10 +206,10 @@ spec:
       - secfoo_ipc:/var/run/secfoo
       - secfoo_spool:/var/spool/secfoo
     environment:
-      SECFOO_SERVER: {srv}
-      SECFOO_PROJECT: {proj}
-      SECFOO_APP: {app_name}
-      SECFOO_ENV: {env_name}
+      SECFOO_SERVER: {json.dumps(srv)}
+      SECFOO_PROJECT: {json.dumps(proj)}
+      SECFOO_APP: {json.dumps(app_name)}
+      SECFOO_ENV: {json.dumps(env_name)}
       SECFOO_API_KEY_FILE: /run/secrets/secfoo_api_key
     command: ["run", "--listen", "unix:///var/run/secfoo/sensor.sock", "--watchlist-out", "/var/run/secfoo/watchlist.json", "--spool-dir", "/var/spool/secfoo"]
   app:

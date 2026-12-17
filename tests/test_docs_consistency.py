@@ -43,6 +43,32 @@ def test_release_workflow_is_manual_only() -> None:
     assert not _has_push_trigger(triggers), triggers
 
 
+def test_release_attaches_only_the_binaries() -> None:
+    """The GitHub Release downloads artifacts by pattern. The Docker job's
+    build-record artifact is named after the repo ("secfoo-com.secfoo.<id>.dockerbuild"),
+    so a "secfoo-*" pattern attached it to the v0.3.3 release."""
+    import fnmatch
+
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+    upload_name = next(
+        step["with"]["name"]
+        for step in jobs["build-binaries"]["steps"]
+        if str(step.get("uses", "")).startswith("actions/upload-artifact")
+    )
+    pattern = next(
+        step["with"]["pattern"]
+        for step in jobs["release"]["steps"]
+        if str(step.get("uses", "")).startswith("actions/download-artifact")
+    )
+    matrix = jobs["build-binaries"]["strategy"]["matrix"]["include"]
+    for entry in matrix:
+        assert fnmatch.fnmatchcase(upload_name.replace("${{ matrix.name }}", entry["name"]), pattern)
+    assert not fnmatch.fnmatchcase("secfoo-com.secfoo.UWV7IY.dockerbuild", pattern)
+
+
 def test_docs_do_not_claim_the_release_runs_on_tag_push() -> None:
     files = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted((ROOT / "docs").rglob("*.md"))]
     offenders = []

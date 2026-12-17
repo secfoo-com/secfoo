@@ -21,6 +21,45 @@ _EVENT_MAP = {
 }
 
 
+_ADD = "*** Add File:"
+_UPDATE = "*** Update File:"
+_MOVE = "*** Move to:"
+_DELETE = "*** Delete File:"
+
+
+def _patch_paths(patch: str) -> list[str]:
+    """Files an ``apply_patch`` payload leaves on disk (adds, updates, move destinations).
+
+    Headers only count at column 0: an indented line is patch context, not a header.
+    """
+    paths: dict[str, None] = {}
+    update_source: str | None = None  # source of the Update header a Move to may belong to
+    for raw in patch.splitlines():
+        line = raw.rstrip()
+        if line.startswith(_DELETE):
+            update_source = None
+            continue
+        if line.startswith(_MOVE):
+            dest = line[len(_MOVE) :].strip()
+            if update_source:
+                paths.pop(update_source, None)  # the renamed source no longer exists
+            update_source = None
+            if dest:
+                paths[dest] = None
+            continue
+        for header in (_ADD, _UPDATE):
+            if line.startswith(header):
+                path = line[len(header) :].strip()
+                if path:
+                    paths[path] = None
+                update_source = path if header == _UPDATE else None
+                break
+        else:
+            if line.startswith("***"):
+                update_source = None
+    return list(paths)
+
+
 def parse(stdin_json: Mapping[str, Any], env: Mapping[str, str]) -> HookEvent:
     """Parse OpenAI Codex hook payload."""
     raw_event = str(stdin_json.get("hook_event_name") or "")
@@ -36,6 +75,8 @@ def parse(stdin_json: Mapping[str, Any], env: Mapping[str, str]) -> HookEvent:
         val = tool_input.get(key)
         if isinstance(val, str) and val.strip():
             edited.append(val.strip())
+    if tool_name == "apply_patch" and command:
+        edited.extend(_patch_paths(command))
     if isinstance(tool_input.get("paths"), list):
         edited.extend(str(p) for p in tool_input["paths"] if isinstance(p, str))
 
