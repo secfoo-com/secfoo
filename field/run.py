@@ -329,6 +329,7 @@ def _terminate_server(proc: subprocess.Popen[str]) -> None:
                 proc.wait(timeout=3)
                 return
             except (OSError, subprocess.TimeoutExpired):
+                # Group may have already exited or ignored Ctrl+Break; fall through to terminate().
                 pass
         proc.terminate()
         try:
