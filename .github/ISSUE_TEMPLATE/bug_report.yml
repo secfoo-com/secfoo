@@ -34,7 +34,7 @@ body:
     attributes:
       label: secfoo version
       description: Output of `secfoo --version`
-      placeholder: "0.3.2"
+      placeholder: "0.3.3"
     validations:
       required: true
   - type: dropdown
