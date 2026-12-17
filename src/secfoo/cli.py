@@ -3071,7 +3071,8 @@ def automations_list() -> None:
     from secfoo.automations.recipes import load_recipes
 
     for recipe in load_recipes().values():
-        console.print(f"[bold]{recipe.id}[/] (v{recipe.version}) [{', '.join(recipe.events)}] - {recipe.description}")
+        events = escape(f"[{', '.join(recipe.events)}]")
+        console.print(f"[bold]{escape(recipe.id)}[/] (v{recipe.version}) {events} - {escape(recipe.description)}")
 
 
 @automations_app.command(name="enable")
@@ -3116,7 +3117,7 @@ def automations_status(
         console.print("No secfoo automations enabled.")
         return
     for item in entries:
-        console.print(f"{item['host']} ({item['event']}): {item['path']}")
+        console.print(f"{item['host']}  {item['recipe']}  {item['event']}  {item['path']}", markup=False)
 
 
 @automations_app.command(name="doctor")

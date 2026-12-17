@@ -162,7 +162,7 @@ def test_cline_enables_multiple_recipes_and_disables_one_without_removing_the_ot
     assert "secfoo hook commit-guard --host cline" not in remaining_text
     assert "secfoo hook pr-security-review --host cline" in remaining_text
     assert status_automations(tmp_path) == [
-        {"host": "cline", "event": "PreToolUse", "path": str(hook_path)}
+        {"host": "cline", "recipe": "pr-security-review", "event": "PreToolUse", "path": str(hook_path)}
     ]
 
     removed_last = disable_recipe("pr-security-review", host="cline", project_dir=tmp_path)
