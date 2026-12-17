@@ -698,10 +698,13 @@ def enable_recipe(
             }
         )
     elif host in ("claude", "devin"):
+        hook_item: dict[str, Any] = {"type": "command", "command": cmd, "timeout": timeout_s}
+        if host == "claude" and event_key == "PostToolUse":
+            hook_item["async"] = True
         entries.append(
             {
                 "matcher": "Bash" if "pre_shell" in recipe.events else "Write|Edit",
-                "hooks": [{"type": "command", "command": cmd, "timeout": timeout_s}],
+                "hooks": [hook_item],
             }
         )
     else:
