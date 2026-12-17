@@ -381,3 +381,68 @@ def test_hook_writes_a_block_reason_to_stderr_on_exit_2(monkeypatch: pytest.Monk
     assert res.exit_code == 2
     assert "secret found" in res.stderr
     assert "secret found" not in res.stdout
+
+
+def test_dedup_lock_resolves_store_dir_at_call_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    store = tmp_path / "custom-store"
+    monkeypatch.setattr("secfoo.config.STORE_DIR", store)
+
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -m test"},
+            "cwd": str(tmp_path),
+            "session_id": "s-store-dir",
+        }
+    )
+    _, code, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        user_recipes_dir=tmp_path / "none",
+        delegate_fn=lambda recipe, event, files: DelegateOutcome(passed=True),
+    )
+
+    assert code == 0
+    locks = list((store / "hook-dedup").glob("*.lock"))
+    assert len(locks) == 1
+
+
+def test_dedup_lock_respects_secfoo_home_env(tmp_path: Path):
+    import os
+    import subprocess
+    import sys
+
+    custom_home = tmp_path / "secfoo-home"
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -m test"},
+            "cwd": str(tmp_path),
+            "session_id": "s-secfoo-home",
+        }
+    )
+    script = (
+        "import sys; "
+        "from secfoo.automations.engine import DelegateOutcome, execute_hook; "
+        "_, code, _ = execute_hook('commit-guard', declared_host='claude', "
+        "stdin_text=sys.stdin.read(), env={}, "
+        "delegate_fn=lambda r, e, f: DelegateOutcome(passed=True)); "
+        "raise SystemExit(code)"
+    )
+    env = {**os.environ, "SECFOO_HOME": str(custom_home)}
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        input=stdin,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    locks = list((custom_home / "hook-dedup").glob("*.lock"))
+    assert len(locks) == 1
