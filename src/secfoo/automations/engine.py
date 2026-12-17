@@ -22,9 +22,15 @@ from secfoo.automations.hosts.base import HookEvent, HookResult, detect_host
 from secfoo.automations.recipes import Recipe, get_recipe
 
 DEDUP_TTL_SECONDS = 30.0
-DEFAULT_DEDUP_DIR = Path.home() / ".secfoo" / "hook-dedup"
 
 logger = logging.getLogger(__name__)
+
+
+def default_dedup_dir() -> Path:
+    """Resolve the hook dedup directory from `secfoo.config.STORE_DIR` at call time."""
+    from secfoo import config as config_module
+
+    return config_module.STORE_DIR / "hook-dedup"
 
 
 @dataclass(frozen=True)
@@ -385,7 +391,7 @@ def execute_hook(
     stdin_text: str = "",
     env: Mapping[str, str] | None = None,
     user_recipes_dir: Path | None = None,
-    dedup_dir: Path = DEFAULT_DEDUP_DIR,
+    dedup_dir: Path | None = None,
     mcp_configured: bool = False,
     delegate_fn: Callable[[Recipe, HookEvent, list[str]], DelegateOutcome] | None = None,
     agent_override: str | None = None,
@@ -439,8 +445,17 @@ def execute_hook(
         cwd = event.workspace_roots[0] if event.workspace_roots else "."
         changed = _staged_files(cwd) if recipe.scope == "staged" else list(event.edited_paths)
         diff_hash = hashlib.sha256("\n".join(sorted(changed) + [event.command]).encode()).hexdigest()[:16]
+        active_dedup_dir = (
+            dedup_dir
+            if dedup_dir is not None
+            else (
+                Path(env["SECFOO_HOME"]) / "hook-dedup"
+                if env is not None and env.get("SECFOO_HOME")
+                else default_dedup_dir()
+            )
+        )
         if not _claim_dedup_lock(
-            dedup_dir,
+            active_dedup_dir,
             recipe_id=recipe.id,
             session_ref=event.session_id or "default",
             diff_hash=diff_hash,

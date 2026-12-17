@@ -381,3 +381,55 @@ def test_hook_writes_a_block_reason_to_stderr_on_exit_2(monkeypatch: pytest.Monk
     assert res.exit_code == 2
     assert "secret found" in res.stderr
     assert "secret found" not in res.stdout
+
+
+def test_hook_dedup_dir_resolves_store_dir_at_call_time_and_honors_secfoo_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import os
+    import subprocess
+    import sys
+
+    custom_store = tmp_path / "patched-store"
+    fake_home = tmp_path / "unused-home"
+    monkeypatch.setattr("secfoo.config.STORE_DIR", custom_store)
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: fake_home))
+
+    claude_stdin = (FIXTURES / "claude" / "v1" / "pre_shell.json").read_text(encoding="utf-8")
+    execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=claude_stdin,
+        env={},
+        user_recipes_dir=tmp_path / "none",
+        delegate_fn=lambda *_args: DelegateOutcome(passed=True),
+    )
+    assert any((custom_store / "hook-dedup").glob("*.lock"))
+    assert not (fake_home / ".secfoo" / "hook-dedup").exists()
+
+    secfoo_home = tmp_path / "env-secfoo-home"
+    sub_env = {**os.environ, "SECFOO_HOME": str(secfoo_home), "SECFOO_HOOK_ACTIVE": ""}
+    # Trigger a non-blocking pre_shell hook in a fresh process where STORE_DIR is initialized
+    # from SECFOO_HOME, ensuring lock creation lands under SECFOO_HOME rather than real ~/.secfoo.
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "from secfoo.automations.engine import DelegateOutcome, execute_hook; "
+                "execute_hook('commit-guard', declared_host='claude', "
+                "stdin_text=__import__('sys').stdin.read(), "
+                "delegate_fn=lambda *_a: DelegateOutcome(passed=True))"
+            ),
+        ],
+        input=claude_stdin,
+        env=sub_env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=15,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert any((secfoo_home / "hook-dedup").glob("*.lock"))
+    assert not (fake_home / ".secfoo" / "hook-dedup").exists()
