@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -40,7 +43,12 @@ def detect_host(
     payload: Mapping[str, Any],
     env: Mapping[str, str],
 ) -> tuple[str, str | None]:
-    """Detect the real host from env and payload shape; warn on mismatch."""
+    """Resolve the effective host adapter.
+
+    An explicit ``declared_host`` (from ``--host``) is authoritative; auto-detection
+    only applies when ``declared_host`` is omitted. If runtime env/payload signals
+    differ from ``declared_host``, log at debug level without switching adapters.
+    """
     detected: str | None = None
     if env.get("CURSOR_VERSION") or "loop_count" in payload or "hook_event_name" in payload and "cursor_version" in payload:
         detected = "cursor"
@@ -61,11 +69,13 @@ def detect_host(
     elif env.get("CLAUDE_PROJECT_DIR") or "stop_hook_active" in payload or "hook_event_name" in payload:
         detected = "claude"
 
-    effective = detected or (declared_host or "claude")
-    warning = None
-    if declared_host and detected and declared_host != detected:
-        warning = (
-            f"host mismatch: --host={declared_host} was passed, "
-            f"but runtime environment/payload indicates {detected}"
-        )
-    return effective, warning
+    if declared_host:
+        if detected and declared_host != detected:
+            logger.debug(
+                "host signal differs from --host=%s (detected %s); keeping declared host",
+                declared_host,
+                detected,
+            )
+        return declared_host, None
+
+    return detected or "claude", None

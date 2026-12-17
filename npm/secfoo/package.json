@@ -1,7 +1,7 @@
 {
   "name": "@rakfortltd/secfoo",
   "version": "0.1.1",
-  "description": "AI security review CLI: SAST, secret scanning, SCA, threat modeling and architecture review with Claude Code, Copilot, Codex, Gemini, Cursor or an API key. Reads your design docs, Confluence and Jira through MCP. SARIF output for CI.",
+  "description": "Open-source cybersecurity digital worker: an AI security engineer for design review, threat modeling, SAST, SCA and secret scanning, run through Claude Code, Copilot, Codex, Cursor, Gemini or your own LLM API key. SARIF output for CI.",
   "bin": {
     "secfoo": "bin/secfoo.js"
   },
