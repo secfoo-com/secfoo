@@ -538,6 +538,16 @@ def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+VALID_SCOPES = ("project", "local", "user")
+
+
+def _validate_scope(host: str, scope: str) -> None:
+    if scope not in VALID_SCOPES:
+        raise ValueError(f"Unsupported scope {scope!r}; expected project, local, or user.")
+    if scope == "local" and host != "claude":
+        raise ValueError(f"Scope 'local' is not supported for host {host!r}; use 'project' or 'user'.")
+
+
 def enable_recipe(
     recipe_id: str,
     *,
@@ -554,6 +564,7 @@ def enable_recipe(
         raise ValueError(f"Unknown recipe {recipe_id!r}")
     if host not in HOST_CONFIG_PATHS:
         raise ValueError(f"Unsupported host {host!r}")
+    _validate_scope(host, scope)
 
     recipe = recipes[recipe_id]
     cmd = _hook_command(recipe_id, host)
@@ -718,6 +729,7 @@ def disable_recipe(
     host = _normalize_host(host)
     if host not in HOST_CONFIG_PATHS:
         raise ValueError(f"Unsupported host {host!r}")
+    _validate_scope(host, scope)
     if host in ("kiro", "cline"):
         return _disable_kiro_or_cline(
             recipe_id, host, project_dir=project_dir, scope=scope, home_dir=home_dir, dry_run=dry_run
@@ -787,52 +799,68 @@ def _entry_recipes(entry: dict[str, Any], host: str) -> Iterator[tuple[str, str]
             yield actual_host, recipe
 
 
-def status_automations(project_dir: Path = Path(".")) -> list[dict[str, str]]:
+def status_automations(project_dir: Path = Path("."), *, home_dir: Path | None = None) -> list[dict[str, str]]:
     found: list[dict[str, str]] = []
 
     def add(host: str, recipe: str, event: str, path: Path) -> None:
         found.append({"host": host, "recipe": recipe, "event": event, "path": str(path)})
 
     # Kiro and Cline get one file per recipe / event rather than one JSON config.
-    for path in sorted(_kiro_hooks_dir(project_dir, "project", None).glob("secfoo-*.json")):
-        add("kiro", path.stem.removeprefix("secfoo-"), path.stem, path)
-    for event in _CLINE_EVENTS:
-        path = _cline_hooks_dir(project_dir, "project", None) / event
-        if path.is_file():
+    seen_kiro: set[Path] = set()
+    seen_cline: set[Path] = set()
+    for scope in ("project", "user"):
+        for path in sorted(_kiro_hooks_dir(project_dir, scope, home_dir).glob("secfoo-*.json")):
+            if path not in seen_kiro:
+                seen_kiro.add(path)
+                add("kiro", path.stem.removeprefix("secfoo-"), path.stem, path)
+        for event in _CLINE_EVENTS:
+            path = _cline_hooks_dir(project_dir, scope, home_dir) / event
+            if path in seen_cline or not path.is_file():
+                continue
+            seen_cline.add(path)
             script = path.read_text(encoding="utf-8", errors="replace")
             for match in _HOOK_COMMAND.finditer(script):
                 add("cline", match.group(1), event, path)
     seen: set[Path] = set()
-    for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
+    for host in HOST_CONFIG_PATHS:
         if host in ("kiro", "cline"):
             continue
-        cfg_path = project_dir / rel_path
-        # cursor and grok-build share .cursor/hooks.json: report it once.
-        if cfg_path in seen or not cfg_path.is_file():
-            continue
-        if host == "opencode":
-            for slot, recipe in _read_opencode_recipe_map(cfg_path).items():
-                add(host, recipe, slot, cfg_path)
-            continue
-        seen.add(cfg_path)
-        data = _read_json(cfg_path)
-        hooks = data if host == "devin" else data.get("hooks")
-        if not isinstance(hooks, dict):
-            continue
-        for event_key, entries in hooks.items():
-            if not isinstance(entries, list):
+        scopes = ("project", "local", "user") if host == "claude" else ("project", "user")
+        for scope in scopes:
+            cfg_path = (
+                _opencode_plugin_path(project_dir, scope=scope, home_dir=home_dir)
+                if host == "opencode"
+                else _resolve_config_path(host, project_dir, scope=scope, home_dir=home_dir)
+            )
+            # cursor and grok-build share .cursor/hooks.json: report it once.
+            if cfg_path in seen or not cfg_path.is_file():
                 continue
-            for entry in entries:
-                if isinstance(entry, dict):
-                    for actual_host, recipe in _entry_recipes(entry, host):
-                        add(actual_host, recipe, event_key, cfg_path)
+            seen.add(cfg_path)
+            if host == "opencode":
+                for slot, recipe in _read_opencode_recipe_map(cfg_path).items():
+                    add(host, recipe, slot, cfg_path)
+                continue
+            try:
+                data = _read_json(cfg_path)
+            except ValueError:
+                continue
+            hooks = data if host == "devin" else data.get("hooks")
+            if not isinstance(hooks, dict):
+                continue
+            for event_key, entries in hooks.items():
+                if not isinstance(entries, list):
+                    continue
+                for entry in entries:
+                    if isinstance(entry, dict):
+                        for actual_host, recipe in _entry_recipes(entry, host):
+                            add(actual_host, recipe, event_key, cfg_path)
     return found
 
 
-def _doctor_codex(project_dir: Path) -> list[str]:
+def _doctor_codex(project_dir: Path, *, scope: str = "project", home_dir: Path | None = None) -> list[str]:
     issues: list[str] = []
-    hooks_json = project_dir / ".codex" / "hooks.json"
-    config_toml = project_dir / ".codex" / "config.toml"
+    hooks_json = _codex_config_path(project_dir, scope=scope, home_dir=home_dir)
+    config_toml = hooks_json.parent / "config.toml"
 
     if config_toml.is_file():
         raw_toml = config_toml.read_text(encoding="utf-8")
@@ -872,40 +900,47 @@ def doctor_automations(
     home_dir: Path | None = None,
 ) -> list[str]:
     issues: list[str] = []
-    kiro_hooks = _kiro_hooks_dir(project_dir, "project", None).glob("secfoo-*.json") if tool in (None, "kiro") else ()
-    for kiro_hook in sorted(kiro_hooks):
-        try:
-            _read_json(kiro_hook)
-        except ValueError as exc:
-            issues.append(f"kiro: invalid JSON in {kiro_hook}: {exc}")
+    seen_kiro: set[Path] = set()
+    for scope in ("project", "user"):
+        kiro_hooks = _kiro_hooks_dir(project_dir, scope, home_dir).glob("secfoo-*.json") if tool in (None, "kiro") else ()
+        for kiro_hook in sorted(kiro_hooks):
+            if kiro_hook in seen_kiro:
+                continue
+            seen_kiro.add(kiro_hook)
+            try:
+                _read_json(kiro_hook)
+            except ValueError as exc:
+                issues.append(f"kiro: invalid JSON in {kiro_hook}: {exc}")
     seen: set[Path] = set()
-    for host, (rel_path, _) in HOST_CONFIG_PATHS.items():
+    for host in HOST_CONFIG_PATHS:
         if host in ("kiro", "cline") or (tool and host != tool):
             continue
         if host == "codex":
-            issues.extend(_doctor_codex(project_dir))
-            continue
-        cfg_path = project_dir / rel_path
-        if cfg_path in seen or not cfg_path.is_file():
+            for scope in ("project", "user"):
+                issues.extend(_doctor_codex(project_dir, scope=scope, home_dir=home_dir))
             continue
         if host == "opencode":
             continue
-        seen.add(cfg_path)
-        try:
-            data = _read_json(cfg_path)
-        except ValueError as exc:
-            issues.append(f"{host}: invalid JSON in {cfg_path}: {exc}")
-            continue
-        if host == "devin":
-            for event_key, entries in data.items():
-                if not isinstance(entries, list):
-                    continue
-                for entry in entries:
-                    if not isinstance(entry, dict):
+        for scope in ("project", "user"):
+            cfg_path = _resolve_config_path(host, project_dir, scope=scope, home_dir=home_dir)
+            if cfg_path in seen or not cfg_path.is_file():
+                continue
+            seen.add(cfg_path)
+            try:
+                data = _read_json(cfg_path)
+            except ValueError as exc:
+                issues.append(f"{host}: invalid JSON in {cfg_path}: {exc}")
+                continue
+            if host == "devin":
+                for event_key, entries in data.items():
+                    if not isinstance(entries, list):
                         continue
-                    for h in entry.get("hooks", []):
-                        if isinstance(h, dict) and "timeout" not in h:
-                            issues.append(f"devin: hook in {event_key} should set an explicit timeout (hooks do not run in Restricted Mode)")
+                    for entry in entries:
+                        if not isinstance(entry, dict):
+                            continue
+                        for h in entry.get("hooks", []):
+                            if isinstance(h, dict) and "timeout" not in h:
+                                issues.append(f"devin: hook in {event_key} should set an explicit timeout (hooks do not run in Restricted Mode)")
 
     # Check Claude Code settings files for admin/global hook-disabling flags (#243)
     claude_paths = (

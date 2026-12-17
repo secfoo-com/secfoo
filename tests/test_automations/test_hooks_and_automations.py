@@ -517,6 +517,66 @@ def test_dedup_lock_respects_secfoo_home_env(tmp_path: Path):
     assert len(locks) == 1
 
 
+def test_cli_automations_scope_enable_disable_status_and_doctor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from secfoo.automations.manager import doctor_automations, status_automations
+
+    fake_home = tmp_path / "home"
+    proj = tmp_path / "proj"
+    fake_home.mkdir()
+    proj.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+
+    # local scope works for claude
+    res_local = CliRunner().invoke(
+        app,
+        ["automations", "enable", "commit-guard", "--host", "claude", "--project-dir", str(proj), "--scope", "local"],
+    )
+    assert res_local.exit_code == 0, res_local.stdout
+    assert (proj / ".claude" / "settings.local.json").is_file()
+
+    # local scope rejected for hosts without a local config file
+    res_bad = CliRunner().invoke(
+        app,
+        ["automations", "enable", "commit-guard", "--host", "codex", "--project-dir", str(proj), "--scope", "local"],
+    )
+    assert res_bad.exit_code == 1
+    assert "local" in res_bad.stderr.lower()
+
+    # user scope enable + status + disable
+    res_user = CliRunner().invoke(
+        app,
+        ["automations", "enable", "commit-guard", "--host", "claude", "--project-dir", str(proj), "--scope", "user"],
+    )
+    assert res_user.exit_code == 0, res_user.stdout
+    user_cfg = fake_home / ".claude" / "settings.json"
+    assert user_cfg.is_file()
+    assert any(Path(entry["path"]) == user_cfg for entry in status_automations(proj, home_dir=fake_home))
+
+    # doctor reports user-scope codex config issues
+    codex_user = fake_home / ".codex" / "hooks.json"
+    codex_user.parent.mkdir(parents=True)
+    codex_user.write_text("{bad json", encoding="utf-8")
+    issues = doctor_automations(proj, tool="codex", home_dir=fake_home)
+    assert any("invalid JSON" in issue for issue in issues)
+
+    res_dis = CliRunner().invoke(
+        app,
+        ["automations", "disable", "commit-guard", "--host", "claude", "--project-dir", str(proj), "--scope", "user"],
+    )
+    assert res_dis.exit_code == 0, res_dis.stdout
+    assert not any(Path(entry["path"]) == user_cfg for entry in status_automations(proj, home_dir=fake_home))
+
+
+def _isolate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run in tmp_path with an empty home: status also reads user-scope hook configs."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.chdir(tmp_path)
+
+
 def _automations(*args: str) -> str:
     result = runner.invoke(app, ["automations", *args])
     assert result.exit_code == 0, result.output
@@ -530,7 +590,7 @@ def test_automations_list_keeps_event_brackets():
 
 
 def test_automations_status_distinguishes_recipes_with_same_event(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+    _isolate(tmp_path, monkeypatch)
     for recipe in ("commit-guard", "pr-security-review"):
         _automations("enable", recipe, "--host", "claude")
     rows = _automations("status").splitlines()
@@ -540,7 +600,7 @@ def test_automations_status_distinguishes_recipes_with_same_event(tmp_path, monk
 
 
 def test_automations_status_distinguishes_hosts_sharing_cursor_config(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+    _isolate(tmp_path, monkeypatch)
     _automations("enable", "commit-guard", "--host", "grok-build")
     _automations("enable", "secret-on-edit", "--host", "cursor")
     rows = _automations("status").splitlines()
@@ -550,14 +610,14 @@ def test_automations_status_distinguishes_hosts_sharing_cursor_config(tmp_path, 
 
 
 def test_automations_opencode_reenable_is_unchanged(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+    _isolate(tmp_path, monkeypatch)
     args = ("enable", "commit-guard", "--host", "opencode")
     assert _automations(*args).startswith("enabled:")
     assert _automations(*args).startswith("unchanged:")
 
 
 def test_automations_status_lists_each_opencode_recipe(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+    _isolate(tmp_path, monkeypatch)
     _automations("enable", "commit-guard", "--host", "opencode")
     _automations("enable", "secret-on-edit", "--host", "opencode")
     output = _automations("status")
@@ -567,13 +627,13 @@ def test_automations_status_lists_each_opencode_recipe(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("host", ["copilot", "kiro", "cline"])
 def test_automations_status_names_recipe_for_other_hook_formats(host, tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+    _isolate(tmp_path, monkeypatch)
     _automations("enable", "commit-guard", "--host", host)
     assert _automations("status").startswith(f"{host}  commit-guard  ")
 
 
 def test_automations_status_ignores_malformed_opencode_map(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+    _isolate(tmp_path, monkeypatch)
     plugin = tmp_path / ".opencode" / "plugins" / "secfoo.ts"
     plugin.parent.mkdir(parents=True)
     plugin.write_text("const RECIPE_MAP", encoding="utf-8")
