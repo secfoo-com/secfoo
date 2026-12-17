@@ -83,23 +83,73 @@ def _cline_hooks_dir(project_dir: Path, scope: str, home_dir: Path | None) -> Pa
     return project_dir / ".clinerules" / "hooks"
 
 
+_CLINE_MARKER = "# secfoo-managed cline hook"
+
+
+def _parse_cline_recipes(content: str) -> list[str] | None:
+    """Return recipe ids from a secfoo-managed Cline hook script, or None if user-owned."""
+    if _CLINE_MARKER not in content.splitlines()[:3]:
+        return None
+    recipes: list[str] = []
+    prefix = "secfoo hook "
+    suffix = " --host cline"
+    for line in content.splitlines():
+        if prefix in line and suffix in line:
+            after = line.split(prefix, 1)[1]
+            rid = after.split(suffix, 1)[0].strip()
+            if rid and rid not in recipes:
+                recipes.append(rid)
+    return recipes
+
+
+def _render_cline_script(recipes: list[str]) -> str:
+    lines = [
+        "#!/usr/bin/env sh",
+        _CLINE_MARKER,
+        "payload=$(cat)",
+        'last=""',
+    ]
+    for rid in recipes:
+        cmd = _hook_command(rid, "cline")
+        lines.extend([
+            f'out=$(printf "%s" "$payload" | {cmd}) || exit $?',
+            'case "$out" in *\'"cancel":true\'*|*\'"cancel": true\'*) printf "%s\\n" "$out"; exit 0 ;; esac',
+            '[ -n "$out" ] && last="$out"',
+        ])
+    lines.append('[ -n "$last" ] && printf "%s\\n" "$last"')
+    return "\n".join(lines) + "\n"
+
+
 def _disable_kiro_or_cline(
     recipe_id: str, host: str, *, project_dir: Path, scope: str, home_dir: Path | None, dry_run: bool
 ) -> AutomationChange:
     if host == "kiro":
-        candidates = [_kiro_hooks_dir(project_dir, scope, home_dir) / f"secfoo-{recipe_id}.json"]
-    else:
-        cline_dir = _cline_hooks_dir(project_dir, scope, home_dir)
-        candidates = [cline_dir / event for event in _CLINE_EVENTS]
-    cmd = _hook_command(recipe_id, host)
+        path = _kiro_hooks_dir(project_dir, scope, home_dir) / f"secfoo-{recipe_id}.json"
+        if not path.is_file():
+            return AutomationChange(recipe_id, host, path, False, dry_run, "unchanged")
+        if _hook_command(recipe_id, host) not in path.read_text(encoding="utf-8", errors="replace"):
+            return AutomationChange(recipe_id, host, path, False, dry_run, "unchanged")
+        if not dry_run:
+            path.unlink()
+        return AutomationChange(recipe_id, host, path, True, dry_run, "disabled")
+
+    cline_dir = _cline_hooks_dir(project_dir, scope, home_dir)
+    candidates = [cline_dir / event for event in _CLINE_EVENTS]
     for path in candidates:
         if not path.is_file():
             continue
-        # Only remove a file secfoo wrote for this recipe, never a user's own hook.
-        if cmd not in path.read_text(encoding="utf-8", errors="replace"):
+        existing = path.read_text(encoding="utf-8", errors="replace")
+        recipes = _parse_cline_recipes(existing)
+        # Never modify or delete a user-written hook script.
+        if recipes is None or recipe_id not in recipes:
             continue
+        remaining = [rid for rid in recipes if rid != recipe_id]
         if not dry_run:
-            path.unlink()
+            if remaining:
+                path.write_text(_render_cline_script(remaining), encoding="utf-8")
+                path.chmod(0o755)
+            else:
+                path.unlink()
         return AutomationChange(recipe_id, host, path, True, dry_run, "disabled")
     return AutomationChange(recipe_id, host, candidates[0], False, dry_run, "unchanged")
 
@@ -427,19 +477,24 @@ def enable_recipe(
         cfg_path = _cline_hooks_dir(project_dir, scope, home_dir) / event_name
         if cfg_path.is_file():
             existing = cfg_path.read_text(encoding="utf-8", errors="replace")
-            if cmd in existing:
+            recipes_in_file = _parse_cline_recipes(existing)
+            if recipes_in_file is None:
+                # Cline runs one script per event: never overwrite a hook the user wrote.
+                return AutomationChange(
+                    recipe_id,
+                    host,
+                    cfg_path,
+                    False,
+                    dry_run,
+                    "skipped",
+                    note=f"{cfg_path} already exists and is not a secfoo hook; add `{cmd}` to it yourself.",
+                )
+            if recipe_id in recipes_in_file:
                 return AutomationChange(recipe_id, host, cfg_path, False, dry_run, "unchanged")
-            # Cline runs one script per event: never overwrite a hook the user wrote.
-            return AutomationChange(
-                recipe_id,
-                host,
-                cfg_path,
-                False,
-                dry_run,
-                "skipped",
-                note=f"{cfg_path} already exists and is not a secfoo hook; add `{cmd}` to it yourself.",
-            )
-        script = f"#!/usr/bin/env sh\nexec {cmd}\n"
+            updated_recipes = [*recipes_in_file, recipe_id]
+        else:
+            updated_recipes = [recipe_id]
+        script = _render_cline_script(updated_recipes)
         if not dry_run:
             cfg_path.parent.mkdir(parents=True, exist_ok=True)
             cfg_path.write_text(script, encoding="utf-8")

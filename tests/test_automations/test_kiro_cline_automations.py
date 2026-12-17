@@ -115,6 +115,40 @@ def test_cline_never_overwrites_or_deletes_a_users_own_hook(tmp_path: Path) -> N
     assert own.is_file()
 
 
+def test_cline_multiple_recipes_per_event_enable_and_disable(tmp_path: Path) -> None:
+    first = enable_recipe("commit-guard", host="cline", project_dir=tmp_path)
+    assert first.action == "enabled"
+
+    # Enable a second recipe (using a user recipe on the same PreToolUse event).
+    recipes_dir = tmp_path / "recipes"
+    recipes_dir.mkdir()
+    (recipes_dir / "second-guard.toml").write_text(
+        'id = "second-guard"\nversion = 1\ndescription = "Second pre-shell guard"\n'
+        'events = ["pre_shell"]\nskills = ["sast"]\n',
+        encoding="utf-8",
+    )
+    second = enable_recipe("second-guard", host="cline", project_dir=tmp_path, user_recipes_dir=recipes_dir)
+    assert second.action == "enabled"
+    assert second.config_path == first.config_path
+
+    content = first.config_path.read_text(encoding="utf-8")
+    assert "secfoo hook commit-guard --host cline" in content
+    assert "secfoo hook second-guard --host cline" in content
+
+    # Disabling first leaves second active.
+    dis1 = disable_recipe("commit-guard", host="cline", project_dir=tmp_path)
+    assert dis1.action == "disabled"
+    assert first.config_path.is_file()
+    remaining = first.config_path.read_text(encoding="utf-8")
+    assert "secfoo hook commit-guard --host cline" not in remaining
+    assert "secfoo hook second-guard --host cline" in remaining
+
+    # Disabling last removes the file.
+    dis2 = disable_recipe("second-guard", host="cline", project_dir=tmp_path)
+    assert dis2.action == "disabled"
+    assert not first.config_path.exists()
+
+
 def test_debounce_state_lives_in_the_secfoo_store_not_the_project(tmp_path: Path, monkeypatch) -> None:
     store = tmp_path / "store"
     project = tmp_path / "proj"
