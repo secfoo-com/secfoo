@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from secfoo.automations.hosts.adapters import parse_for_host, render_for_host
 from secfoo.automations.hosts.base import HookResult
@@ -125,3 +130,148 @@ def test_debounce_state_lives_in_the_secfoo_store_not_the_project(tmp_path: Path
     assert should_run_debounced("file.py", now=101.0) is False
     assert not (project / ".secfoo").exists()
     assert any((store / "hook-debounce").iterdir())
+
+
+def test_cline_enables_multiple_recipes_and_disables_one_without_removing_the_other(tmp_path: Path) -> None:
+    first = enable_recipe("commit-guard", host="cline", project_dir=tmp_path)
+    second = enable_recipe("pr-security-review", host="cline", project_dir=tmp_path)
+
+    assert first.action == "enabled"
+    assert first.changed is True
+    assert second.action == "enabled"
+    assert second.changed is True
+    assert second.config_path == first.config_path
+
+    hook_path = first.config_path
+    content = hook_path.read_text(encoding="utf-8")
+    assert "secfoo hook commit-guard --host cline" in content
+    assert "secfoo hook pr-security-review --host cline" in content
+
+    again = enable_recipe("pr-security-review", host="cline", project_dir=tmp_path)
+    assert again.action == "unchanged"
+    assert again.changed is False
+
+    dry = disable_recipe("commit-guard", host="cline", project_dir=tmp_path, dry_run=True)
+    assert dry.action == "disabled"
+    assert "secfoo hook commit-guard --host cline" in hook_path.read_text(encoding="utf-8")
+
+    removed_one = disable_recipe("commit-guard", host="cline", project_dir=tmp_path)
+    assert removed_one.action == "disabled"
+    assert hook_path.is_file()
+    remaining_text = hook_path.read_text(encoding="utf-8")
+    assert "secfoo hook commit-guard --host cline" not in remaining_text
+    assert "secfoo hook pr-security-review --host cline" in remaining_text
+    assert status_automations(tmp_path) == [
+        {"host": "cline", "event": "PreToolUse", "path": str(hook_path)}
+    ]
+
+    removed_last = disable_recipe("pr-security-review", host="cline", project_dir=tmp_path)
+    assert removed_last.action == "disabled"
+    assert not hook_path.exists()
+    assert status_automations(tmp_path) == []
+
+
+def test_cline_upgrades_legacy_single_recipe_hook(tmp_path: Path) -> None:
+    hook_path = tmp_path / ".clinerules" / "hooks" / "PreToolUse"
+    hook_path.parent.mkdir(parents=True)
+    hook_path.write_text("#!/usr/bin/env sh\nexec secfoo hook commit-guard --host cline\n", encoding="utf-8")
+
+    change = enable_recipe("pr-security-review", host="cline", project_dir=tmp_path)
+    assert change.action == "enabled"
+    text = hook_path.read_text(encoding="utf-8")
+    assert "secfoo hook commit-guard --host cline" in text
+    assert "secfoo hook pr-security-review --host cline" in text
+
+
+def test_cline_never_modifies_user_script_even_if_it_calls_secfoo(tmp_path: Path) -> None:
+    own = tmp_path / ".clinerules" / "hooks" / "PreToolUse"
+    own.parent.mkdir(parents=True)
+    original = "#!/bin/sh\nmy-own-linter\nsecfoo hook commit-guard --host cline\n"
+    own.write_text(original, encoding="utf-8", newline="\n")
+
+    change = enable_recipe("pr-security-review", host="cline", project_dir=tmp_path)
+    assert change.action == "skipped"
+    assert own.read_text(encoding="utf-8") == original
+
+    unchanged = disable_recipe("commit-guard", host="cline", project_dir=tmp_path)
+    assert unchanged.action == "unchanged"
+    assert own.is_file()
+    assert own.read_text(encoding="utf-8") == original
+
+
+def _find_posix_sh() -> str | None:
+    sh = shutil.which("sh")
+    if sh:
+        return sh
+    git_sh = Path(r"C:\Program Files\Git\bin\sh.exe")
+    if os.name == "nt" and git_sh.is_file():
+        return str(git_sh)
+    return None
+
+
+def test_cline_multi_recipe_script_runs_all_and_denies_if_any_denies(tmp_path: Path) -> None:
+    sh = _find_posix_sh()
+    if not sh:
+        pytest.skip("POSIX sh not available")
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    enable_recipe("commit-guard", host="cline", project_dir=proj)
+    hook_path = enable_recipe("pr-security-review", host="cline", project_dir=proj).config_path
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    resp_dir = tmp_path / "responses"
+    resp_dir.mkdir()
+    calls_log = tmp_path / "calls.log"
+    stdin_log = tmp_path / "stdin.log"
+
+    # Use forward-slash paths inside the sh shim so Git Bash on Windows resolves them cleanly.
+    fake_secfoo = bin_dir / "secfoo"
+    fake_secfoo.write_text(
+        "\n".join(
+            [
+                "#!/usr/bin/env sh",
+                'recipe="$2"',
+                'payload=$(cat)',
+                f'printf \'%s\\n\' "$recipe" >> "{calls_log.as_posix()}"',
+                f'printf \'%s\\n\' "$payload" >> "{stdin_log.as_posix()}"',
+                f'cat "{resp_dir.as_posix()}/$recipe"',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    fake_secfoo.chmod(0o755)
+
+    env = os.environ.copy()
+    env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+    payload = '{"hookName":"PreToolUse","preToolUse":{"toolName":"execute_command","parameters":{"command":"git push"}}}'
+
+    # Case 1: first recipe allows, second denies -> both run and output is deny.
+    (resp_dir / "commit-guard").write_text('{"cancel": false}\n', encoding="utf-8", newline="\n")
+    (resp_dir / "pr-security-review").write_text(
+        '{"cancel": true, "errorMessage": "high severity finding"}\n', encoding="utf-8", newline="\n"
+    )
+    res1 = subprocess.run([sh, str(hook_path)], input=payload, text=True, capture_output=True, env=env, check=True)
+    assert json.loads(res1.stdout) == {"cancel": True, "errorMessage": "high severity finding"}
+    assert calls_log.read_text(encoding="utf-8").splitlines() == ["commit-guard", "pr-security-review"]
+    assert stdin_log.read_text(encoding="utf-8").splitlines() == [payload, payload]
+
+    # Case 2: first recipe denies -> short-circuits immediately on deny.
+    calls_log.write_text("", encoding="utf-8")
+    (resp_dir / "commit-guard").write_text(
+        '{"cancel": true, "errorMessage": "secret detected"}\n', encoding="utf-8", newline="\n"
+    )
+    (resp_dir / "pr-security-review").write_text('{"cancel": false}\n', encoding="utf-8", newline="\n")
+    res2 = subprocess.run([sh, str(hook_path)], input=payload, text=True, capture_output=True, env=env, check=True)
+    assert json.loads(res2.stdout) == {"cancel": True, "errorMessage": "secret detected"}
+    assert calls_log.read_text(encoding="utf-8").splitlines() == ["commit-guard"]
+
+    # Case 3: both allow -> both run and output allows.
+    calls_log.write_text("", encoding="utf-8")
+    (resp_dir / "commit-guard").write_text('{"cancel": false}\n', encoding="utf-8", newline="\n")
+    res3 = subprocess.run([sh, str(hook_path)], input=payload, text=True, capture_output=True, env=env, check=True)
+    assert json.loads(res3.stdout) == {"cancel": False}
+    assert calls_log.read_text(encoding="utf-8").splitlines() == ["commit-guard", "pr-security-review"]
