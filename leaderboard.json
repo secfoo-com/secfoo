@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-17T20:10:35Z",
+  "generated_at": "2026-12-17T22:01:33Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -958,6 +958,42 @@
       "level": null
     },
     {
+      "login": "vashisht-k",
+      "points": 9,
+      "counts": {
+        "hard": 0,
+        "medium": 1,
+        "low": 1
+      },
+      "merged_prs": 2,
+      "awards": [
+        {
+          "pr": 370,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/370",
+          "issue": 351,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/351",
+          "issue_title": "`secfoo automations enable/disable` has no `--scope`: user-level and local hooks can't be set from the CLI",
+          "contributor": "vashisht-k",
+          "merged_at": "2026-12-17T20:41:04Z",
+          "difficulty": "low",
+          "points": 3
+        },
+        {
+          "pr": 374,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/374",
+          "issue": 343,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/343",
+          "issue_title": "commit-guard misses chained commands: `git add -A && git commit`, `cd x && git commit`, `git -C dir commit`",
+          "contributor": "vashisht-k",
+          "merged_at": "2026-12-17T20:49:49Z",
+          "difficulty": "medium",
+          "points": 6
+        }
+      ],
+      "rank": 12,
+      "level": null
+    },
+    {
       "login": "AdithKB",
       "points": 6,
       "counts": {
@@ -979,7 +1015,7 @@
           "points": 6
         }
       ],
-      "rank": 12,
+      "rank": 13,
       "level": null
     },
     {
@@ -1004,7 +1040,7 @@
           "points": 6
         }
       ],
-      "rank": 13,
+      "rank": 14,
       "level": null
     },
     {
@@ -1029,7 +1065,32 @@
           "points": 6
         }
       ],
-      "rank": 14,
+      "rank": 15,
+      "level": null
+    },
+    {
+      "login": "inanitynoupcase",
+      "points": 6,
+      "counts": {
+        "hard": 0,
+        "medium": 1,
+        "low": 0
+      },
+      "merged_prs": 1,
+      "awards": [
+        {
+          "pr": 365,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/365",
+          "issue": 361,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/361",
+          "issue_title": "Windows CI: field harness python-fastapi recipe misses the vulnerable call (1 false negative)",
+          "contributor": "inanitynoupcase",
+          "merged_at": "2026-12-17T20:23:43Z",
+          "difficulty": "medium",
+          "points": 6
+        }
+      ],
+      "rank": 16,
       "level": null
     },
     {
@@ -1054,7 +1115,7 @@
           "points": 3
         }
       ],
-      "rank": 15,
+      "rank": 17,
       "level": null
     },
     {
@@ -1079,7 +1140,7 @@
           "points": 3
         }
       ],
-      "rank": 16,
+      "rank": 18,
       "level": null
     },
     {
@@ -1104,7 +1165,7 @@
           "points": 3
         }
       ],
-      "rank": 17,
+      "rank": 19,
       "level": null
     },
     {
@@ -1129,7 +1190,32 @@
           "points": 3
         }
       ],
-      "rank": 18,
+      "rank": 20,
+      "level": null
+    },
+    {
+      "login": "exitliqllm",
+      "points": 3,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 1
+      },
+      "merged_prs": 1,
+      "awards": [
+        {
+          "pr": 369,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/369",
+          "issue": 350,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/350",
+          "issue_title": "automations CLI output: `list` drops the event names, `status` doesn't say which recipe, OpenCode re-enable isn't idempotent",
+          "contributor": "exitliqllm",
+          "merged_at": "2026-12-17T20:33:57Z",
+          "difficulty": "low",
+          "points": 3
+        }
+      ],
+      "rank": 21,
       "level": null
     },
     {
@@ -1154,7 +1240,7 @@
           "points": 3
         }
       ],
-      "rank": 19,
+      "rank": 22,
       "level": null
     },
     {
@@ -1179,7 +1265,7 @@
           "points": 3
         }
       ],
-      "rank": 20,
+      "rank": 23,
       "level": null
     },
     {
@@ -1204,7 +1290,7 @@
           "points": 3
         }
       ],
-      "rank": 21,
+      "rank": 24,
       "level": null
     },
     {
@@ -1229,7 +1315,7 @@
           "points": 3
         }
       ],
-      "rank": 22,
+      "rank": 25,
       "level": null
     },
     {
@@ -1254,7 +1340,7 @@
           "points": 3
         }
       ],
-      "rank": 23,
+      "rank": 26,
       "level": null
     },
     {
@@ -1267,7 +1353,7 @@
       },
       "merged_prs": 9,
       "awards": [],
-      "rank": 24,
+      "rank": 27,
       "level": null
     },
     {
@@ -1280,7 +1366,7 @@
       },
       "merged_prs": 8,
       "awards": [],
-      "rank": 25,
+      "rank": 28,
       "level": null
     },
     {
@@ -1293,7 +1379,7 @@
       },
       "merged_prs": 7,
       "awards": [],
-      "rank": 26,
+      "rank": 29,
       "level": null
     },
     {
@@ -1306,7 +1392,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 27,
+      "rank": 30,
       "level": null
     },
     {
@@ -1319,7 +1405,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 28,
+      "rank": 31,
       "level": null
     },
     {
@@ -1332,7 +1418,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 29,
+      "rank": 32,
       "level": null
     },
     {
@@ -1345,7 +1431,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 30,
+      "rank": 33,
       "level": null
     },
     {
@@ -1358,7 +1444,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 31,
+      "rank": 34,
       "level": null
     },
     {
@@ -1371,11 +1457,55 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 32,
+      "rank": 35,
       "level": null
     }
   ],
   "awards": [
+    {
+      "pr": 374,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/374",
+      "issue": 343,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/343",
+      "issue_title": "commit-guard misses chained commands: `git add -A && git commit`, `cd x && git commit`, `git -C dir commit`",
+      "contributor": "vashisht-k",
+      "merged_at": "2026-12-17T20:49:49Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 370,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/370",
+      "issue": 351,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/351",
+      "issue_title": "`secfoo automations enable/disable` has no `--scope`: user-level and local hooks can't be set from the CLI",
+      "contributor": "vashisht-k",
+      "merged_at": "2026-12-17T20:41:04Z",
+      "difficulty": "low",
+      "points": 3
+    },
+    {
+      "pr": 369,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/369",
+      "issue": 350,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/350",
+      "issue_title": "automations CLI output: `list` drops the event names, `status` doesn't say which recipe, OpenCode re-enable isn't idempotent",
+      "contributor": "exitliqllm",
+      "merged_at": "2026-12-17T20:33:57Z",
+      "difficulty": "low",
+      "points": 3
+    },
+    {
+      "pr": 365,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/365",
+      "issue": 361,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/361",
+      "issue_title": "Windows CI: field harness python-fastapi recipe misses the vulnerable call (1 false negative)",
+      "contributor": "inanitynoupcase",
+      "merged_at": "2026-12-17T20:23:43Z",
+      "difficulty": "medium",
+      "points": 6
+    },
     {
       "pr": 371,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/371",
