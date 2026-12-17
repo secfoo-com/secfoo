@@ -8,8 +8,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
@@ -19,6 +22,8 @@ from field.run import (
     REPO_ROOT,
     AdvisoryVerdict,
     Scorecard,
+    _terminate_server,
+    _wait_for_post_traffic_flush,
     diff_verdicts,
     discover_recipes,
     format_scorecard,
@@ -27,6 +32,7 @@ from field.run import (
 from field.run import (
     main as field_main,
 )
+from secfoo.runtime.conformance.kit import FakeSensor
 
 
 class TestFieldHarnessDiscovery(unittest.TestCase):
@@ -168,6 +174,87 @@ class TestFieldHarnessEndToEnd(unittest.TestCase):
         dirs = json.loads(proc.stdout)
         self.assertIn("field/python-fastapi", dirs)
         self.assertIn("field/node-http", dirs)
+
+
+class TestFieldHarnessWindowsFlushAndShutdown(unittest.TestCase):
+    def test_wait_for_post_traffic_flush_ignores_stale_sessions_and_accepts_python_or_node(self) -> None:
+        t0 = datetime(2026, 12, 17, 12, 0, 1, tzinfo=timezone.utc)
+        sensor = mock.Mock()
+        sensor.lines = [
+            "not-json",
+            json.dumps({"type": "session", "id": "s1", "ended_at": "2026-12-17T12:00:00.500000+00:00"}),
+        ]
+        self.assertFalse(_wait_for_post_traffic_flush(sensor, t0, timeout_s=0.04, poll_s=0.01))
+
+        # Python session with ended_at >= t0 arrives after a brief delay.
+        def append_later() -> None:
+            sensor.lines.append(
+                json.dumps({"type": "session", "id": "s1", "ended_at": "2026-12-17T12:00:01.050000+00:00"}),
+            )
+
+        timer = threading.Timer(0.02, append_later)
+        timer.start()
+        try:
+            self.assertTrue(_wait_for_post_traffic_flush(sensor, t0, timeout_s=1.0, poll_s=0.01))
+        finally:
+            timer.join(timeout=1.0)
+
+        # Node session with Z-suffixed last_seen >= t0.
+        node_sensor = mock.Mock()
+        node_sensor.lines = [
+            json.dumps({"type": "session", "id": "n1", "last_seen": "2026-12-17T12:00:02.000Z"}),
+        ]
+        self.assertTrue(_wait_for_post_traffic_flush(node_sensor, t0, timeout_s=0.2, poll_s=0.01))
+
+    def test_terminate_server_windows_prefers_ctrl_break_then_falls_back(self) -> None:
+        proc = mock.Mock()
+        proc.stdout = mock.Mock()
+        proc.stderr = mock.Mock()
+        with mock.patch("field.run.os.name", "nt"), mock.patch("field.run.signal.CTRL_BREAK_EVENT", 21, create=True):
+            _terminate_server(proc)
+        proc.send_signal.assert_called_once_with(21)
+        proc.wait.assert_called_once_with(timeout=3)
+        proc.terminate.assert_not_called()
+        proc.stdout.close.assert_called_once()
+        proc.stderr.close.assert_called_once()
+
+        # Fallback when CTRL_BREAK_EVENT raises OSError and terminate times out.
+        proc2 = mock.Mock()
+        proc2.stdout = None
+        proc2.stderr = None
+        proc2.send_signal.side_effect = OSError("no console")
+        proc2.wait.side_effect = [subprocess.TimeoutExpired("cmd", 5), None]
+        with mock.patch("field.run.os.name", "nt"), mock.patch("field.run.signal.CTRL_BREAK_EVENT", 21, create=True):
+            _terminate_server(proc2)
+        proc2.terminate.assert_called_once()
+        proc2.kill.assert_called_once()
+
+        # POSIX path skips CTRL_BREAK_EVENT and terminates cleanly.
+        proc3 = mock.Mock()
+        proc3.stdout = None
+        proc3.stderr = None
+        with mock.patch("field.run.os.name", "posix"):
+            _terminate_server(proc3)
+        proc3.send_signal.assert_not_called()
+        proc3.terminate.assert_called_once()
+        proc3.wait.assert_called_once_with(timeout=5)
+
+    def test_fake_sensor_drain_joins_reader_threads(self) -> None:
+        sensor = FakeSensor()
+        finished = threading.Event()
+
+        def slow_reader() -> None:
+            threading.Event().wait(0.03)
+            finished.set()
+
+        t = threading.Thread(target=slow_reader, daemon=True)
+        t.start()
+        sensor._readers.append(t)
+        try:
+            sensor.drain(timeout=1.0)
+            self.assertTrue(finished.is_set())
+        finally:
+            sensor.close()
 
 
 if __name__ == "__main__":

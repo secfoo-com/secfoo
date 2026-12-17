@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import socket
 import subprocess  # nosec B404 -- runs recipe-defined test/serve/traffic commands
 import sys
@@ -19,6 +20,7 @@ import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass
 from dataclasses import field as dc_field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -274,6 +276,72 @@ def diff_verdicts(
     return correct, false_positives, false_negatives
 
 
+def _parse_iso_utc(raw: Any) -> datetime | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    normalized = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+
+
+def _has_post_traffic_session(lines: list[str], after: datetime) -> bool:
+    for raw in lines:
+        try:
+            msg = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(msg, dict) or msg.get("type") != "session":
+            continue
+        ts = _parse_iso_utc(msg.get("ended_at") or msg.get("last_seen"))
+        if ts is not None and ts >= after:
+            return True
+    return False
+
+
+def _wait_for_post_traffic_flush(
+    sensor: FakeSensor,
+    traffic_done_at: datetime,
+    *,
+    timeout_s: float = 5.0,
+    poll_s: float = 0.05,
+) -> bool:
+    """Wait until FakeSensor receives a session event written at or after `traffic_done_at`."""
+    deadline = time.monotonic() + max(0.0, timeout_s)
+    while True:
+        if _has_post_traffic_session(list(sensor.lines), traffic_done_at):
+            # Allow trailing hit lines from the same batch to finish appending.
+            time.sleep(0.15)
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(poll_s)
+
+
+def _terminate_server(proc: subprocess.Popen[str]) -> None:
+    """Shut down the test server, allowing clean atexit flushes on Windows when possible."""
+    try:
+        if os.name == "nt":
+            try:
+                proc.send_signal(signal.CTRL_BREAK_EVENT)
+                proc.wait(timeout=3)
+                return
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+    finally:
+        for stream in (proc.stdout, proc.stderr):
+            if stream is not None:
+                stream.close()
+
+
 def _run_server_and_traffic(
     *,
     serve_cmd: list[str],
@@ -281,9 +349,13 @@ def _run_server_and_traffic(
     health_path: str,
     recipe_dir: Path,
     env: dict[str, str],
+    sensor: FakeSensor | None = None,
 ) -> list[float]:
     port = _free_port()
     cmd = _expand_tokens(serve_cmd, port=port, recipe_dir=recipe_dir)
+    popen_kwargs: dict[str, Any] = {}
+    if os.name == "nt":
+        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     proc = subprocess.Popen(  # nosec B603 -- recipe-defined server command
         cmd,
         cwd=str(recipe_dir),
@@ -291,20 +363,19 @@ def _run_server_and_traffic(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        **popen_kwargs,
     )
     try:
         _wait_ready(f"http://127.0.0.1:{port}{health_path}")
         latencies = _run_traffic(traffic_cmd, recipe_dir=recipe_dir, port=port)
-        # Allow a brief flush window for periodic probe flushes before shutdown.
-        time.sleep(0.35)
+        if sensor is not None:
+            traffic_done_at = datetime.now(timezone.utc)
+            _wait_for_post_traffic_flush(sensor, traffic_done_at)
+        else:
+            time.sleep(0.1)
         return latencies
     finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=5)
+        _terminate_server(proc)
 
 
 def run_recipe(recipe_dir: Path) -> Scorecard:
@@ -376,6 +447,7 @@ def run_recipe(recipe_dir: Path) -> Scorecard:
             health_path=str(manifest.get("health_path", "/health")),
             recipe_dir=recipe_dir,
             env=probed_env,
+            sensor=sensor,
         )
 
         b_p50 = _percentile(base_latencies, 50)
@@ -394,6 +466,7 @@ def run_recipe(recipe_dir: Path) -> Scorecard:
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError) as exc:  # pragma: no cover - surfaced in scorecard
         error_msg = str(exc)
     finally:
+        sensor.drain()
         sensor.close()
 
     hit_counts, routes_by_symbol, loaded_packages, proto_errors = _parse_events(sensor.lines)
