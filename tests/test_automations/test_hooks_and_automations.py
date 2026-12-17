@@ -515,3 +515,288 @@ def test_dedup_lock_respects_secfoo_home_env(tmp_path: Path):
     assert proc.returncode == 0, proc.stderr
     locks = list((custom_home / "hook-dedup").glob("*.lock"))
     assert len(locks) == 1
+
+
+def test_dedup_replays_cached_deny_within_ttl(tmp_path: Path):
+    claude_stdin = (FIXTURES / "claude" / "v1" / "pre_shell.json").read_text(encoding="utf-8")
+    calls: list[str] = []
+
+    def failing_scan(_recipe, _event, _files) -> DelegateOutcome:
+        calls.append("ran")
+        return DelegateOutcome(passed=False, findings_count=1, summary="AWS key found")
+
+    dedup_dir = tmp_path / "dedup"
+    out1, code1, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=claude_stdin,
+        env={},
+        dedup_dir=dedup_dir,
+        delegate_fn=failing_scan,
+    )
+    assert code1 == 0
+    assert json.loads(out1)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert len(calls) == 1
+
+    # Retrying the identical command within the TTL replays the cached deny without re-scanning.
+    out2, code2, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=claude_stdin,
+        env={},
+        dedup_dir=dedup_dir,
+        delegate_fn=failing_scan,
+    )
+    assert code2 == 0
+    assert len(calls) == 1
+    parsed2 = json.loads(out2)
+    assert parsed2["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "AWS key found" in parsed2["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_dedup_rescans_when_staged_diff_changes(tmp_path: Path):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "t"]):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+    target = repo / "app.py"
+    target.write_text('API_KEY = "AKIA1234567890123456"\n', encoding="utf-8")
+    subprocess.run(["git", "add", "app.py"], cwd=repo, check=True, capture_output=True)
+
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -m add"},
+            "cwd": str(repo),
+            "session_id": "s-diff-change",
+        }
+    )
+    calls: list[str] = []
+
+    def scan_by_content(_recipe, _event, _files) -> DelegateOutcome:
+        calls.append("ran")
+        if "AKIA" in target.read_text(encoding="utf-8"):
+            return DelegateOutcome(passed=False, findings_count=1, summary="secret in staged diff")
+        return DelegateOutcome(passed=True, summary="clean")
+
+    dedup_dir = tmp_path / "dedup"
+    out1, _, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=dedup_dir,
+        delegate_fn=scan_by_content,
+    )
+    assert json.loads(out1)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert len(calls) == 1
+
+    # Fix the secret in the same file and re-stage: same filename + same command must get a fresh scan.
+    target.write_text("API_KEY = os.environ['API_KEY']\n", encoding="utf-8")
+    subprocess.run(["git", "add", "app.py"], cwd=repo, check=True, capture_output=True)
+
+    out2, code2, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=dedup_dir,
+        delegate_fn=scan_by_content,
+    )
+    assert code2 == 0
+    assert len(calls) == 2
+    assert out2 == ""
+
+
+def test_dedup_in_flight_lock_waits_for_result_or_fails_closed_for_blocking_recipes(tmp_path: Path):
+    import threading
+
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -m test"},
+            "cwd": str(tmp_path),
+            "session_id": "s-inflight",
+        }
+    )
+    dedup_dir = tmp_path / "dedup"
+    started = threading.Event()
+    release = threading.Event()
+    calls: list[str] = []
+    results: list[tuple[str, int, str | None]] = []
+
+    def slow_deny(_recipe, _event, _files) -> DelegateOutcome:
+        calls.append("ran")
+        started.set()
+        release.wait(timeout=5)
+        return DelegateOutcome(passed=False, findings_count=1, summary="secret found")
+
+    # Case A: second caller arrives while first is in flight and receives its deny once it finishes.
+    t1 = threading.Thread(
+        target=lambda: results.append(
+            execute_hook(
+                "commit-guard",
+                declared_host="claude",
+                stdin_text=stdin,
+                env={},
+                dedup_dir=dedup_dir,
+                delegate_fn=slow_deny,
+            )
+        )
+    )
+    t1.start()
+    assert started.wait(timeout=2)
+
+    t2_box: list[tuple[str, int, str | None]] = []
+    t2 = threading.Thread(
+        target=lambda: t2_box.append(
+            execute_hook(
+                "commit-guard",
+                declared_host="claude",
+                stdin_text=stdin,
+                env={},
+                dedup_dir=dedup_dir,
+                delegate_fn=slow_deny,
+                dedup_wait_seconds=2.0,
+            )
+        )
+    )
+    t2.start()
+    time.sleep(0.1)
+    release.set()
+    t1.join(timeout=2)
+    t2.join(timeout=2)
+
+    assert len(calls) == 1
+    assert len(t2_box) == 1
+    assert json.loads(t2_box[0][0])["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    # Case B: blocking recipe still in flight past wait budget fails closed with deny.
+    dedup_blocked = tmp_path / "dedup-blocked"
+    started2 = threading.Event()
+    release2 = threading.Event()
+
+    def stuck_scan(_recipe, _event, _files) -> DelegateOutcome:
+        started2.set()
+        release2.wait(timeout=5)
+        return DelegateOutcome(passed=True)
+
+    t3 = threading.Thread(
+        target=lambda: execute_hook(
+            "commit-guard",
+            declared_host="claude",
+            stdin_text=stdin,
+            env={},
+            dedup_dir=dedup_blocked,
+            delegate_fn=stuck_scan,
+        )
+    )
+    t3.start()
+    assert started2.wait(timeout=2)
+    try:
+        out_busy, code_busy, _ = execute_hook(
+            "commit-guard",
+            declared_host="claude",
+            stdin_text=stdin,
+            env={},
+            dedup_dir=dedup_blocked,
+            delegate_fn=stuck_scan,
+            dedup_wait_seconds=0.05,
+        )
+        assert code_busy == 0
+        parsed_busy = json.loads(out_busy)
+        assert parsed_busy["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert "already in progress" in parsed_busy["hookSpecificOutput"]["permissionDecisionReason"]
+
+        # Case C: non-blocking recipe in flight past wait budget warns instead of denying.
+        user_recipes = tmp_path / "user-recipes"
+        user_recipes.mkdir()
+        (user_recipes / "advisory-guard.toml").write_text(
+            'id = "advisory-guard"\nversion = 1\nevents = ["pre_shell"]\nblocking = false\nskills = ["sast"]\n',
+            encoding="utf-8",
+        )
+        dedup_warn = tmp_path / "dedup-warn"
+        started3 = threading.Event()
+        release3 = threading.Event()
+
+        def stuck_advisory(_recipe, _event, _files) -> DelegateOutcome:
+            started3.set()
+            release3.wait(timeout=5)
+            return DelegateOutcome(passed=True)
+
+        t4 = threading.Thread(
+            target=lambda: execute_hook(
+                "advisory-guard",
+                declared_host="claude",
+                stdin_text=stdin,
+                env={},
+                user_recipes_dir=user_recipes,
+                dedup_dir=dedup_warn,
+                delegate_fn=stuck_advisory,
+            )
+        )
+        t4.start()
+        assert started3.wait(timeout=2)
+        try:
+            out_adv, code_adv, _ = execute_hook(
+                "advisory-guard",
+                declared_host="claude",
+                stdin_text=stdin,
+                env={},
+                user_recipes_dir=user_recipes,
+                dedup_dir=dedup_warn,
+                delegate_fn=stuck_advisory,
+                dedup_wait_seconds=0.05,
+            )
+            assert code_adv == 0
+            assert "already in progress" in json.loads(out_adv)["systemMessage"]
+        finally:
+            release3.set()
+            t4.join(timeout=2)
+    finally:
+        release2.set()
+        t3.join(timeout=2)
+
+
+def test_dedup_expired_lock_triggers_fresh_scan(tmp_path: Path):
+    import os
+
+    claude_stdin = (FIXTURES / "claude" / "v1" / "pre_shell.json").read_text(encoding="utf-8")
+    calls: list[str] = []
+
+    def scan(_recipe, _event, _files) -> DelegateOutcome:
+        calls.append("ran")
+        return DelegateOutcome(passed=False, findings_count=1, summary="secret found")
+
+    dedup_dir = tmp_path / "dedup"
+    execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=claude_stdin,
+        env={},
+        dedup_dir=dedup_dir,
+        delegate_fn=scan,
+    )
+    assert len(calls) == 1
+
+    # Age the lock past the TTL so the next invocation runs a fresh scan.
+    locks = list(dedup_dir.glob("*.lock"))
+    assert len(locks) == 1
+    expired = time.time() - 60.0
+    os.utime(locks[0], (expired, expired))
+
+    out2, _, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=claude_stdin,
+        env={},
+        dedup_dir=dedup_dir,
+        delegate_fn=scan,
+    )
+    assert len(calls) == 2
+    assert json.loads(out2)["hookSpecificOutput"]["permissionDecision"] == "deny"

@@ -64,32 +64,190 @@ def _staged_files(cwd: str) -> list[str]:
     return []
 
 
-def _claim_dedup_lock(
+def _staged_diff_bytes(cwd: str) -> bytes | None:
+    try:
+        proc = subprocess.run(  # nosec B603 B607 -- fixed git argv, no shell
+            ["git", "diff", "--cached", "--no-ext-diff", "--binary"],
+            cwd=cwd or None,
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return proc.stdout
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.debug("git diff --cached skipped: %s", exc)
+    return None
+
+
+def _compute_diff_hash(cwd: str, changed_files: list[str], command: str, *, scope: str) -> str:
+    """Hash scope, command, changed paths, and file/diff contents for dedup keys."""
+    hasher = hashlib.sha256()
+    hasher.update(scope.encode("utf-8", errors="replace"))
+    hasher.update(b"\0")
+    hasher.update(command.encode("utf-8", errors="replace"))
+    hasher.update(b"\0")
+    for path in sorted(changed_files):
+        hasher.update(path.encode("utf-8", errors="replace"))
+        hasher.update(b"\0")
+
+    if scope == "staged":
+        diff_bytes = _staged_diff_bytes(cwd)
+        if diff_bytes is not None:
+            hasher.update(b"staged\0")
+            hasher.update(diff_bytes)
+    else:
+        base = Path(cwd or ".")
+        for raw in sorted(changed_files):
+            candidate = Path(raw)
+            if not candidate.is_absolute():
+                candidate = base / candidate
+            try:
+                if candidate.is_file():
+                    hasher.update(raw.encode("utf-8", errors="replace"))
+                    hasher.update(b"\0")
+                    hasher.update(candidate.read_bytes())
+                    hasher.update(b"\0")
+            except OSError:
+                continue
+
+    return hasher.hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class _DedupSlot:
+    acquired: bool
+    lock_file: Path
+    result_file: Path
+    token: str
+    started_at: float
+
+
+def _acquire_dedup_slot(
     dedup_dir: Path,
     *,
     recipe_id: str,
     session_ref: str,
     diff_hash: str,
     ttl_seconds: float = DEDUP_TTL_SECONDS,
-) -> bool:
-    """Return True if this invocation owns the dedup slot, False if duplicate."""
-    dedup_dir.mkdir(parents=True, exist_ok=True)
+) -> _DedupSlot:
+    """Acquire the dedup slot atomically, or return the active slot held by another run."""
     digest = hashlib.sha256(f"{recipe_id}\0{session_ref}\0{diff_hash}".encode()).hexdigest()[:24]
     lock_file = dedup_dir / f"{digest}.lock"
-    now = time.time()
-    if lock_file.exists():
-        try:
-            age = now - lock_file.stat().st_mtime
-            if age < ttl_seconds:
-                return False
-        except OSError as exc:
-            # Fail-open if another process removed the lock concurrently.
-            logger.debug("dedup stat ignored: %s", exc)
+    result_file = dedup_dir / f"{digest}.result.json"
+    token = uuid.uuid4().hex
     try:
-        lock_file.write_text(f"{now}\n", encoding="utf-8")
+        dedup_dir.mkdir(parents=True, exist_ok=True)
     except OSError:
-        return True
-    return True
+        return _DedupSlot(True, lock_file, result_file, token, time.time())
+
+    for _ in range(2):
+        now = time.time()
+        try:
+            fd = os.open(lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            try:
+                st = lock_file.stat()
+            except OSError:
+                continue
+            if (now - st.st_mtime) >= ttl_seconds:
+                result_file.unlink(missing_ok=True)
+                lock_file.unlink(missing_ok=True)
+                continue
+            existing_token = ""
+            try:
+                raw = lock_file.read_text(encoding="utf-8", errors="replace")
+                loaded = json.loads(raw)
+                if isinstance(loaded, dict) and isinstance(loaded.get("token"), str):
+                    existing_token = loaded["token"]
+            except (OSError, json.JSONDecodeError):
+                pass
+            return _DedupSlot(False, lock_file, result_file, existing_token, st.st_mtime)
+        except OSError:
+            return _DedupSlot(True, lock_file, result_file, token, now)
+
+        try:
+            payload = json.dumps({"token": token, "started_at": now, "pid": os.getpid()})
+            os.write(fd, payload.encode("utf-8"))
+        finally:
+            os.close(fd)
+        result_file.unlink(missing_ok=True)
+        return _DedupSlot(True, lock_file, result_file, token, now)
+
+    return _DedupSlot(False, lock_file, result_file, "", time.time())
+
+
+def _store_dedup_result(slot: _DedupSlot, result: HookResult) -> None:
+    """Persist the completed HookResult atomically next to its lock file."""
+    payload = {
+        "token": slot.token,
+        "decision": result.decision,
+        "event": result.event,
+        "reason": result.reason,
+        "message": result.message,
+        "findings_count": result.findings_count,
+        "backgrounded": result.backgrounded,
+        "run_id": result.run_id,
+    }
+    tmp = slot.result_file.with_name(f".{slot.result_file.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        os.replace(tmp, slot.result_file)
+        os.utime(slot.lock_file, None)
+    except OSError as exc:
+        logger.debug("dedup result write skipped: %s", exc)
+        tmp.unlink(missing_ok=True)
+
+
+def _read_dedup_result(slot: _DedupSlot) -> HookResult | None:
+    if not slot.result_file.is_file():
+        return None
+    try:
+        data = json.loads(slot.result_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    stored_token = data.get("token")
+    if slot.token and isinstance(stored_token, str) and stored_token != slot.token:
+        return None
+    return HookResult(
+        decision=str(data.get("decision") or "allow"),
+        event=str(data.get("event") or "pre_shell"),
+        reason=str(data.get("reason") or ""),
+        message=str(data.get("message") or ""),
+        backgrounded=bool(data.get("backgrounded", False)),
+        run_id=data.get("run_id") if isinstance(data.get("run_id"), str) else None,
+        findings_count=int(data.get("findings_count") or 0),
+    )
+
+
+def _wait_for_dedup_result(
+    slot: _DedupSlot,
+    *,
+    ttl_seconds: float,
+    wait_seconds: float,
+) -> HookResult | None:
+    cached = _read_dedup_result(slot)
+    if cached is not None:
+        return cached
+    deadline = time.monotonic() + max(0.0, wait_seconds)
+    while time.monotonic() < deadline:
+        cached = _read_dedup_result(slot)
+        if cached is not None:
+            return cached
+        try:
+            if not slot.lock_file.exists():
+                return None
+            if (time.time() - slot.lock_file.stat().st_mtime) >= ttl_seconds:
+                return None
+        except OSError:
+            return None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(0.05, remaining))
+    return _read_dedup_result(slot)
 
 
 def _severity_trips_fail_on(outcome: Any, fail_on: str) -> tuple[bool, int]:
@@ -404,6 +562,8 @@ def execute_hook(
     mcp_configured: bool = False,
     delegate_fn: Callable[[Recipe, HookEvent, list[str]], DelegateOutcome] | None = None,
     agent_override: str | None = None,
+    dedup_ttl_seconds: float = DEDUP_TTL_SECONDS,
+    dedup_wait_seconds: float | None = None,
 ) -> tuple[str, int, str | None]:
     """Execute one hook invocation. Fail-open: never crashes the host on internal error.
 
@@ -453,74 +613,113 @@ def execute_hook(
         # 4. Scope changed files & deduplicate across multiple host configs
         cwd = event.workspace_roots[0] if event.workspace_roots else "."
         changed = _staged_files(cwd) if recipe.scope == "staged" else list(event.edited_paths)
-        diff_hash = hashlib.sha256("\n".join(sorted(changed) + [event.command]).encode()).hexdigest()[:16]
+        diff_hash = _compute_diff_hash(cwd, changed, event.command, scope=recipe.scope)
         active_dedup_dir = _default_dedup_dir() if dedup_dir is None else dedup_dir
-        if not _claim_dedup_lock(
+        session_ref = event.session_id or "default"
+        slot = _acquire_dedup_slot(
             active_dedup_dir,
             recipe_id=recipe.id,
-            session_ref=event.session_id or "default",
+            session_ref=session_ref,
             diff_hash=diff_hash,
-        ):
-            out, code = render_for_host(effective_host, HookResult(decision="allow", event=event.event))
-            return out, code, warning
-
-        # 5. Mode selection: host (when MCP configured) vs delegate
-        if recipe.default_mode == "host" and mcp_configured:
-            run_id = uuid.uuid4().hex[:12]
-            skills_str = ", ".join(recipe.skills)
-            msg = (
-                f"Run secfoo skills ({skills_str}) on {len(changed)} file(s) "
-                f"and call submit_report (run_id={run_id})."
-            )
-            out, code = render_for_host(
-                effective_host,
-                HookResult(decision="warn", event=event.event, message=msg, run_id=run_id),
-            )
-            return out, code, warning
-
-        resolved_agent = _resolve_hook_agent(recipe, agent_override)
-        budget = float(recipe.budget_seconds)
-        if delegate_fn is not None:
-            outcome, timed_out = _run_callable_with_budget(
-                delegate_fn, recipe, event, changed, budget_seconds=budget
-            )
-            if timed_out:
-                _spawn_background_scan(recipe, cwd, changed, agent_id=resolved_agent)
-        else:
-            outcome, timed_out = _run_subprocess_with_budget(
-                recipe, cwd, changed, agent_id=resolved_agent, budget_seconds=budget
-            )
-
-        if timed_out or outcome is None:
-            msg = (
-                f"secfoo recipe '{recipe.id}' exceeded {recipe.budget_seconds}s budget; "
-                "continuing in background."
-            )
-            out, code = render_for_host(
-                effective_host,
-                HookResult(decision="warn", event=event.event, message=msg, backgrounded=True),
-            )
-            return out, code, warning
-
-        if not outcome.passed:
-            decision = "warn" if outcome.incomplete else ("deny" if recipe.blocking else "warn")
-            out, code = render_for_host(
-                effective_host,
-                HookResult(
-                    decision=decision,
-                    event=event.event,
-                    reason=outcome.summary or f"secfoo recipe {recipe.id!r} found {outcome.findings_count} issue(s)",
-                    message=outcome.summary,
-                    findings_count=outcome.findings_count,
-                ),
-            )
-            return out, code, warning
-
-        out, code = render_for_host(
-            effective_host,
-            HookResult(decision="allow", event=event.event, message=outcome.summary),
+            ttl_seconds=dedup_ttl_seconds,
         )
-        return out, code, warning
+        if not slot.acquired:
+            wait_s = min(float(recipe.budget_seconds), dedup_ttl_seconds) if dedup_wait_seconds is None else dedup_wait_seconds
+            cached = _wait_for_dedup_result(slot, ttl_seconds=dedup_ttl_seconds, wait_seconds=wait_s)
+            if cached is not None:
+                out, code = render_for_host(effective_host, cached)
+                return out, code, warning
+
+            still_active = False
+            try:
+                if slot.lock_file.exists():
+                    still_active = (time.time() - slot.lock_file.stat().st_mtime) < dedup_ttl_seconds
+            except OSError:
+                still_active = False
+
+            if not still_active:
+                slot = _acquire_dedup_slot(
+                    active_dedup_dir,
+                    recipe_id=recipe.id,
+                    session_ref=session_ref,
+                    diff_hash=diff_hash,
+                    ttl_seconds=dedup_ttl_seconds,
+                )
+            if not slot.acquired:
+                cached = _read_dedup_result(slot)
+                if cached is not None:
+                    out, code = render_for_host(effective_host, cached)
+                    return out, code, warning
+                if recipe.blocking:
+                    msg = f"secfoo recipe '{recipe.id}' scan is already in progress; retry once it completes."
+                    out, code = render_for_host(
+                        effective_host,
+                        HookResult(decision="deny", event=event.event, reason=msg, message=msg),
+                    )
+                    return out, code, warning
+                msg = f"secfoo recipe '{recipe.id}' scan is already in progress."
+                out, code = render_for_host(
+                    effective_host,
+                    HookResult(decision="warn", event=event.event, message=msg),
+                )
+                return out, code, warning
+
+        stored = False
+
+        def _finish(result: HookResult) -> tuple[str, int, str | None]:
+            nonlocal stored
+            _store_dedup_result(slot, result)
+            stored = True
+            out, code = render_for_host(effective_host, result)
+            return out, code, warning
+
+        try:
+            # 5. Mode selection: host (when MCP configured) vs delegate
+            if recipe.default_mode == "host" and mcp_configured:
+                run_id = uuid.uuid4().hex[:12]
+                skills_str = ", ".join(recipe.skills)
+                msg = (
+                    f"Run secfoo skills ({skills_str}) on {len(changed)} file(s) "
+                    f"and call submit_report (run_id={run_id})."
+                )
+                return _finish(HookResult(decision="warn", event=event.event, message=msg, run_id=run_id))
+
+            resolved_agent = _resolve_hook_agent(recipe, agent_override)
+            budget = float(recipe.budget_seconds)
+            if delegate_fn is not None:
+                outcome, timed_out = _run_callable_with_budget(
+                    delegate_fn, recipe, event, changed, budget_seconds=budget
+                )
+                if timed_out:
+                    _spawn_background_scan(recipe, cwd, changed, agent_id=resolved_agent)
+            else:
+                outcome, timed_out = _run_subprocess_with_budget(
+                    recipe, cwd, changed, agent_id=resolved_agent, budget_seconds=budget
+                )
+
+            if timed_out or outcome is None:
+                msg = (
+                    f"secfoo recipe '{recipe.id}' exceeded {recipe.budget_seconds}s budget; "
+                    "continuing in background."
+                )
+                return _finish(HookResult(decision="warn", event=event.event, message=msg, backgrounded=True))
+
+            if not outcome.passed:
+                decision = "warn" if outcome.incomplete else ("deny" if recipe.blocking else "warn")
+                return _finish(
+                    HookResult(
+                        decision=decision,
+                        event=event.event,
+                        reason=outcome.summary or f"secfoo recipe {recipe.id!r} found {outcome.findings_count} issue(s)",
+                        message=outcome.summary,
+                        findings_count=outcome.findings_count,
+                    )
+                )
+
+            return _finish(HookResult(decision="allow", event=event.event, message=outcome.summary))
+        finally:
+            if not stored:
+                slot.lock_file.unlink(missing_ok=True)
     except Exception as exc:  # noqa: BLE001 -- fail-open by contract
         print(f"[secfoo hook] fail-open error: {exc}", file=sys.stderr)
         return "", 0, str(exc)
