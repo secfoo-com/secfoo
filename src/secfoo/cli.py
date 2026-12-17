@@ -60,7 +60,7 @@ from secfoo.storage.repository import RunRepository
 from secfoo.targets.diff import ChangedScopeError, load_changed_files
 from secfoo.targets.resolver import TargetResolutionError, resolve_target
 
-app = typer.Typer(name="secfoo", help="AI security review CLI: SAST, secret scanning, SCA, threat modeling and architecture review.")
+app = typer.Typer(name="secfoo", help="Open-source cybersecurity digital worker: an AI security engineer for design review, threat modeling, SAST, SCA and secret scanning.")
 mcp_app = typer.Typer(name="mcp", help="Manage MCP servers configured in ~/.secfoo/config.toml.")
 config_app = typer.Typer(name="config", help="Manage ~/.secfoo/config.toml.")
 assessment_app = typer.Typer(name="assessment", help="Manage assessment case files.")
@@ -106,7 +106,7 @@ def _root(
         typer.Option("--version", "-V", is_eager=True, callback=_show_version, help="Show the installed version and exit."),
     ] = False,
 ) -> None:
-    """AI security review CLI: SAST, secret scanning, SCA, threat modeling and architecture review."""
+    """Open-source cybersecurity digital worker: an AI security engineer for design review, threat modeling, SAST, SCA and secret scanning."""
 
 
 @app.command()
