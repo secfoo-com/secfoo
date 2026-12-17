@@ -100,7 +100,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: secfoo-${{ matrix.name }}
+          name: binary-${{ matrix.name }}
           path: out/*
           if-no-files-found: error
 
@@ -115,8 +115,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
-          # Only the binaries: the Docker job also uploads a build-record artifact.
-          pattern: secfoo-*
+          # Only the binaries. The Docker job also uploads a build-record artifact
+          # named "secfoo-com.secfoo.<id>.dockerbuild", which "secfoo-*" matched
+          # (it was attached to the v0.3.3 release), hence the binary- prefix.
+          pattern: binary-*
       - name: Flatten artifacts and compute checksums
         run: |
           mkdir -p release
