@@ -38,6 +38,35 @@ def test_builtin_recipes_load_and_never_from_repo(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("git commit -m x", True),
+        ("git add -A && git commit -m x", True),
+        ("cd sub && git commit -m x", True),
+        ("git -C . commit -m x", True),
+        ("git --git-dir=/tmp/repo.git -c user.name=a commit -m x", True),
+        ("GIT_AUTHOR_NAME=x git commit -m x", True),
+        ("cd sub\ngit push origin main", True),
+        ('echo "git commit"', False),
+        ("git commit-tree HEAD^{tree} -m x", False),
+        ("ls -la", False),
+    ],
+)
+def test_commit_guard_matches_chained_and_prefixed_commands(
+    tmp_path: Path, command: str, expected: bool
+) -> None:
+    recipes = load_recipes(user_dir=tmp_path / "empty-user")
+    assert recipes["commit-guard"].matches_shell(command) is expected
+
+
+def test_resolve_shell_cwd_for_cd_and_git_minus_c(tmp_path: Path) -> None:
+    recipes = load_recipes(user_dir=tmp_path / "empty-user")
+    recipe = recipes["commit-guard"]
+    assert Path(recipe.resolve_shell_cwd("cd sub && git commit -m x", str(tmp_path))) == tmp_path / "sub"
+    assert Path(recipe.resolve_shell_cwd("git -C nested commit -m x", str(tmp_path))) == tmp_path / "nested"
+
+
+@pytest.mark.parametrize(
     ("host", "fixture_rel", "expected_key"),
     [
         ("claude", "claude/v1/pre_shell.json", "hookSpecificOutput"),
