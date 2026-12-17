@@ -234,6 +234,18 @@ def _write_changed_files_list(changed_files: list[str], cwd: str, work_dir: Path
     return list_path
 
 
+def _secfoo_command() -> list[str]:
+    """argv prefix that re-runs this secfoo installation.
+
+    A PyInstaller build (npm package, standalone binary) is itself the CLI,
+    and its `sys.executable` cannot take `-m`. Everywhere else, run the
+    package under the current interpreter so the scan uses the same install.
+    """
+    if getattr(sys, "frozen", False):
+        return [sys.executable]
+    return [sys.executable, "-m", "secfoo"]
+
+
 def _build_detached_run_argv(
     recipe: Recipe,
     cwd: str,
@@ -243,9 +255,7 @@ def _build_detached_run_argv(
     work_dir: Path,
 ) -> list[str]:
     argv = [
-        sys.executable,
-        "-m",
-        "secfoo",
+        *_secfoo_command(),
         "run",
         "--target",
         cwd or ".",
