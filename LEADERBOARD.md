@@ -1,6 +1,6 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-12-17 13:05:04 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-12-17 20:10:24 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
@@ -16,16 +16,20 @@ _Updated 2026-12-17 13:05:04 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 8 | [@oliarmak-web](https://github.com/oliarmak-web) | **16** | — | 1 | 1 | 0 | 2 |
 | 9 | [@dbdefault](https://github.com/dbdefault) | **12** | — | 0 | 1 | 2 | 3 |
 | 10 | [@Shruti070107](https://github.com/Shruti070107) | **10** | — | 1 | 0 | 0 | 3 |
-| 11 | [@AdithKB](https://github.com/AdithKB) | **6** | — | 0 | 1 | 0 | 4 |
-| 12 | [@saryeljaramany](https://github.com/saryeljaramany) | **6** | — | 0 | 1 | 0 | 2 |
-| 13 | [@Arush-Banerjee](https://github.com/Arush-Banerjee) | **6** | — | 0 | 1 | 0 | 1 |
-| 14 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 9 |
-| 15 | [@AyhamJo7](https://github.com/AyhamJo7) | **3** | — | 0 | 0 | 1 | 1 |
-| 16 | [@cnYui](https://github.com/cnYui) | **3** | — | 0 | 0 | 1 | 1 |
-| 17 | [@niharika3715](https://github.com/niharika3715) | **3** | — | 0 | 0 | 1 | 1 |
-| 18 | [@onetwothird](https://github.com/onetwothird) | **3** | — | 0 | 0 | 1 | 1 |
+| 11 | [@hedigrrr1](https://github.com/hedigrrr1) | **9** | — | 0 | 1 | 1 | 2 |
+| 12 | [@AdithKB](https://github.com/AdithKB) | **6** | — | 0 | 1 | 0 | 4 |
+| 13 | [@saryeljaramany](https://github.com/saryeljaramany) | **6** | — | 0 | 1 | 0 | 2 |
+| 14 | [@Arush-Banerjee](https://github.com/Arush-Banerjee) | **6** | — | 0 | 1 | 0 | 1 |
+| 15 | [@vsn411](https://github.com/vsn411) | **3** | — | 0 | 0 | 1 | 43 |
+| 16 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 10 |
+| 17 | [@AyhamJo7](https://github.com/AyhamJo7) | **3** | — | 0 | 0 | 1 | 1 |
+| 18 | [@cnYui](https://github.com/cnYui) | **3** | — | 0 | 0 | 1 | 1 |
+| 19 | [@JuanMCanchala](https://github.com/JuanMCanchala) | **3** | — | 0 | 0 | 1 | 1 |
+| 20 | [@Kidkender](https://github.com/Kidkender) | **3** | — | 0 | 0 | 1 | 1 |
+| 21 | [@niharika3715](https://github.com/niharika3715) | **3** | — | 0 | 0 | 1 | 1 |
+| 22 | [@onetwothird](https://github.com/onetwothird) | **3** | — | 0 | 0 | 1 | 1 |
 
-Merged PRs but no scored issues yet: [@vsn411](https://github.com/vsn411), [@Varunpoojari](https://github.com/Varunpoojari), [@AmirNCI](https://github.com/AmirNCI), [@Manoj7ar](https://github.com/Manoj7ar), [@deba310984](https://github.com/deba310984), [@geet038](https://github.com/geet038), [@goul4rt](https://github.com/goul4rt), [@hemanthexe](https://github.com/hemanthexe), [@Melwinjoel20](https://github.com/Melwinjoel20), [@Theankitmishra](https://github.com/Theankitmishra).
+Merged PRs but no scored issues yet: [@Varunpoojari](https://github.com/Varunpoojari), [@Manoj7ar](https://github.com/Manoj7ar), [@AmirNCI](https://github.com/AmirNCI), [@deba310984](https://github.com/deba310984), [@geet038](https://github.com/geet038), [@goul4rt](https://github.com/goul4rt), [@hemanthexe](https://github.com/hemanthexe), [@Melwinjoel20](https://github.com/Melwinjoel20), [@Theankitmishra](https://github.com/Theankitmishra).
 
 ## How points work
 
@@ -49,6 +53,11 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-12-17 | [@JuanMCanchala](https://github.com/JuanMCanchala) | [#368](https://github.com/secfoo-com/secfoo/pull/368) | [#348](https://github.com/secfoo-com/secfoo/issues/348) Codex: `secret-on-edit` never scans, because edits arrive as `apply_patch` with the patch text, not a file path | low | +3 |
+| 2026-12-17 | [@vsn411](https://github.com/vsn411) | [#366](https://github.com/secfoo-com/secfoo/pull/366) | [#341](https://github.com/secfoo-com/secfoo/issues/341) Automations never block anything: `secfoo hook` spawns `python -m secfoo`, which doesn't exist | low | +3 |
+| 2026-12-17 | [@Kidkender](https://github.com/Kidkender) | [#362](https://github.com/secfoo-com/secfoo/pull/362) | [#360](https://github.com/secfoo-com/secfoo/issues/360) Cloud Run sensor manifest: `metadata.name: {app_name}` is unquoted YAML | low | +3 |
+| 2026-12-17 | [@hedigrrr1](https://github.com/hedigrrr1) | [#357](https://github.com/secfoo-com/secfoo/pull/357) | [#346](https://github.com/secfoo-com/secfoo/issues/346) Explicit `--host` is overridden by payload sniffing: Codex, Devin, Droid and Kiro hooks are treated as Claude | medium | +6 |
+| 2026-12-17 | [@hedigrrr1](https://github.com/hedigrrr1) | [#356](https://github.com/secfoo-com/secfoo/pull/356) | [#352](https://github.com/secfoo-com/secfoo/issues/352) Hook dedup locks ignore `SECFOO_HOME` and always go to `~/.secfoo/hook-dedup` | low | +3 |
 | 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#301](https://github.com/secfoo-com/secfoo/pull/301) | [#251](https://github.com/secfoo-com/secfoo/issues/251) Automations for Kiro and Cline: file-save and tool hooks | medium | +6 |
 | 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#300](https://github.com/secfoo-com/secfoo/pull/300) | [#250](https://github.com/secfoo-com/secfoo/issues/250) Automations for OpenCode: a thin TS plugin that calls secfoo hook | medium | +6 |
 | 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#299](https://github.com/secfoo-com/secfoo/pull/299) | [#249](https://github.com/secfoo-com/secfoo/issues/249) Automations for Factory Droid: Claude-compatible hooks, with a recursion guard for droid exec | medium | +6 |
@@ -69,11 +78,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#280](https://github.com/secfoo-com/secfoo/pull/280) | [#67](https://github.com/secfoo-com/secfoo/issues/67) Standalone runtime sensor (`secfoo sensor`) as sidecar or host daemon | hard | +10 |
 | 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#282](https://github.com/secfoo-com/secfoo/pull/282) | [#74](https://github.com/secfoo-com/secfoo/issues/74) JVM probe (`-javaagent`): Java, Kotlin, Scala | hard | +10 |
 | 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#279](https://github.com/secfoo-com/secfoo/pull/279) | [#75](https://github.com/secfoo-com/secfoo/issues/75) .NET probe: startup hook + CLR profiler | hard | +10 |
-| 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#284](https://github.com/secfoo-com/secfoo/pull/284) | [#124](https://github.com/secfoo-com/secfoo/issues/124) MCP for every CLI agent: `secfoo mcp sync` for Codex, Copilot, OpenCode, Droid and Devin, and per-run scoping where the CLI allows it | medium | +6 |
-| 2026-12-05 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#271](https://github.com/secfoo-com/secfoo/pull/271) | [#76](https://github.com/secfoo-com/secfoo/issues/76) Go, Rust and native binaries: inventory from build metadata, hits via uprobes | hard | +10 |
-| 2026-12-05 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#231](https://github.com/secfoo-com/secfoo/pull/231) | [#226](https://github.com/secfoo-com/secfoo/issues/226) Cursor plugin: Secfoo in the Cursor Marketplace and an Add-to-Cursor install link, local or with an API key | medium | +6 |
-| 2026-12-05 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#230](https://github.com/secfoo-com/secfoo/pull/230) | [#225](https://github.com/secfoo-com/secfoo/issues/225) Claude plugin: install Secfoo from the Claude Code marketplace (plus Desktop extension and claude.ai connector), local or with an API key | medium | +6 |
-| 2026-12-05 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#261](https://github.com/secfoo-com/secfoo/pull/261) | [#77](https://github.com/secfoo-com/secfoo/issues/77) Ruby probe (TracePoint): Rails, Sinatra, Rack | hard | +10 |
 
 ## Needs a difficulty label
 

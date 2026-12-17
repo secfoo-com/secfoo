@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-17T13:05:04Z",
+  "generated_at": "2026-12-17T20:10:24Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -922,6 +922,42 @@
       "level": null
     },
     {
+      "login": "hedigrrr1",
+      "points": 9,
+      "counts": {
+        "hard": 0,
+        "medium": 1,
+        "low": 1
+      },
+      "merged_prs": 2,
+      "awards": [
+        {
+          "pr": 356,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/356",
+          "issue": 352,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/352",
+          "issue_title": "Hook dedup locks ignore `SECFOO_HOME` and always go to `~/.secfoo/hook-dedup`",
+          "contributor": "hedigrrr1",
+          "merged_at": "2026-12-17T13:24:45Z",
+          "difficulty": "low",
+          "points": 3
+        },
+        {
+          "pr": 357,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/357",
+          "issue": 346,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/346",
+          "issue_title": "Explicit `--host` is overridden by payload sniffing: Codex, Devin, Droid and Kiro hooks are treated as Claude",
+          "contributor": "hedigrrr1",
+          "merged_at": "2026-12-17T13:33:23Z",
+          "difficulty": "medium",
+          "points": 6
+        }
+      ],
+      "rank": 11,
+      "level": null
+    },
+    {
       "login": "AdithKB",
       "points": 6,
       "counts": {
@@ -943,7 +979,7 @@
           "points": 6
         }
       ],
-      "rank": 11,
+      "rank": 12,
       "level": null
     },
     {
@@ -968,7 +1004,7 @@
           "points": 6
         }
       ],
-      "rank": 12,
+      "rank": 13,
       "level": null
     },
     {
@@ -993,7 +1029,32 @@
           "points": 6
         }
       ],
-      "rank": 13,
+      "rank": 14,
+      "level": null
+    },
+    {
+      "login": "vsn411",
+      "points": 3,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 1
+      },
+      "merged_prs": 43,
+      "awards": [
+        {
+          "pr": 366,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/366",
+          "issue": 341,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/341",
+          "issue_title": "Automations never block anything: `secfoo hook` spawns `python -m secfoo`, which doesn't exist",
+          "contributor": "vsn411",
+          "merged_at": "2026-12-17T14:43:16Z",
+          "difficulty": "low",
+          "points": 3
+        }
+      ],
+      "rank": 15,
       "level": null
     },
     {
@@ -1004,7 +1065,7 @@
         "medium": 0,
         "low": 1
       },
-      "merged_prs": 9,
+      "merged_prs": 10,
       "awards": [
         {
           "pr": 182,
@@ -1018,7 +1079,7 @@
           "points": 3
         }
       ],
-      "rank": 14,
+      "rank": 16,
       "level": null
     },
     {
@@ -1043,7 +1104,7 @@
           "points": 3
         }
       ],
-      "rank": 15,
+      "rank": 17,
       "level": null
     },
     {
@@ -1068,7 +1129,57 @@
           "points": 3
         }
       ],
-      "rank": 16,
+      "rank": 18,
+      "level": null
+    },
+    {
+      "login": "JuanMCanchala",
+      "points": 3,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 1
+      },
+      "merged_prs": 1,
+      "awards": [
+        {
+          "pr": 368,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/368",
+          "issue": 348,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/348",
+          "issue_title": "Codex: `secret-on-edit` never scans, because edits arrive as `apply_patch` with the patch text, not a file path",
+          "contributor": "JuanMCanchala",
+          "merged_at": "2026-12-17T20:02:30Z",
+          "difficulty": "low",
+          "points": 3
+        }
+      ],
+      "rank": 19,
+      "level": null
+    },
+    {
+      "login": "Kidkender",
+      "points": 3,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 1
+      },
+      "merged_prs": 1,
+      "awards": [
+        {
+          "pr": 362,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/362",
+          "issue": 360,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/360",
+          "issue_title": "Cloud Run sensor manifest: `metadata.name: {app_name}` is unquoted YAML",
+          "contributor": "Kidkender",
+          "merged_at": "2026-12-17T14:16:08Z",
+          "difficulty": "low",
+          "points": 3
+        }
+      ],
+      "rank": 20,
       "level": null
     },
     {
@@ -1093,7 +1204,7 @@
           "points": 3
         }
       ],
-      "rank": 17,
+      "rank": 21,
       "level": null
     },
     {
@@ -1118,20 +1229,7 @@
           "points": 3
         }
       ],
-      "rank": 18,
-      "level": null
-    },
-    {
-      "login": "vsn411",
-      "points": 0,
-      "counts": {
-        "hard": 0,
-        "medium": 0,
-        "low": 0
-      },
-      "merged_prs": 39,
-      "awards": [],
-      "rank": 19,
+      "rank": 22,
       "level": null
     },
     {
@@ -1144,7 +1242,20 @@
       },
       "merged_prs": 9,
       "awards": [],
-      "rank": 20,
+      "rank": 23,
+      "level": null
+    },
+    {
+      "login": "Manoj7ar",
+      "points": 0,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 8,
+      "awards": [],
+      "rank": 24,
       "level": null
     },
     {
@@ -1157,20 +1268,7 @@
       },
       "merged_prs": 7,
       "awards": [],
-      "rank": 21,
-      "level": null
-    },
-    {
-      "login": "Manoj7ar",
-      "points": 0,
-      "counts": {
-        "hard": 0,
-        "medium": 0,
-        "low": 0
-      },
-      "merged_prs": 6,
-      "awards": [],
-      "rank": 22,
+      "rank": 25,
       "level": null
     },
     {
@@ -1183,7 +1281,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 23,
+      "rank": 26,
       "level": null
     },
     {
@@ -1196,7 +1294,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 24,
+      "rank": 27,
       "level": null
     },
     {
@@ -1209,7 +1307,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 25,
+      "rank": 28,
       "level": null
     },
     {
@@ -1222,7 +1320,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 26,
+      "rank": 29,
       "level": null
     },
     {
@@ -1235,7 +1333,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 27,
+      "rank": 30,
       "level": null
     },
     {
@@ -1248,11 +1346,66 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 28,
+      "rank": 31,
       "level": null
     }
   ],
   "awards": [
+    {
+      "pr": 368,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/368",
+      "issue": 348,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/348",
+      "issue_title": "Codex: `secret-on-edit` never scans, because edits arrive as `apply_patch` with the patch text, not a file path",
+      "contributor": "JuanMCanchala",
+      "merged_at": "2026-12-17T20:02:30Z",
+      "difficulty": "low",
+      "points": 3
+    },
+    {
+      "pr": 366,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/366",
+      "issue": 341,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/341",
+      "issue_title": "Automations never block anything: `secfoo hook` spawns `python -m secfoo`, which doesn't exist",
+      "contributor": "vsn411",
+      "merged_at": "2026-12-17T14:43:16Z",
+      "difficulty": "low",
+      "points": 3
+    },
+    {
+      "pr": 362,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/362",
+      "issue": 360,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/360",
+      "issue_title": "Cloud Run sensor manifest: `metadata.name: {app_name}` is unquoted YAML",
+      "contributor": "Kidkender",
+      "merged_at": "2026-12-17T14:16:08Z",
+      "difficulty": "low",
+      "points": 3
+    },
+    {
+      "pr": 357,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/357",
+      "issue": 346,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/346",
+      "issue_title": "Explicit `--host` is overridden by payload sniffing: Codex, Devin, Droid and Kiro hooks are treated as Claude",
+      "contributor": "hedigrrr1",
+      "merged_at": "2026-12-17T13:33:23Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 356,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/356",
+      "issue": 352,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/352",
+      "issue_title": "Hook dedup locks ignore `SECFOO_HOME` and always go to `~/.secfoo/hook-dedup`",
+      "contributor": "hedigrrr1",
+      "merged_at": "2026-12-17T13:24:45Z",
+      "difficulty": "low",
+      "points": 3
+    },
     {
       "pr": 301,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/301",
