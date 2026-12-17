@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-17T20:10:24Z",
+  "generated_at": "2026-12-17T20:10:35Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -1133,6 +1133,31 @@
       "level": null
     },
     {
+      "login": "jastudilloi",
+      "points": 3,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 1
+      },
+      "merged_prs": 1,
+      "awards": [
+        {
+          "pr": 371,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/371",
+          "issue": 349,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/349",
+          "issue_title": "Cline: enabling a second recipe on the same event is refused, and secfoo's own script is called \"not a secfoo hook\"",
+          "contributor": "jastudilloi",
+          "merged_at": "2026-12-17T20:10:33Z",
+          "difficulty": "low",
+          "points": 3
+        }
+      ],
+      "rank": 19,
+      "level": null
+    },
+    {
       "login": "JuanMCanchala",
       "points": 3,
       "counts": {
@@ -1154,7 +1179,7 @@
           "points": 3
         }
       ],
-      "rank": 19,
+      "rank": 20,
       "level": null
     },
     {
@@ -1179,7 +1204,7 @@
           "points": 3
         }
       ],
-      "rank": 20,
+      "rank": 21,
       "level": null
     },
     {
@@ -1204,7 +1229,7 @@
           "points": 3
         }
       ],
-      "rank": 21,
+      "rank": 22,
       "level": null
     },
     {
@@ -1229,7 +1254,7 @@
           "points": 3
         }
       ],
-      "rank": 22,
+      "rank": 23,
       "level": null
     },
     {
@@ -1242,7 +1267,7 @@
       },
       "merged_prs": 9,
       "awards": [],
-      "rank": 23,
+      "rank": 24,
       "level": null
     },
     {
@@ -1255,7 +1280,7 @@
       },
       "merged_prs": 8,
       "awards": [],
-      "rank": 24,
+      "rank": 25,
       "level": null
     },
     {
@@ -1268,7 +1293,7 @@
       },
       "merged_prs": 7,
       "awards": [],
-      "rank": 25,
+      "rank": 26,
       "level": null
     },
     {
@@ -1281,7 +1306,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 26,
+      "rank": 27,
       "level": null
     },
     {
@@ -1294,7 +1319,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 27,
+      "rank": 28,
       "level": null
     },
     {
@@ -1307,7 +1332,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 28,
+      "rank": 29,
       "level": null
     },
     {
@@ -1320,7 +1345,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 29,
+      "rank": 30,
       "level": null
     },
     {
@@ -1333,7 +1358,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 30,
+      "rank": 31,
       "level": null
     },
     {
@@ -1346,11 +1371,22 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 31,
+      "rank": 32,
       "level": null
     }
   ],
   "awards": [
+    {
+      "pr": 371,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/371",
+      "issue": 349,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/349",
+      "issue_title": "Cline: enabling a second recipe on the same event is refused, and secfoo's own script is called \"not a secfoo hook\"",
+      "contributor": "jastudilloi",
+      "merged_at": "2026-12-17T20:10:33Z",
+      "difficulty": "low",
+      "points": 3
+    },
     {
       "pr": 368,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/368",
