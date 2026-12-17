@@ -452,6 +452,8 @@ def execute_hook(
 
         # 4. Scope changed files & deduplicate across multiple host configs
         cwd = event.workspace_roots[0] if event.workspace_roots else "."
+        if event.event == "pre_shell":
+            cwd = recipe.resolve_shell_cwd(event.command, base_cwd=cwd)
         changed = _staged_files(cwd) if recipe.scope == "staged" else list(event.edited_paths)
         diff_hash = hashlib.sha256("\n".join(sorted(changed) + [event.command]).encode()).hexdigest()[:16]
         active_dedup_dir = _default_dedup_dir() if dedup_dir is None else dedup_dir
