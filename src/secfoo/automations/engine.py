@@ -64,6 +64,28 @@ def _staged_files(cwd: str) -> list[str]:
     return []
 
 
+def _outgoing_files(cwd: str) -> list[str]:
+    """Return files changed between the upstream/base ref and HEAD."""
+    for base in ("@{upstream}", "origin/main", "origin/master"):
+        try:
+            proc = subprocess.run(  # nosec B603 B607 -- fixed git argv, no shell
+                ["git", "diff", "--name-only", "-z", f"{base}...HEAD"],
+                cwd=cwd or None,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+                check=False,
+            )
+            if proc.returncode == 0:
+                return [name for name in proc.stdout.split("\0") if name]
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            logger.debug("git diff %s...HEAD skipped: %s", base, exc)
+            return []
+    return []
+
+
 def _claim_dedup_lock(
     dedup_dir: Path,
     *,
@@ -454,7 +476,12 @@ def execute_hook(
         cwd = event.workspace_roots[0] if event.workspace_roots else "."
         if event.event == "pre_shell":
             cwd = recipe.resolve_shell_cwd(event.command, base_cwd=cwd)
-        changed = _staged_files(cwd) if recipe.scope == "staged" else list(event.edited_paths)
+        if recipe.scope == "staged":
+            changed = _staged_files(cwd)
+        elif event.event == "pre_shell" and not event.edited_paths:
+            changed = _outgoing_files(cwd)
+        else:
+            changed = list(event.edited_paths)
         diff_hash = hashlib.sha256("\n".join(sorted(changed) + [event.command]).encode()).hexdigest()[:16]
         active_dedup_dir = _default_dedup_dir() if dedup_dir is None else dedup_dir
         if not _claim_dedup_lock(

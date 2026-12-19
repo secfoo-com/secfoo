@@ -6,6 +6,11 @@
         "command": "secfoo hook commit-guard --host grok-build",
         "timeout": 150,
         "secfoo_recipe": "commit-guard"
+      },
+      {
+        "command": "secfoo hook pr-security-review --host grok-build",
+        "timeout": 150,
+        "secfoo_recipe": "pr-security-review"
       }
     ],
     "afterFileEdit": [
@@ -13,14 +18,6 @@
         "command": "secfoo hook secret-on-edit --host grok-build",
         "timeout": 150,
         "secfoo_recipe": "secret-on-edit"
-      }
-    ],
-    "stop": [
-      {
-        "command": "secfoo hook pr-security-review --host grok-build",
-        "timeout": 150,
-        "loop_limit": 2,
-        "secfoo_recipe": "pr-security-review"
       }
     ]
   }

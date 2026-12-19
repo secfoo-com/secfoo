@@ -667,3 +667,60 @@ def test_automations_status_ignores_malformed_opencode_map(tmp_path, monkeypatch
     plugin.parent.mkdir(parents=True)
     plugin.write_text("const RECIPE_MAP", encoding="utf-8")
     assert "No secfoo automations enabled" in _automations("status")
+
+
+def test_pr_security_review_scans_outgoing_files_on_pre_shell(tmp_path, monkeypatch):
+    import json as _json
+    import subprocess as _subprocess
+    from pathlib import Path as _Path
+
+    from secfoo.automations.engine import DelegateOutcome, execute_hook
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    _subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+    _subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+    (repo / "app.py").write_text("x = 1\n", encoding="utf-8")
+    _subprocess.run(["git", "add", "app.py"], cwd=repo, check=True)
+    _subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+    _subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=repo, check=True)
+    (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
+    _subprocess.run(["git", "add", "app.py"], cwd=repo, check=True)
+    _subprocess.run(["git", "commit", "-m", "change"], cwd=repo, check=True, capture_output=True)
+
+    seen_files = []
+
+    def fake_delegate(recipe, event, changed_files):
+        seen_files.extend(changed_files)
+        return DelegateOutcome(passed=False, findings_count=1, summary="1 high issue found")
+
+    raw = _json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git push"},
+            "cwd": str(repo),
+            "session_id": "s1",
+        }
+    )
+    out, code, _ = execute_hook(
+        "pr-security-review",
+        declared_host="claude",
+        stdin_text=raw,
+        delegate_fn=fake_delegate,
+        dedup_dir=tmp_path / "dedup",
+    )
+    assert seen_files == ["app.py"]
+    assert code == 0
+    assert _json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    claude_hooks = _json.loads(_Path("plugins/secfoo/hooks/hooks.json").read_text(encoding="utf-8"))
+    assert "Stop" not in claude_hooks["hooks"]
+    pre_cmds = [h["command"] for h in claude_hooks["hooks"]["PreToolUse"][0]["hooks"]]
+    assert "secfoo hook pr-security-review --host claude" in pre_cmds
+
+    cursor_hooks = _json.loads(_Path("plugins/cursor-secfoo/hooks/hooks.json").read_text(encoding="utf-8"))
+    assert "stop" not in cursor_hooks["hooks"]
+    before_cmds = [h["command"] for h in cursor_hooks["hooks"]["beforeShellExecution"]]
+    assert "secfoo hook pr-security-review --host grok-build" in before_cmds
