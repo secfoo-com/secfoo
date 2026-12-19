@@ -180,6 +180,7 @@ def activity_detail(
     verdict: str | None = None,
     project_id: str | None = None,
     q: str | None = None,
+    projects_page: str | None = None,
 ):
     try:
         skill = load_skill(skill_id)
@@ -261,6 +262,7 @@ def activity_detail(
         # are shown can be labelled.
         "by_project_rows": projects[:BY_PROJECT_RECENT_LIMIT] if dash is not None else projects,
         "by_project_total": len(projects),
+        "by_project_page": None,
         "review_states": {p["project_id"]: p for p in dash.stale_projects} if dash else None,
         "verdict_count": verdict_count,
         "diagram_projects": diagram_projects,
@@ -291,6 +293,17 @@ def activity_detail(
         context["sast_cvss_gradient"] = _donut_gradient(sast_dash.cvss_band_counts, _SAST_CVSS_COLORS)
     if secret_dash is not None:
         context["secret_severity_gradient"] = _donut_gradient(secret_dash.severity_counts, _SCA_SEVERITY_COLORS)
+        by_project_page = pagination.paginate(
+            len(projects),
+            projects_page,
+            base_url=f"/activities/{skill_id}",
+            query_params=request.query_params.multi_items(),
+            param="projects_page",
+            anchor="by-project",
+        )
+        by_project_rows = projects[by_project_page.offset : by_project_page.offset + by_project_page.limit]
+        context["by_project_rows"] = by_project_rows
+        context["by_project_page"] = by_project_page.with_items(by_project_rows)
     if generic_dash is not None:
         selected_status = "closed" if status == "closed" else "open"
         selected_project_id = finding_filters.parse_project_id(project_id)
@@ -600,7 +613,12 @@ def sca_vulnerability_detail(request: Request, skill_id: str, key: str):
 
 
 @router.get("/activities/secret-scanning/findings")
-def secret_scanning_findings_list(request: Request, project_id: str | None = None, severity: str | None = None):
+def secret_scanning_findings_list(
+    request: Request,
+    project_id: str | None = None,
+    severity: str | None = None,
+    page: str | None = None,
+):
     """The full secret findings register, filterable by project -- what
     the program dashboard's "Top findings" preview links out to, same
     pattern as SAST's and SCA's findings-list pages.
@@ -616,12 +634,27 @@ def secret_scanning_findings_list(request: Request, project_id: str | None = Non
     selected_severity = finding_filters.normalize_severity(severity)
     findings = [f for f in findings if finding_filters.matches_severity(f.severity, selected_severity)]
 
+    query_params: dict[str, object] = {}
+    if project_id is not None:
+        query_params["project_id"] = project_id
+    if selected_severity:
+        query_params["severity"] = selected_severity
+    page_obj = pagination.paginate(
+        len(findings),
+        page,
+        base_url="/activities/secret-scanning/findings",
+        query_params=query_params,
+    )
+    page_findings = findings[page_obj.offset : page_obj.offset + page_obj.limit]
+    page_obj = page_obj.with_items(page_findings)
+
     return templates.TemplateResponse(
         request,
         "activities/secret_scanning_findings_list.html",
         {
             "projects": projects,
-            "findings": findings,
+            "findings": page_findings,
+            "page": page_obj,
             "selected_project_id": project_id,
             "severity_options": finding_filters.SEVERITY_OPTIONS,
             "selected_severity": selected_severity,
