@@ -13,6 +13,7 @@ import pytest
 from typer.testing import CliRunner
 
 from secfoo import runner as secfoo_runner
+from secfoo.automations import engine
 from secfoo.automations.engine import DelegateOutcome, execute_hook
 from secfoo.automations.hosts.adapters import parse_for_host, render_for_host
 from secfoo.automations.hosts.base import HookResult
@@ -766,3 +767,45 @@ def test_commit_guard_scans_push_ahead_of_upstream(tmp_path: Path) -> None:
     )
     assert code == 0
     assert seen == [["pushed.py"]]
+
+
+def _fake_git_lines(_cwd: str, args: list[str]) -> list[str] | None:
+    if args[:3] == ["diff", "--cached", "--name-only"]:
+        return ["<staged>"]
+    if args[:4] == ["diff", "--name-only", "-z", "HEAD"]:
+        return ["<tracked>"]
+    if args[:3] == ["diff", "--name-only", "-z"]:
+        return ["<pushed>"]
+    return None
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        # A message attached to -m that contains "a" is not -a.
+        ("git commit -m'fix a bug'", ["<staged>"]),
+        ('git commit -m "fix a bug"', ["<staged>"]),
+        ('git commit -am "msg"', ["<tracked>"]),
+        ("git commit -vam x", ["<tracked>"]),
+        ("git commit --all -m x", ["<tracked>"]),
+        # -u and -S take a value only when attached, so the next token is a path.
+        ("git commit -u app.py -m x", ["app.py"]),
+        ("git commit -S app.py -m x", ["app.py"]),
+        ("git commit --untracked-files app.py -m x", ["app.py"]),
+        ("git commit -F msg.txt app.py", ["app.py"]),
+        ("git commit -Fmsg.txt app.py", ["app.py"]),
+        ("git commit --message x app.py", ["app.py"]),
+        ("git commit --message=x app.py", ["app.py"]),
+        ("git commit -m x -- app.py", ["app.py"]),
+        ("git commit -i app.py -m x", ["<staged>", "app.py"]),
+        # Other segments of a chained command are not commit paths.
+        ('git commit -m "x"; echo done', ["<staged>"]),
+        ('git commit -m "x" && git push', ["<staged>", "<pushed>"]),
+        ("git add . && git commit -m x", ["<staged>"]),
+        ("GIT_AUTHOR_NAME=a git -C sub commit app.py -m x", ["app.py"]),
+        ("gh pr create --fill", ["<staged>"]),
+    ],
+)
+def test_staged_scope_reads_commit_and_push_arguments(command: str, expected: list[str]) -> None:
+    with patch.object(engine, "_run_git_lines", side_effect=_fake_git_lines):
+        assert engine._files_for_staged_scope(".", command) == expected

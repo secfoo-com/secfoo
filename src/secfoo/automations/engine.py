@@ -6,7 +6,6 @@ import hashlib
 import json
 import logging
 import os
-import shlex
 import subprocess  # nosec B404 -- fixed git/secfoo argv, no shell
 import sys
 import tempfile
@@ -20,7 +19,13 @@ from typing import Any
 
 from secfoo.automations.hosts.adapters import parse_for_host, render_for_host
 from secfoo.automations.hosts.base import HookEvent, HookResult, detect_host
-from secfoo.automations.recipes import Recipe, get_recipe
+from secfoo.automations.recipes import (
+    _ENV_ASSIGN_RE,
+    Recipe,
+    _normalize_git_tokens,
+    _split_shell_segments,
+    get_recipe,
+)
 
 DEDUP_TTL_SECONDS = 30.0
 
@@ -68,60 +73,49 @@ def _staged_files(cwd: str) -> list[str]:
     return _run_git_lines(cwd, ["diff", "--cached", "--name-only", "-z"]) or []
 
 
-_COMMIT_VALUE_OPTS = frozenset(
+# `git commit` options that take a value. Short ones take it attached
+# (`-mfix`) or as the next token (`-m fix`); long ones as `--opt=value` or the
+# next token. `-u`/`--untracked-files` and `-S`/`--gpg-sign` take an optional
+# value that must be attached, so the next token is never theirs.
+_COMMIT_SHORT_VALUE_FLAGS = frozenset("mFCct")
+_COMMIT_SHORT_OPTIONAL_FLAGS = frozenset("uS")
+_COMMIT_LONG_VALUE_OPTS = frozenset(
     {
-        "-m",
         "--message",
-        "-F",
         "--file",
-        "-C",
         "--reuse-message",
-        "-c",
         "--reedit-message",
         "--fixup",
         "--squash",
-        "-u",
-        "--untracked-files",
         "--cleanup",
         "--author",
         "--date",
-        "-t",
         "--template",
-        "-S",
-        "--gpg-sign",
         "--pathspec-from-file",
         "--trailer",
     }
 )
-_GIT_GLOBAL_VALUE_OPTS = frozenset(
-    {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--exec-path", "--config-env"}
-)
 
 
-def _extract_git_subcommand(command: str) -> tuple[str | None, list[str]]:
-    if not command.strip():
-        return None, []
+def _git_invocations(command: str) -> list[tuple[str, list[str]]]:
+    """(subcommand, args) for every `git` segment of a shell command line.
+
+    Splits on `&&`, `;`, `|` and friends first, so `git commit -m x && git push`
+    yields the commit and the push separately and neither swallows the other.
+    """
     try:
-        tokens = shlex.split(command, posix=True)
+        segments = _split_shell_segments(command)
     except ValueError:
-        return None, []
-    # Find the `git` subcommand in the last relevant segment (handles `cd x && git ...` or `VAR=1 git ...`).
-    for idx, tok in enumerate(tokens):
-        if tok != "git":
-            continue
-        i = idx + 1
-        while i < len(tokens):
-            cur = tokens[i]
-            if cur in _GIT_GLOBAL_VALUE_OPTS:
-                i += 2
-                continue
-            if cur.startswith("-"):
-                i += 1
-                continue
-            if cur in ("commit", "push"):
-                return cur, tokens[i + 1 :]
-            break
-    return None, []
+        return []
+    invocations: list[tuple[str, list[str]]] = []
+    for segment in segments:
+        idx = 0
+        while idx < len(segment) and _ENV_ASSIGN_RE.match(segment[idx]):
+            idx += 1
+        tokens, _ = _normalize_git_tokens(segment[idx:])
+        if len(tokens) >= 2 and tokens[0] == "git":
+            invocations.append((tokens[1], tokens[2:]))
+    return invocations
 
 
 def _push_diff_files(cwd: str) -> list[str]:
@@ -149,50 +143,72 @@ def _push_diff_files(cwd: str) -> list[str]:
     return []
 
 
-def _files_for_staged_scope(cwd: str, command: str) -> list[str]:
-    subcmd, args = _extract_git_subcommand(command)
-    if subcmd == "push":
-        return _push_diff_files(cwd)
-    if subcmd == "commit":
-        commit_all = False
-        paths: list[str] = []
-        i = 0
-        after_double_dash = False
-        while i < len(args):
-            tok = args[i]
-            if after_double_dash:
-                paths.append(tok)
+def _commit_files(cwd: str, args: list[str]) -> list[str]:
+    """Files a `git commit <args>` will record."""
+    commit_all = False
+    include_staged = False
+    paths: list[str] = []
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        i += 1
+        if tok == "--":
+            paths.extend(args[i:])
+            break
+        if tok.startswith("--"):
+            name = tok.split("=", 1)[0]
+            if name == "--all":
+                commit_all = True
+            elif name == "--include":
+                include_staged = True
+            elif name in _COMMIT_LONG_VALUE_OPTS and "=" not in tok:
                 i += 1
-                continue
-            if tok == "--":
-                after_double_dash = True
-                i += 1
-                continue
-            if tok in _COMMIT_VALUE_OPTS:
-                i += 2
-                continue
-            if tok.startswith("--"):
-                if tok == "--all":
+            continue
+        if tok.startswith("-") and len(tok) > 1:
+            # Combined short flags, read one at a time: in `-am msg` the `m`
+            # takes the next token; in `-m'fix a bug'` everything after `m`
+            # is its value, so the `a` in the message is not `-a`.
+            for pos in range(1, len(tok)):
+                flag = tok[pos]
+                if flag == "a":
                     commit_all = True
-                i += 1
-                continue
-            if tok.startswith("-") and len(tok) > 1:
-                flags = tok[1:]
-                if "a" in flags:
-                    commit_all = True
-                # Combined short flags like `-am "msg"` consume the next token if the last flag takes a value.
-                if f"-{flags[-1]}" in _COMMIT_VALUE_OPTS:
-                    i += 2
-                else:
-                    i += 1
-                continue
-            paths.append(tok)
-            i += 1
-        if paths:
-            return paths
-        if commit_all:
-            return _run_git_lines(cwd, ["diff", "--name-only", "-z", "HEAD"]) or []
+                elif flag == "i":
+                    include_staged = True
+                elif flag in _COMMIT_SHORT_VALUE_FLAGS:
+                    if pos == len(tok) - 1:
+                        i += 1
+                    break
+                elif flag in _COMMIT_SHORT_OPTIONAL_FLAGS:
+                    break
+            continue
+        paths.append(tok)
+    if paths:
+        return [*_staged_files(cwd), *paths] if include_staged else paths
+    if commit_all:
+        tracked = _run_git_lines(cwd, ["diff", "--name-only", "-z", "HEAD"])
+        if tracked is not None:
+            return tracked
     return _staged_files(cwd)
+
+
+def _files_for_staged_scope(cwd: str, command: str) -> list[str]:
+    """Files a commit or push in ``command`` will send, for the staged scope.
+
+    Falls back to the staged files when the command has no git commit or push
+    (for example `gh pr create`).
+    """
+    files: list[str] = []
+    matched = False
+    for subcommand, args in _git_invocations(command):
+        if subcommand == "commit":
+            matched = True
+            files.extend(_commit_files(cwd, args))
+        elif subcommand == "push":
+            matched = True
+            files.extend(_push_diff_files(cwd))
+    if not matched:
+        return _staged_files(cwd)
+    return list(dict.fromkeys(files))
 
 
 def _claim_dedup_lock(
