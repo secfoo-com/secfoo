@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import shlex
 import subprocess  # nosec B404 -- fixed git/secfoo argv, no shell
 import sys
 import tempfile
@@ -42,12 +43,10 @@ class DelegateOutcome:
     incomplete: bool = False
 
 
-def _staged_files(cwd: str) -> list[str]:
+def _run_git_lines(cwd: str, args: list[str]) -> list[str] | None:
     try:
         proc = subprocess.run(  # nosec B603 B607 -- fixed git argv, no shell
-            # -z: otherwise git quotes paths with non-ASCII or special
-            # characters ("caf\303\251.py"), which match no file.
-            ["git", "diff", "--cached", "--name-only", "-z"],
+            ["git", *args],
             cwd=cwd or None,
             capture_output=True,
             text=True,
@@ -59,9 +58,141 @@ def _staged_files(cwd: str) -> list[str]:
         if proc.returncode == 0:
             return [name for name in proc.stdout.split("\0") if name]
     except (OSError, subprocess.TimeoutExpired) as exc:
-        # Fail-open: git may be missing or cwd not a git repo.
-        logger.debug("git diff --cached skipped: %s", exc)
+        logger.debug("git %s skipped: %s", " ".join(args[:2]), exc)
+    return None
+
+
+def _staged_files(cwd: str) -> list[str]:
+    # -z: otherwise git quotes paths with non-ASCII or special
+    # characters ("caf\303\251.py"), which match no file.
+    return _run_git_lines(cwd, ["diff", "--cached", "--name-only", "-z"]) or []
+
+
+_COMMIT_VALUE_OPTS = frozenset(
+    {
+        "-m",
+        "--message",
+        "-F",
+        "--file",
+        "-C",
+        "--reuse-message",
+        "-c",
+        "--reedit-message",
+        "--fixup",
+        "--squash",
+        "-u",
+        "--untracked-files",
+        "--cleanup",
+        "--author",
+        "--date",
+        "-t",
+        "--template",
+        "-S",
+        "--gpg-sign",
+        "--pathspec-from-file",
+        "--trailer",
+    }
+)
+_GIT_GLOBAL_VALUE_OPTS = frozenset(
+    {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--exec-path", "--config-env"}
+)
+
+
+def _extract_git_subcommand(command: str) -> tuple[str | None, list[str]]:
+    if not command.strip():
+        return None, []
+    try:
+        tokens = shlex.split(command, posix=True)
+    except ValueError:
+        return None, []
+    # Find the `git` subcommand in the last relevant segment (handles `cd x && git ...` or `VAR=1 git ...`).
+    for idx, tok in enumerate(tokens):
+        if tok != "git":
+            continue
+        i = idx + 1
+        while i < len(tokens):
+            cur = tokens[i]
+            if cur in _GIT_GLOBAL_VALUE_OPTS:
+                i += 2
+                continue
+            if cur.startswith("-"):
+                i += 1
+                continue
+            if cur in ("commit", "push"):
+                return cur, tokens[i + 1 :]
+            break
+    return None, []
+
+
+def _push_diff_files(cwd: str) -> list[str]:
+    upstream = _run_git_lines(cwd, ["diff", "--name-only", "-z", "@{upstream}...HEAD"])
+    if upstream is not None:
+        return upstream
+    try:
+        sym = subprocess.run(  # nosec B603 B607 -- fixed git argv, no shell
+            ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+            cwd=cwd or None,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            check=False,
+        )
+        candidates = [sym.stdout.strip()] if sym.returncode == 0 and sym.stdout.strip() else []
+    except (OSError, subprocess.TimeoutExpired):
+        candidates = []
+    for base in [*candidates, "origin/main", "origin/master"]:
+        diff = _run_git_lines(cwd, ["diff", "--name-only", "-z", f"{base}...HEAD"])
+        if diff is not None:
+            return diff
     return []
+
+
+def _files_for_staged_scope(cwd: str, command: str) -> list[str]:
+    subcmd, args = _extract_git_subcommand(command)
+    if subcmd == "push":
+        return _push_diff_files(cwd)
+    if subcmd == "commit":
+        commit_all = False
+        paths: list[str] = []
+        i = 0
+        after_double_dash = False
+        while i < len(args):
+            tok = args[i]
+            if after_double_dash:
+                paths.append(tok)
+                i += 1
+                continue
+            if tok == "--":
+                after_double_dash = True
+                i += 1
+                continue
+            if tok in _COMMIT_VALUE_OPTS:
+                i += 2
+                continue
+            if tok.startswith("--"):
+                if tok == "--all":
+                    commit_all = True
+                i += 1
+                continue
+            if tok.startswith("-") and len(tok) > 1:
+                flags = tok[1:]
+                if "a" in flags:
+                    commit_all = True
+                # Combined short flags like `-am "msg"` consume the next token if the last flag takes a value.
+                if f"-{flags[-1]}" in _COMMIT_VALUE_OPTS:
+                    i += 2
+                else:
+                    i += 1
+                continue
+            paths.append(tok)
+            i += 1
+        if paths:
+            return paths
+        if commit_all:
+            return _run_git_lines(cwd, ["diff", "--name-only", "-z", "HEAD"]) or []
+    return _staged_files(cwd)
 
 
 def _claim_dedup_lock(
@@ -454,7 +585,11 @@ def execute_hook(
         cwd = event.workspace_roots[0] if event.workspace_roots else "."
         if event.event == "pre_shell":
             cwd = recipe.resolve_shell_cwd(event.command, base_cwd=cwd)
-        changed = _staged_files(cwd) if recipe.scope == "staged" else list(event.edited_paths)
+        changed = (
+            _files_for_staged_scope(cwd, event.command)
+            if recipe.scope == "staged"
+            else list(event.edited_paths)
+        )
         diff_hash = hashlib.sha256("\n".join(sorted(changed) + [event.command]).encode()).hexdigest()[:16]
         active_dedup_dir = _default_dedup_dir() if dedup_dir is None else dedup_dir
         if not _claim_dedup_lock(
