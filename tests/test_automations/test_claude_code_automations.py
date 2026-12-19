@@ -103,3 +103,10 @@ def test_claude_plugin_hooks_and_commands_present():
     assert (plugin_dir / "commands" / "automations.md").is_file()
     assert (plugin_dir / "commands" / "fix-findings.md").is_file()
     assert (ROOT / "docs" / "automations.md").is_file()
+
+
+def test_claude_secret_on_edit_sets_async_true(tmp_path: Path):
+    change = enable_recipe("secret-on-edit", host="claude", project_dir=tmp_path)
+    assert change.changed is True
+    data = json.loads(change.config_path.read_text(encoding="utf-8"))
+    assert data["hooks"]["PostToolUse"][0]["hooks"][0]["async"] is True
