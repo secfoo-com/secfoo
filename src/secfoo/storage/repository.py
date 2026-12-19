@@ -876,7 +876,7 @@ class RunRepository:
         if status is not None:
             query += " AND runs.status = ?"
             params.append(status)
-        query += " ORDER BY runs.started_at DESC LIMIT ? OFFSET ?"
+        query += " ORDER BY runs.started_at DESC, runs.id DESC LIMIT ? OFFSET ?"
         params.extend([limit, max(0, offset)])
         rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_run(row) for row in rows]
@@ -1302,7 +1302,7 @@ class RunRepository:
             )
             like = f"%{search}%"
             params.extend([like, like, like])
-        query += " ORDER BY assessments.updated_at DESC LIMIT ? OFFSET ?"
+        query += " ORDER BY assessments.updated_at DESC, assessments.id DESC LIMIT ? OFFSET ?"
         params.extend([limit, max(0, offset)])
         rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_assessment(row) for row in rows]
@@ -1764,7 +1764,7 @@ class RunRepository:
         if project_id is not None:
             query += " AND post_build_findings.project_id = ?"
             params.append(project_id)
-        query += " ORDER BY post_build_findings.discovered_at DESC LIMIT ? OFFSET ?"
+        query += " ORDER BY post_build_findings.discovered_at DESC, post_build_findings.id DESC LIMIT ? OFFSET ?"
         params.extend([limit, max(0, offset)])
         rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_post_build_finding(row) for row in rows]
@@ -1844,7 +1844,7 @@ class RunRepository:
         if status is not None:
             query += " AND threat_acceptances.status = ?"
             params.append(status)
-        query += " ORDER BY threat_acceptances.created_at DESC LIMIT ? OFFSET ?"
+        query += " ORDER BY threat_acceptances.created_at DESC, threat_acceptances.id DESC LIMIT ? OFFSET ?"
         params.extend([limit, max(0, offset)])
         rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_threat_acceptance(row) for row in rows]
@@ -2359,7 +2359,8 @@ class RunRepository:
         query = (
             "SELECT sast_findings.*, projects.display_name FROM sast_findings "  # nosec B608 -- fixed clauses with ? binds
             f"JOIN projects ON projects.id = sast_findings.project_id WHERE {where} "
-            "ORDER BY sast_findings.cvss_score DESC, sast_findings.last_seen_at DESC LIMIT ? OFFSET ?"
+            "ORDER BY sast_findings.cvss_score DESC, sast_findings.last_seen_at DESC, "
+            "sast_findings.id DESC LIMIT ? OFFSET ?"
         )
         params.extend([limit, max(0, offset)])
         rows = self._conn.execute(query, params).fetchall()

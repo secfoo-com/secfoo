@@ -214,3 +214,38 @@ def test_repository_counts_and_offsets(tmp_path, monkeypatch):
         ) == 1
         assert len(repo.list_sast_findings(project_id=pid, status="open", limit=2, offset=1)) == 2
     assert TestClient(create_app()) is not None
+
+
+def test_paging_through_tied_rows_returns_each_row_exactly_once(tmp_path, monkeypatch):
+    """Rows with the same score and timestamp must not repeat or vanish across pages."""
+    db_path = tmp_path / "db.sqlite"
+    monkeypatch.setattr("secfoo.storage.repository.DB_PATH", db_path)
+    monkeypatch.setattr("secfoo.storage.repository.ensure_store_dirs", lambda: None)
+
+    with RunRepository() as repo:
+        pid = repo.upsert_project("https://github.com/acme/app", "acme/app", "github")
+        ruuid = repo.create_run(
+            project_id=pid, skill_id="sast", skill_name="SAST", agent_id="claude", confluence_urls=[]
+        )
+        run_id = repo.get_run(ruuid).id
+        total = 25
+        for idx in range(total):
+            repo.upsert_sast_finding(
+                project_id=pid, fingerprint=f"tied-{idx}", run_id=run_id,
+                current_ref=f"S-{idx}", title=f"Tied {idx}", severity="High",
+                cwe="CWE-79", owasp="A03", verdict="Confirmed",
+                location_file="app.py", location_line=str(idx),
+                cvss_vector="", cvss_score=7.5,
+                description="d", recommendation="r",
+            )
+        repo._conn.execute("UPDATE sast_findings SET last_seen_at = '2026-03-01T00:00:00+00:00'")
+        repo._conn.commit()
+
+        seen = []
+        for page in range(3):
+            rows = repo.list_sast_findings(
+                project_id=pid, status="open", limit=PAGE_SIZE, offset=page * PAGE_SIZE
+            )
+            seen.extend(row.fingerprint for row in rows)
+        # Ties are broken by id, newest first, so every page boundary is stable.
+        assert seen == [f"tied-{idx}" for idx in reversed(range(total))]
