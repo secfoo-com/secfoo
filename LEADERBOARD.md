@@ -1,6 +1,6 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-12-19 17:00:18 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-12-19 21:14:08 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
@@ -14,14 +14,14 @@ _Updated 2026-12-19 17:00:18 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 6 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 5 |
 | 7 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | **18** | — | 0 | 0 | 6 | 6 |
 | 8 | [@oliarmak-web](https://github.com/oliarmak-web) | **16** | — | 1 | 1 | 0 | 2 |
-| 9 | [@dbdefault](https://github.com/dbdefault) | **12** | — | 0 | 1 | 2 | 3 |
-| 10 | [@Shruti070107](https://github.com/Shruti070107) | **10** | — | 1 | 0 | 0 | 3 |
-| 11 | [@hedigrrr1](https://github.com/hedigrrr1) | **9** | — | 0 | 1 | 1 | 2 |
-| 12 | [@vashisht-k](https://github.com/vashisht-k) | **9** | — | 0 | 1 | 1 | 2 |
-| 13 | [@AdithKB](https://github.com/AdithKB) | **6** | — | 0 | 1 | 0 | 4 |
-| 14 | [@saryeljaramany](https://github.com/saryeljaramany) | **6** | — | 0 | 1 | 0 | 2 |
-| 15 | [@Arush-Banerjee](https://github.com/Arush-Banerjee) | **6** | — | 0 | 1 | 0 | 1 |
-| 16 | [@inanitynoupcase](https://github.com/inanitynoupcase) | **6** | — | 0 | 1 | 0 | 1 |
+| 9 | [@inanitynoupcase](https://github.com/inanitynoupcase) | **12** | — | 0 | 2 | 0 | 2 |
+| 10 | [@dbdefault](https://github.com/dbdefault) | **12** | — | 0 | 1 | 2 | 3 |
+| 11 | [@Shruti070107](https://github.com/Shruti070107) | **10** | — | 1 | 0 | 0 | 3 |
+| 12 | [@hedigrrr1](https://github.com/hedigrrr1) | **9** | — | 0 | 1 | 1 | 2 |
+| 13 | [@vashisht-k](https://github.com/vashisht-k) | **9** | — | 0 | 1 | 1 | 2 |
+| 14 | [@AdithKB](https://github.com/AdithKB) | **6** | — | 0 | 1 | 0 | 4 |
+| 15 | [@saryeljaramany](https://github.com/saryeljaramany) | **6** | — | 0 | 1 | 0 | 2 |
+| 16 | [@Arush-Banerjee](https://github.com/Arush-Banerjee) | **6** | — | 0 | 1 | 0 | 1 |
 | 17 | [@vsn411](https://github.com/vsn411) | **3** | — | 0 | 0 | 1 | 43 |
 | 18 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 10 |
 | 19 | [@AyhamJo7](https://github.com/AyhamJo7) | **3** | — | 0 | 0 | 1 | 1 |
@@ -57,6 +57,7 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-12-19 | [@inanitynoupcase](https://github.com/inanitynoupcase) | [#402](https://github.com/secfoo-com/secfoo/pull/402) | [#390](https://github.com/secfoo-com/secfoo/issues/390) Dashboard: shared 10-row pager and View-all components | medium | +6 |
 | 2026-12-17 | [@vashisht-k](https://github.com/vashisht-k) | [#374](https://github.com/secfoo-com/secfoo/pull/374) | [#343](https://github.com/secfoo-com/secfoo/issues/343) commit-guard misses chained commands: `git add -A && git commit`, `cd x && git commit`, `git -C dir commit` | medium | +6 |
 | 2026-12-17 | [@vashisht-k](https://github.com/vashisht-k) | [#370](https://github.com/secfoo-com/secfoo/pull/370) | [#351](https://github.com/secfoo-com/secfoo/issues/351) `secfoo automations enable/disable` has no `--scope`: user-level and local hooks can't be set from the CLI | low | +3 |
 | 2026-12-17 | [@exitliqllm](https://github.com/exitliqllm) | [#369](https://github.com/secfoo-com/secfoo/pull/369) | [#350](https://github.com/secfoo-com/secfoo/issues/350) automations CLI output: `list` drops the event names, `status` doesn't say which recipe, OpenCode re-enable isn't idempotent | low | +3 |
@@ -81,7 +82,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-12-07 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#293](https://github.com/secfoo-com/secfoo/pull/293) | [#243](https://github.com/secfoo-com/secfoo/issues/243) Automations for Claude Code: hooks + plugin recipes (reference implementation) | medium | +6 |
 | 2026-12-07 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#291](https://github.com/secfoo-com/secfoo/pull/291) | [#242](https://github.com/secfoo-com/secfoo/issues/242) `secfoo hook` + `secfoo automations`: one tested entrypoint for every AI tool, recipes enabled on the fly | hard | +10 |
 | 2026-12-07 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | [#288](https://github.com/secfoo-com/secfoo/pull/288) | [#71](https://github.com/secfoo-com/secfoo/issues/71) Deploy the runtime sensor anywhere: containers, Kubernetes, VMs, Windows, PaaS, serverless | hard | +10 |
-| 2026-12-06 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#292](https://github.com/secfoo-com/secfoo/pull/292) | [#108](https://github.com/secfoo-com/secfoo/issues/108) Prove the GitHub Action end to end: self-test workflow, sticky PR comment, cached store | medium | +6 |
 
 ## Needs a difficulty label
 

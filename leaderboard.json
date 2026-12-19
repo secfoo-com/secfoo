@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-19T17:00:18Z",
+  "generated_at": "2026-12-19T21:14:08Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -850,6 +850,42 @@
       "level": null
     },
     {
+      "login": "inanitynoupcase",
+      "points": 12,
+      "counts": {
+        "hard": 0,
+        "medium": 2,
+        "low": 0
+      },
+      "merged_prs": 2,
+      "awards": [
+        {
+          "pr": 365,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/365",
+          "issue": 361,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/361",
+          "issue_title": "Windows CI: field harness python-fastapi recipe misses the vulnerable call (1 false negative)",
+          "contributor": "inanitynoupcase",
+          "merged_at": "2026-12-17T20:23:43Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 402,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/402",
+          "issue": 390,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/390",
+          "issue_title": "Dashboard: shared 10-row pager and View-all components",
+          "contributor": "inanitynoupcase",
+          "merged_at": "2026-12-19T17:23:30Z",
+          "difficulty": "medium",
+          "points": 6
+        }
+      ],
+      "rank": 9,
+      "level": null
+    },
+    {
       "login": "dbdefault",
       "points": 12,
       "counts": {
@@ -893,7 +929,7 @@
           "points": 3
         }
       ],
-      "rank": 9,
+      "rank": 10,
       "level": null
     },
     {
@@ -918,7 +954,7 @@
           "points": 10
         }
       ],
-      "rank": 10,
+      "rank": 11,
       "level": null
     },
     {
@@ -954,7 +990,7 @@
           "points": 6
         }
       ],
-      "rank": 11,
+      "rank": 12,
       "level": null
     },
     {
@@ -990,7 +1026,7 @@
           "points": 6
         }
       ],
-      "rank": 12,
+      "rank": 13,
       "level": null
     },
     {
@@ -1015,7 +1051,7 @@
           "points": 6
         }
       ],
-      "rank": 13,
+      "rank": 14,
       "level": null
     },
     {
@@ -1040,7 +1076,7 @@
           "points": 6
         }
       ],
-      "rank": 14,
+      "rank": 15,
       "level": null
     },
     {
@@ -1061,31 +1097,6 @@
           "issue_title": "Responsible AI: end-to-end tests from a real-shaped report to the CLI, JSON and dashboard",
           "contributor": "Arush-Banerjee",
           "merged_at": "2026-11-17T20:28:33Z",
-          "difficulty": "medium",
-          "points": 6
-        }
-      ],
-      "rank": 15,
-      "level": null
-    },
-    {
-      "login": "inanitynoupcase",
-      "points": 6,
-      "counts": {
-        "hard": 0,
-        "medium": 1,
-        "low": 0
-      },
-      "merged_prs": 1,
-      "awards": [
-        {
-          "pr": 365,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/365",
-          "issue": 361,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/361",
-          "issue_title": "Windows CI: field harness python-fastapi recipe misses the vulnerable call (1 false negative)",
-          "contributor": "inanitynoupcase",
-          "merged_at": "2026-12-17T20:23:43Z",
           "difficulty": "medium",
           "points": 6
         }
@@ -1462,6 +1473,17 @@
     }
   ],
   "awards": [
+    {
+      "pr": 402,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/402",
+      "issue": 390,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/390",
+      "issue_title": "Dashboard: shared 10-row pager and View-all components",
+      "contributor": "inanitynoupcase",
+      "merged_at": "2026-12-19T17:23:30Z",
+      "difficulty": "medium",
+      "points": 6
+    },
     {
       "pr": 374,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/374",
