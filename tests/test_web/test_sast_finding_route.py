@@ -230,3 +230,31 @@ def test_sast_findings_list_accepts_the_all_projects_option(client):
     resp = client.get("/activities/sast/findings?status=open&project_id=&severity=&found_from=&found_to=&q=")
     assert resp.status_code == 200
     assert "SQL Injection" in resp.text
+
+
+def test_sast_findings_list_paginates_ten_per_page_and_keeps_filters(client):
+    for i in range(15):
+        _seed_finding(
+            fingerprint=f"fp-{i:02d}",
+            title=f"Finding #{i:02d}",
+            severity="High",
+            cvss_score=9.0 - (i * 0.1),
+        )
+
+    p1 = client.get("/activities/sast/findings?status=open&severity=high&q=Finding")
+    assert p1.status_code == 200
+    assert "Showing 1&ndash;10 of 15" in p1.text
+    assert p1.text.count('class="run-row"') == 10
+    assert "severity=high" in p1.text
+    assert "q=Finding" in p1.text
+    assert "page=2" in p1.text
+
+    p2 = client.get("/activities/sast/findings?status=open&severity=high&q=Finding&page=2")
+    assert p2.status_code == 200
+    assert "Showing 11&ndash;15 of 15" in p2.text
+    assert p2.text.count('class="run-row"') == 5
+
+    clamped = client.get("/activities/sast/findings?status=open&page=99")
+    assert clamped.status_code == 200
+    assert "Showing 11&ndash;15 of 15" in clamped.text
+    assert clamped.text.count('class="run-row"') == 5

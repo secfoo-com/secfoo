@@ -35,6 +35,7 @@ from secfoo.web import architecture_dashboard as arch_dashboard
 from secfoo.web import (
     finding_filters,
     generic_dashboard,
+    pagination,
     sast_dashboard,
     sca_dashboard,
     secret_scanning_dashboard,
@@ -411,6 +412,7 @@ def sast_findings_list(
     severity: str | None = None,
     found_from: str | None = None,
     found_to: str | None = None,
+    page: str | None = None,
 ):
     """The full, filterable SAST findings register -- the program
     dashboard itself only ever shows a short "Top findings" preview (see
@@ -425,23 +427,6 @@ def sast_findings_list(
     selected_severity = finding_filters.normalize_severity(severity)
     start = finding_filters.parse_day(found_from)
     end = finding_filters.parse_day(found_to)
-
-    def keep(f) -> bool:
-        return finding_filters.matches_severity(f.severity, selected_severity) and finding_filters.in_day_range(
-            f.first_seen_at, start, end
-        )
-
-    with RunRepository() as repo:
-        projects = repo.activity_summary_by_project(sast_dashboard.SKILL_ID)
-        by_status = {
-            s: [f for f in repo.list_sast_findings(project_id=project_id, status=s, search=q or None) if keep(f)]
-            for s in ("open", "closed")
-        }
-        findings = by_status.get(status)
-        if findings is None:
-            findings = [f for f in repo.list_sast_findings(project_id=project_id, status=status, search=q or None) if keep(f)]
-        baseline_map = repo.baseline_map(project_id=project_id)
-
     filters = {
         "project_id": project_id,
         "q": q or "",
@@ -449,18 +434,52 @@ def sast_findings_list(
         "found_from": start.isoformat() if start else "",
         "found_to": end.isoformat() if end else "",
     }
+    common_query = {
+        "project_id": project_id,
+        "search": q or None,
+        "severity": selected_severity or None,
+        "found_from": filters["found_from"] or None,
+        "found_to": filters["found_to"] or None,
+    }
+
+    with RunRepository() as repo:
+        projects = repo.activity_summary_by_project(sast_dashboard.SKILL_ID)
+        open_count = repo.count_sast_findings(status="open", **common_query)
+        closed_count = repo.count_sast_findings(status="closed", **common_query)
+        if status == "open":
+            total = open_count
+        elif status == "closed":
+            total = closed_count
+        else:
+            total = repo.count_sast_findings(status=status, **common_query)
+        page_obj = pagination.paginate(
+            total,
+            page,
+            base_url="/activities/sast/findings",
+            query_params={"status": status, **filters},
+        )
+        findings = repo.list_sast_findings(
+            status=status,
+            limit=page_obj.limit,
+            offset=page_obj.offset,
+            **common_query,
+        )
+        page_obj = page_obj.with_items(findings)
+        baseline_map = repo.baseline_map(project_id=project_id)
+
     return templates.TemplateResponse(
         request,
         "activities/sast_findings_list.html",
         {
             "projects": projects,
             "findings": findings,
+            "page": page_obj,
             "baseline_map": baseline_map,
             "selected_status": status,
             "selected_project_id": project_id,
             "search": q or "",
-            "open_count": len(by_status["open"]),
-            "closed_count": len(by_status["closed"]),
+            "open_count": open_count,
+            "closed_count": closed_count,
             "severity_options": finding_filters.SEVERITY_OPTIONS,
             "selected_severity": selected_severity,
             "found_from": filters["found_from"],

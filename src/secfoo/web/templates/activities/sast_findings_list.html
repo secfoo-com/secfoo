@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import severity_select %}
+{% from "_macros.html" import pager, severity_select %}
 {% block title %}SAST — All Findings — secfoo{% endblock %}
 {% block content %}
 <a href="/activities/sast" class="ds-caption">&larr; Back to SAST</a>
@@ -72,6 +72,7 @@
     </tbody>
   </table>
 </div>
+{{ pager(page) }}
 {% else %}
 <div class="alert alert--info u-mt-6" role="status"><div>No {{ selected_status }} findings{% if filters_active %} match these filters. <a href="/activities/sast/findings?status={{ selected_status }}">Clear filters</a>{% else %}.{% endif %}</div></div>
 {% endif %}
