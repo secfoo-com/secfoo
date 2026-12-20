@@ -115,3 +115,19 @@ def test_copilot_user_scope_disable_removes_the_hook_enable_wrote(tmp_path: Path
     assert disabled.config_path == enabled.config_path
     assert disabled.action == "disabled"
     assert json.loads(enabled.config_path.read_text(encoding="utf-8"))["hooks"]["preToolUse"] == []
+
+
+def test_copilot_parse_camelcase_payload_without_event_name() -> None:
+    payload = {
+        "sessionId": "s",
+        "timestamp": 1,
+        "cwd": "/repo",
+        "toolName": "bash",
+        "toolArgs": {"command": "git commit -m x"},
+    }
+    ev = parse_for_host("copilot", payload, {})
+    assert ev.event == "pre_shell"
+    assert ev.command == "git commit -m x"
+
+    ev = parse_for_host("copilot", {**payload, "toolResult": {"resultType": "success"}}, {})
+    assert ev.event == "post_edit"

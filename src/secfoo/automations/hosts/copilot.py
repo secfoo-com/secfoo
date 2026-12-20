@@ -43,7 +43,15 @@ def _extract_tool_args(stdin_json: Mapping[str, Any]) -> Mapping[str, Any]:
 def parse(stdin_json: Mapping[str, Any], env: Mapping[str, str]) -> HookEvent:
     """Parse Copilot CLI / VS Code hook payload."""
     raw_event = str(stdin_json.get("hook_event_name") or stdin_json.get("hookEventName") or "")
-    norm_event = _EVENT_MAP.get(raw_event, raw_event.lower() or "unknown")
+    if raw_event:
+        norm_event = _EVENT_MAP.get(raw_event, raw_event.lower())
+    elif "toolResult" in stdin_json:
+        # camelCase payloads carry no event name; a result means the tool already ran.
+        norm_event = "post_edit"
+    elif "toolName" in stdin_json:
+        norm_event = "pre_shell"
+    else:
+        norm_event = "unknown"
 
     tool_args = _extract_tool_args(stdin_json)
     command = str(tool_args.get("command") or stdin_json.get("command") or "")
