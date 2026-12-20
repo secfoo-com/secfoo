@@ -261,3 +261,195 @@ def test_finding_detail_lists_every_site(client):
     page = client.get("/activities/sast/findings/fp2").text
     assert "<code>server.js:135-137</code>" in page
     assert "<code>app/views/layout.html:75</code>" in page
+
+
+def _tm_report_for_pagination(*, entry_points: int, threats: int) -> str:
+    ep_rows = "\n".join(
+        f"| E{i} | Entry point {i} | HTTP | GET /svc-{i}/* | B1 |"
+        for i in range(1, entry_points + 1)
+    )
+    threat_rows = "\n".join(
+        f"| T{i} | Threat item {i} | Archetype | Process | B1 | T | Medium | Gap | none |"
+        for i in range(1, threats + 1)
+    )
+    return (
+        "# Threat Modeling Report\n\n"
+        "## 2. Scope & Assets\n"
+        "| ID | Entry point | Interface | Route / pattern | Boundary |\n"
+        "|----|-------------|-----------|-----------------|----------|\n"
+        f"{ep_rows}\n\n"
+        "## 3. Trust Boundaries & Data Flow\n"
+        "| ID | Boundary | What crosses it |\n"
+        "|----|----------|------------------|\n"
+        "| B1 | Internet -> API | Public HTTP |\n\n"
+        "## 8. Threat Register\n"
+        "| ID | Threat | Archetype | Asset Class | Boundary | STRIDE | Severity | Disposition | Test Reference |\n"
+        "|----|--------|-----------|-------------|----------|--------|----------|-------------|----------------|\n"
+        f"{threat_rows}\n"
+    )
+
+
+def test_run_detail_paginates_context_sources_and_keeps_full_reached_total(client):
+    run = _run(status="success")
+    sources = [(f"doc-{i:02d}.md", "local file", i <= 11, f"note {i}") for i in range(1, 15)]
+    with RunRepository() as repo:
+        repo.replace_context_sources(run.run_uuid, sources)
+
+    page1 = client.get(f"/runs/{run.run_uuid}").text
+    assert 'id="context-sources"' in page1
+    assert "Documentation coverage" in page1
+    assert "(14)" in page1
+    assert "11 of 14" in page1
+    assert "doc-01.md" in page1 and "doc-10.md" in page1
+    assert "doc-11.md" not in page1
+    assert "+4 more" in page1
+    assert "sources_page=2#context-sources" in page1
+
+    page2 = client.get(f"/runs/{run.run_uuid}?sources_page=2").text
+    assert "11 of 14" in page2
+    assert "doc-11.md" in page2 and "doc-14.md" in page2
+    assert "doc-01.md" not in page2
+    assert "+4 more" not in page2
+
+
+def test_run_detail_exact_ten_context_sources_has_no_pager(client):
+    run = _run(status="success")
+    sources = [(f"doc-{i:02d}.md", "local file", True, "ok") for i in range(1, 11)]
+    with RunRepository() as repo:
+        repo.replace_context_sources(run.run_uuid, sources)
+
+    html = client.get(f"/runs/{run.run_uuid}").text
+    assert "(10)" in html
+    assert "10 of 10" in html
+    assert "doc-10.md" in html
+    assert "sources_page=" not in html
+    assert "more</a>" not in html
+
+
+def test_run_detail_paginates_tm_correlation_lists_and_nested_routes(tmp_path, monkeypatch):
+    import json
+
+    from secfoo.runtime.evidence import ingest_events
+
+    monkeypatch.setattr("secfoo.storage.repository.DB_PATH", tmp_path / "db.sqlite")
+    monkeypatch.setattr("secfoo.storage.repository.ensure_store_dirs", lambda: None)
+    monkeypatch.setattr("secfoo.web.routes.runs.STORE_DIR", tmp_path)
+    monkeypatch.setattr("secfoo.web.run_status.run_dir", lambda uuid: tmp_path / "reports" / uuid)
+
+    report_file = tmp_path / "tm.md"
+    report_file.write_text(_tm_report_for_pagination(entry_points=13, threats=13), encoding="utf-8")
+
+    with RunRepository() as repo:
+        pid = repo.upsert_project("p-corr", "Corr API", "local")
+        run_uuid = repo.create_run(
+            project_id=pid, skill_id="threat-modeling", skill_name="Threat Modeling",
+            agent_id="claude", confluence_urls=[],
+        )
+        repo.complete_run(
+            run_uuid, status="success", exit_code=0, duration_seconds=1.0,
+            report_path=str(report_file), prompt_path=None, stderr_excerpt=None,
+        )
+        run_rec = repo.get_run(run_uuid)
+        repo.upsert_sca_finding(
+            project_id=pid, fingerprint="fp-sca-1", run_id=run_rec.id, current_ref="D1",
+            package="pyyaml", version="5.3", ecosystem="PyPI", issue="Arbitrary code execution",
+            severity="High", reachability="Reachable", cve=None,
+        )
+        events = [
+            json.dumps({
+                "type": "session",
+                "id": "8f8a1c2e-0000-4000-8000-000000000099",
+                "language": "python",
+                "runtime": "3.12",
+                "source": "sensor",
+                "app": "api",
+                "env": "prod",
+                "started_at": "2026-12-01T10:00:00Z",
+            })
+        ]
+        # 13 matched routes under E1, plus 1 route each for E2..E13 so all 13 are live.
+        for j in range(1, 14):
+            events.append(json.dumps({
+                "type": "hit",
+                "session": "8f8a1c2e-0000-4000-8000-000000000099",
+                "finding_fingerprint": "fp-sca-1",
+                "symbol": "handler",
+                "route": f"GET /svc-1/r{j:02d}",
+                "auth": "anonymous",
+                "count": 20 - j,
+                "last_seen": "2026-12-01T10:05:00Z",
+            }))
+        for i in range(2, 14):
+            events.append(json.dumps({
+                "type": "hit",
+                "session": "8f8a1c2e-0000-4000-8000-000000000099",
+                "finding_fingerprint": "fp-sca-1",
+                "symbol": "handler",
+                "route": f"GET /svc-{i}/ok",
+                "auth": "anonymous",
+                "count": 100 - i,
+                "last_seen": "2026-12-01T10:05:00Z",
+            }))
+        # 12 unmodeled routes.
+        for k in range(1, 13):
+            events.append(json.dumps({
+                "type": "hit",
+                "session": "8f8a1c2e-0000-4000-8000-000000000099",
+                "finding_fingerprint": "fp-sca-1",
+                "symbol": "handler",
+                "route": f"POST /drift/r{k:02d}",
+                "auth": "anonymous",
+                "count": 50 - k,
+                "last_seen": "2026-12-01T10:06:00Z",
+            }))
+        ingest_events(repo.connection, pid, events)
+        repo.replace_context_sources(
+            run_uuid,
+            [(f"ctx-{i:02d}.md", "local file", True, "ok") for i in range(1, 13)],
+        )
+
+    client_local = TestClient(create_app())
+    p1 = client_local.get(f"/runs/{run_uuid}").text
+    corr_p1 = p1.split('id="tm-live-correlation"', 1)[1].split('Threat Modeling Report', 1)[0]
+    ep_block_p1 = corr_p1.split('id="live-entry-points"', 1)[1].split('id="unmodeled-routes"', 1)[0]
+    um_block_p1 = corr_p1.split('id="unmodeled-routes"', 1)[1].split('id="prioritized-threats"', 1)[0]
+    th_block_p1 = corr_p1.split('id="prioritized-threats"', 1)[1]
+
+    assert "(13)" in ep_block_p1 and "(12)" in um_block_p1 and "(13)" in th_block_p1
+    assert ep_block_p1.count("<tr>") == 11  # 1 header + 10 rows
+    assert th_block_p1.count("<tr>") == 11  # 1 header + 10 rows
+    assert "entry_points_page=2#live-entry-points" in ep_block_p1
+    assert "unmodeled_page=2#unmodeled-routes" in um_block_p1
+    assert "threats_page=2#prioritized-threats" in th_block_p1
+    assert "GET /svc-1/r01" in ep_block_p1 and "GET /svc-1/r10" in ep_block_p1
+    assert "GET /svc-1/r11" not in ep_block_p1
+    assert "+3 more" in ep_block_p1
+    assert "POST /drift/r01" in um_block_p1 and "POST /drift/r10" in um_block_p1
+    assert "POST /drift/r11" not in um_block_p1
+    assert "+2 more" in um_block_p1
+
+    # Preserves independent section params across links and clamps invalid values.
+    p2 = client_local.get(f"/runs/{run_uuid}?sources_page=2&threats_page=2")
+    assert p2.status_code == 200
+    src_p2 = p2.text.split('id="context-sources"', 1)[1].split('id="tm-live-correlation"', 1)[0]
+    corr_p2 = p2.text.split('id="tm-live-correlation"', 1)[1].split('Threat Modeling Report', 1)[0]
+    th_block_p2 = corr_p2.split('id="prioritized-threats"', 1)[1]
+    assert "ctx-11.md" in src_p2 and "ctx-01.md" not in src_p2
+    assert th_block_p2.count("<tr>") == 4  # 1 header + 3 remaining rows
+    assert "sources_page=2" in p2.text and "threats_page=2" in p2.text
+
+    ep_p2_html = client_local.get(f"/runs/{run_uuid}?entry_points_page=2").text
+    ep_block_p2 = ep_p2_html.split('id="live-entry-points"', 1)[1].split('id="unmodeled-routes"', 1)[0]
+    assert ep_block_p2.count("<tr>") == 4  # 1 header + 3 remaining rows
+
+    unmodeled_p2 = client_local.get(f"/runs/{run_uuid}?unmodeled_page=2").text
+    um_block_p2 = unmodeled_p2.split('id="unmodeled-routes"', 1)[1].split('id="prioritized-threats"', 1)[0]
+    assert "POST /drift/r11" in um_block_p2 and "POST /drift/r12" in um_block_p2
+    assert "POST /drift/r01" not in um_block_p2
+
+    clamped = client_local.get(f"/runs/{run_uuid}?sources_page=abc&entry_points_page=0&threats_page=999")
+    assert clamped.status_code == 200
+    src_clamped = clamped.text.split('id="context-sources"', 1)[1].split('id="tm-live-correlation"', 1)[0]
+    th_clamped = clamped.text.split('id="prioritized-threats"', 1)[1].split('Threat Modeling Report', 1)[0]
+    assert "ctx-01.md" in src_clamped
+    assert th_clamped.count("<tr>") == 4  # clamped to page 2 (3 remaining rows)

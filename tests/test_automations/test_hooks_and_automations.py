@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ import pytest
 from typer.testing import CliRunner
 
 from secfoo import runner as secfoo_runner
+from secfoo.automations import engine
 from secfoo.automations.engine import DelegateOutcome, execute_hook
 from secfoo.automations.hosts.adapters import parse_for_host, render_for_host
 from secfoo.automations.hosts.base import HookResult
@@ -667,6 +669,467 @@ def test_automations_status_ignores_malformed_opencode_map(tmp_path, monkeypatch
     plugin.parent.mkdir(parents=True)
     plugin.write_text("const RECIPE_MAP", encoding="utf-8")
     assert "No secfoo automations enabled" in _automations("status")
+
+
+def _init_temp_git_repo(repo: Path) -> None:
+    repo.mkdir(parents=True, exist_ok=True)
+    for cmd in (
+        ["git", "init", "-b", "main"],
+        ["git", "config", "user.name", "Test User"],
+        ["git", "config", "user.email", "test@example.com"],
+    ):
+        subprocess.run(cmd, cwd=repo, check=True, capture_output=True)
+    (repo / "tracked.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "tracked.py"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+
+def test_commit_guard_scans_commit_all_unstaged_changes(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init_temp_git_repo(repo)
+    (repo / "tracked.py").write_text("x = 2\n", encoding="utf-8")
+
+    seen: list[list[str]] = []
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -am 'update'"},
+            "cwd": str(repo),
+        }
+    )
+    _, code, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=tmp_path / "dedup",
+        delegate_fn=lambda _r, _e, files: (seen.append(list(files)), DelegateOutcome(passed=True))[1],
+    )
+    assert code == 0
+    assert seen == [["tracked.py"]]
+
+
+def test_commit_guard_scans_explicit_commit_paths(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init_temp_git_repo(repo)
+    (repo / "tracked.py").write_text("x = 2\n", encoding="utf-8")
+
+    seen: list[list[str]] = []
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit tracked.py -m 'direct'"},
+            "cwd": str(repo),
+        }
+    )
+    _, code, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=tmp_path / "dedup",
+        delegate_fn=lambda _r, _e, files: (seen.append(list(files)), DelegateOutcome(passed=True))[1],
+    )
+    assert code == 0
+    assert seen == [["tracked.py"]]
+
+
+def test_commit_guard_scans_push_ahead_of_upstream(tmp_path: Path) -> None:
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--bare", "-b", "main", str(bare)], check=True, capture_output=True)
+    repo = tmp_path / "repo"
+    _init_temp_git_repo(repo)
+    subprocess.run(["git", "remote", "add", "origin", str(bare)], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "push", "-u", "origin", "main"], cwd=repo, check=True, capture_output=True)
+
+    (repo / "pushed.py").write_text("y = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "pushed.py"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "ahead"], cwd=repo, check=True, capture_output=True)
+
+    seen: list[list[str]] = []
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git push"},
+            "cwd": str(repo),
+        }
+    )
+    _, code, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=tmp_path / "dedup",
+        delegate_fn=lambda _r, _e, files: (seen.append(list(files)), DelegateOutcome(passed=True))[1],
+    )
+    assert code == 0
+    assert seen == [["pushed.py"]]
+
+
+def _fake_git_lines(_cwd: str, args: list[str]) -> list[str] | None:
+    if args[:3] == ["diff", "--cached", "--name-only"]:
+        return ["<staged>"]
+    if args[:4] == ["diff", "--name-only", "-z", "HEAD"]:
+        return ["<tracked>"]
+    if args[:3] == ["diff", "--name-only", "-z"]:
+        return ["<pushed>"]
+    return None
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        # A message attached to -m that contains "a" is not -a.
+        ("git commit -m'fix a bug'", ["<staged>"]),
+        ('git commit -m "fix a bug"', ["<staged>"]),
+        ('git commit -am "msg"', ["<tracked>"]),
+        ("git commit -vam x", ["<tracked>"]),
+        ("git commit --all -m x", ["<tracked>"]),
+        # -u and -S take a value only when attached, so the next token is a path.
+        ("git commit -u app.py -m x", ["app.py"]),
+        ("git commit -S app.py -m x", ["app.py"]),
+        ("git commit --untracked-files app.py -m x", ["app.py"]),
+        ("git commit -F msg.txt app.py", ["app.py"]),
+        ("git commit -Fmsg.txt app.py", ["app.py"]),
+        ("git commit --message x app.py", ["app.py"]),
+        ("git commit --message=x app.py", ["app.py"]),
+        ("git commit -m x -- app.py", ["app.py"]),
+        ("git commit -i app.py -m x", ["<staged>", "app.py"]),
+        # Other segments of a chained command are not commit paths.
+        ('git commit -m "x"; echo done', ["<staged>"]),
+        ('git commit -m "x" && git push', ["<staged>", "<pushed>"]),
+        ("git add . && git commit -m x", ["<staged>"]),
+        ("GIT_AUTHOR_NAME=a git -C sub commit app.py -m x", ["app.py"]),
+        ("gh pr create --fill", ["<staged>"]),
+    ],
+)
+def test_staged_scope_reads_commit_and_push_arguments(command: str, expected: list[str]) -> None:
+    with patch.object(engine, "_run_git_lines", side_effect=_fake_git_lines):
+        assert engine._files_for_staged_scope(".", command) == expected
+
+
+def test_dedup_replays_cached_deny_within_ttl(tmp_path: Path):
+    claude_stdin = (FIXTURES / "claude" / "v1" / "pre_shell.json").read_text(encoding="utf-8")
+    calls: list[str] = []
+
+    def failing_scan(_recipe, _event, _files) -> DelegateOutcome:
+        calls.append("ran")
+        return DelegateOutcome(passed=False, findings_count=1, summary="AWS key found")
+
+    dedup_dir = tmp_path / "dedup"
+    out1, code1, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=claude_stdin,
+        env={},
+        dedup_dir=dedup_dir,
+        delegate_fn=failing_scan,
+    )
+    assert code1 == 0
+    assert json.loads(out1)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert len(calls) == 1
+
+    # Retrying the identical command within the TTL replays the cached deny without re-scanning.
+    out2, code2, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=claude_stdin,
+        env={},
+        dedup_dir=dedup_dir,
+        delegate_fn=failing_scan,
+    )
+    assert code2 == 0
+    assert len(calls) == 1
+    parsed2 = json.loads(out2)
+    assert parsed2["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "AWS key found" in parsed2["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_dedup_rescans_when_staged_diff_changes(tmp_path: Path):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "t"]):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+    target = repo / "app.py"
+    target.write_text('API_KEY = "AKIA1234567890123456"\n', encoding="utf-8")
+    subprocess.run(["git", "add", "app.py"], cwd=repo, check=True, capture_output=True)
+
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -m add"},
+            "cwd": str(repo),
+            "session_id": "s-diff-change",
+        }
+    )
+    calls: list[str] = []
+
+    def scan_by_content(_recipe, _event, _files) -> DelegateOutcome:
+        calls.append("ran")
+        if "AKIA" in target.read_text(encoding="utf-8"):
+            return DelegateOutcome(passed=False, findings_count=1, summary="secret in staged diff")
+        return DelegateOutcome(passed=True, summary="clean")
+
+    dedup_dir = tmp_path / "dedup"
+    out1, _, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=dedup_dir,
+        delegate_fn=scan_by_content,
+    )
+    assert json.loads(out1)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert len(calls) == 1
+
+    # Fix the secret in the same file and re-stage: same filename + same command must get a fresh scan.
+    target.write_text("API_KEY = os.environ['API_KEY']\n", encoding="utf-8")
+    subprocess.run(["git", "add", "app.py"], cwd=repo, check=True, capture_output=True)
+
+    out2, code2, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=dedup_dir,
+        delegate_fn=scan_by_content,
+    )
+    assert code2 == 0
+    assert len(calls) == 2
+    assert out2 == ""
+
+
+def test_dedup_in_flight_lock_waits_for_result_or_fails_closed_for_blocking_recipes(tmp_path: Path):
+    import threading
+
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -m test"},
+            "cwd": str(tmp_path),
+            "session_id": "s-inflight",
+        }
+    )
+    dedup_dir = tmp_path / "dedup"
+    started = threading.Event()
+    release = threading.Event()
+    calls: list[str] = []
+    results: list[tuple[str, int, str | None]] = []
+
+    def slow_deny(_recipe, _event, _files) -> DelegateOutcome:
+        calls.append("ran")
+        started.set()
+        release.wait(timeout=5)
+        return DelegateOutcome(passed=False, findings_count=1, summary="secret found")
+
+    # Case A: second caller arrives while first is in flight and receives its deny once it finishes.
+    t1 = threading.Thread(
+        target=lambda: results.append(
+            execute_hook(
+                "commit-guard",
+                declared_host="claude",
+                stdin_text=stdin,
+                env={},
+                dedup_dir=dedup_dir,
+                delegate_fn=slow_deny,
+            )
+        )
+    )
+    t1.start()
+    assert started.wait(timeout=2)
+
+    t2_box: list[tuple[str, int, str | None]] = []
+    t2 = threading.Thread(
+        target=lambda: t2_box.append(
+            execute_hook(
+                "commit-guard",
+                declared_host="claude",
+                stdin_text=stdin,
+                env={},
+                dedup_dir=dedup_dir,
+                delegate_fn=slow_deny,
+                dedup_wait_seconds=2.0,
+            )
+        )
+    )
+    t2.start()
+    time.sleep(0.1)
+    release.set()
+    t1.join(timeout=2)
+    t2.join(timeout=2)
+
+    assert len(calls) == 1
+    assert len(t2_box) == 1
+    assert json.loads(t2_box[0][0])["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    # Case B: blocking recipe still in flight past wait budget fails closed with deny.
+    dedup_blocked = tmp_path / "dedup-blocked"
+    started2 = threading.Event()
+    release2 = threading.Event()
+
+    def stuck_scan(_recipe, _event, _files) -> DelegateOutcome:
+        started2.set()
+        release2.wait(timeout=5)
+        return DelegateOutcome(passed=True)
+
+    t3 = threading.Thread(
+        target=lambda: execute_hook(
+            "commit-guard",
+            declared_host="claude",
+            stdin_text=stdin,
+            env={},
+            dedup_dir=dedup_blocked,
+            delegate_fn=stuck_scan,
+        )
+    )
+    t3.start()
+    assert started2.wait(timeout=2)
+    try:
+        out_busy, code_busy, _ = execute_hook(
+            "commit-guard",
+            declared_host="claude",
+            stdin_text=stdin,
+            env={},
+            dedup_dir=dedup_blocked,
+            delegate_fn=stuck_scan,
+            dedup_wait_seconds=0.05,
+        )
+        assert code_busy == 0
+        parsed_busy = json.loads(out_busy)
+        assert parsed_busy["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert "already in progress" in parsed_busy["hookSpecificOutput"]["permissionDecisionReason"]
+
+        # Case C: non-blocking recipe in flight past wait budget warns instead of denying.
+        user_recipes = tmp_path / "user-recipes"
+        user_recipes.mkdir()
+        (user_recipes / "advisory-guard.toml").write_text(
+            'id = "advisory-guard"\nversion = 1\nevents = ["pre_shell"]\nblocking = false\nskills = ["sast"]\n',
+            encoding="utf-8",
+        )
+        dedup_warn = tmp_path / "dedup-warn"
+        started3 = threading.Event()
+        release3 = threading.Event()
+
+        def stuck_advisory(_recipe, _event, _files) -> DelegateOutcome:
+            started3.set()
+            release3.wait(timeout=5)
+            return DelegateOutcome(passed=True)
+
+        t4 = threading.Thread(
+            target=lambda: execute_hook(
+                "advisory-guard",
+                declared_host="claude",
+                stdin_text=stdin,
+                env={},
+                user_recipes_dir=user_recipes,
+                dedup_dir=dedup_warn,
+                delegate_fn=stuck_advisory,
+            )
+        )
+        t4.start()
+        assert started3.wait(timeout=2)
+        try:
+            out_adv, code_adv, _ = execute_hook(
+                "advisory-guard",
+                declared_host="claude",
+                stdin_text=stdin,
+                env={},
+                user_recipes_dir=user_recipes,
+                dedup_dir=dedup_warn,
+                delegate_fn=stuck_advisory,
+                dedup_wait_seconds=0.05,
+            )
+            assert code_adv == 0
+            assert "already in progress" in json.loads(out_adv)["systemMessage"]
+        finally:
+            release3.set()
+            t4.join(timeout=2)
+    finally:
+        release2.set()
+        t3.join(timeout=2)
+
+
+def test_dedup_expired_lock_triggers_fresh_scan(tmp_path: Path):
+    import os
+
+    claude_stdin = (FIXTURES / "claude" / "v1" / "pre_shell.json").read_text(encoding="utf-8")
+    calls: list[str] = []
+
+    def scan(_recipe, _event, _files) -> DelegateOutcome:
+        calls.append("ran")
+        return DelegateOutcome(passed=False, findings_count=1, summary="secret found")
+
+    dedup_dir = tmp_path / "dedup"
+    execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=claude_stdin,
+        env={},
+        dedup_dir=dedup_dir,
+        delegate_fn=scan,
+    )
+    assert len(calls) == 1
+
+    # Age the lock past the TTL so the next invocation runs a fresh scan.
+    locks = list(dedup_dir.glob("*.lock"))
+    assert len(locks) == 1
+    expired = time.time() - 60.0
+    os.utime(locks[0], (expired, expired))
+
+    out2, _, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=claude_stdin,
+        env={},
+        dedup_dir=dedup_dir,
+        delegate_fn=scan,
+    )
+    assert len(calls) == 2
+    assert json.loads(out2)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_dedup_rescans_commit_all_when_an_unstaged_tracked_file_changes(tmp_path: Path) -> None:
+    """`git commit -a` scans unstaged tracked files (#344), which the staged diff does not
+    cover. Editing one between two identical commands must get a fresh scan, not a replay."""
+    repo = tmp_path / "repo"
+    _init_temp_git_repo(repo)
+    target = repo / "tracked.py"
+    target.write_text("x = 2\n", encoding="utf-8")
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -am 'update'"},
+            "cwd": str(repo),
+            "session_id": "s-commit-all",
+        }
+    )
+    calls: list[str] = []
+
+    def scan_by_content(_recipe, _event, _files) -> DelegateOutcome:
+        calls.append("ran")
+        if "LEAKED_TOKEN" in target.read_text(encoding="utf-8"):
+            return DelegateOutcome(passed=False, findings_count=1, summary="secret in tracked file")
+        return DelegateOutcome(passed=True, summary="clean")
+
+    dedup_dir = tmp_path / "dedup"
+    kwargs = {"declared_host": "claude", "stdin_text": stdin, "env": {}, "dedup_dir": dedup_dir}
+    out1, _, _ = execute_hook("commit-guard", delegate_fn=scan_by_content, **kwargs)
+    assert out1 == ""
+    assert len(calls) == 1
+
+    target.write_text('x = 2\nTOKEN = "LEAKED_TOKEN"\n', encoding="utf-8")
+    out2, _, _ = execute_hook("commit-guard", delegate_fn=scan_by_content, **kwargs)
+    assert len(calls) == 2
+    assert json.loads(out2)["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 def test_pr_security_review_scans_outgoing_files_on_pre_shell(tmp_path, monkeypatch):

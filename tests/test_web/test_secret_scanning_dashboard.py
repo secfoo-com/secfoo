@@ -171,3 +171,21 @@ def test_build_same_type_and_location_different_ids_get_distinct_keys(tmp_path):
     keys = {f.key for f in dash.findings}
     assert len(keys) == 2
     repo.close()
+
+
+def test_build_caps_top_findings_at_ten_with_deterministic_order(tmp_path):
+    repo = _repo(tmp_path)
+    severities = (["High"] * 4) + (["Medium"] * 5) + (["Low"] * 5)
+    rows = "".join(
+        f"| S{i:02d} | Secret {i:02d} | `file_{i:02d}.yml:1` | config | Looks live | {sev} |\n"
+        for i, sev in enumerate(severities, start=1)
+    )
+    _seed(tmp_path, repo, project_name="acme/app", report_text=_report(rows=rows))
+
+    dash = secret_scanning_dashboard.build(repo)
+    assert dash.total == 14
+    assert len(dash.findings) == 14
+    assert len(dash.top_findings) == 10
+    assert [f.severity for f in dash.top_findings] == (["High"] * 4) + (["Medium"] * 5) + ["Low"]
+    assert [f.finding_id for f in dash.top_findings] == [f"S{i:02d}" for i in range(1, 11)]
+    repo.close()
