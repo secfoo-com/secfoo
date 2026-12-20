@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-20T04:55:22Z",
+  "generated_at": "2026-12-20T12:08:54Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -734,6 +734,122 @@
       "level": null
     },
     {
+      "login": "inanitynoupcase",
+      "points": 18,
+      "counts": {
+        "hard": 0,
+        "medium": 2,
+        "low": 2
+      },
+      "merged_prs": 4,
+      "awards": [
+        {
+          "pr": 365,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/365",
+          "issue": 361,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/361",
+          "issue_title": "Windows CI: field harness python-fastapi recipe misses the vulnerable call (1 false negative)",
+          "contributor": "inanitynoupcase",
+          "merged_at": "2026-12-17T20:23:43Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 402,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/402",
+          "issue": 390,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/390",
+          "issue_title": "Dashboard: shared 10-row pager and View-all components",
+          "contributor": "inanitynoupcase",
+          "merged_at": "2026-12-19T17:23:30Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 405,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/405",
+          "issue": 397,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/397",
+          "issue_title": "Secret scanning: paginate the findings list; cap Top findings and By project at 10",
+          "contributor": "inanitynoupcase",
+          "merged_at": "2026-12-20T09:01:19Z",
+          "difficulty": "low",
+          "points": 3
+        },
+        {
+          "pr": 406,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/406",
+          "issue": 401,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/401",
+          "issue_title": "Run detail page: cap context sources and threat-model correlation lists at 10",
+          "contributor": "inanitynoupcase",
+          "merged_at": "2026-12-20T09:07:57Z",
+          "difficulty": "low",
+          "points": 3
+        }
+      ],
+      "rank": 7,
+      "level": null
+    },
+    {
+      "login": "vashisht-k",
+      "points": 18,
+      "counts": {
+        "hard": 0,
+        "medium": 2,
+        "low": 2
+      },
+      "merged_prs": 4,
+      "awards": [
+        {
+          "pr": 370,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/370",
+          "issue": 351,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/351",
+          "issue_title": "`secfoo automations enable/disable` has no `--scope`: user-level and local hooks can't be set from the CLI",
+          "contributor": "vashisht-k",
+          "merged_at": "2026-12-17T20:41:04Z",
+          "difficulty": "low",
+          "points": 3
+        },
+        {
+          "pr": 374,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/374",
+          "issue": 343,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/343",
+          "issue_title": "commit-guard misses chained commands: `git add -A && git commit`, `cd x && git commit`, `git -C dir commit`",
+          "contributor": "vashisht-k",
+          "merged_at": "2026-12-17T20:49:49Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 376,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/376",
+          "issue": 353,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/353",
+          "issue_title": "docs/automations.md is out of step with the code (pr-security-review event, async hooks, host trust prerequisites)",
+          "contributor": "vashisht-k",
+          "merged_at": "2026-12-20T03:56:28Z",
+          "difficulty": "low",
+          "points": 3
+        },
+        {
+          "pr": 378,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/378",
+          "issue": 344,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/344",
+          "issue_title": "commit-guard scans nothing for `git commit -a`, `git commit <paths>` and `git push` (scope=staged only reads the index)",
+          "contributor": "vashisht-k",
+          "merged_at": "2026-12-20T09:15:39Z",
+          "difficulty": "medium",
+          "points": 6
+        }
+      ],
+      "rank": 8,
+      "level": null
+    },
+    {
       "login": "RiccardoBifulco",
       "points": 18,
       "counts": {
@@ -810,7 +926,7 @@
           "points": 3
         }
       ],
-      "rank": 7,
+      "rank": 9,
       "level": null
     },
     {
@@ -846,43 +962,7 @@
           "points": 6
         }
       ],
-      "rank": 8,
-      "level": null
-    },
-    {
-      "login": "inanitynoupcase",
-      "points": 12,
-      "counts": {
-        "hard": 0,
-        "medium": 2,
-        "low": 0
-      },
-      "merged_prs": 2,
-      "awards": [
-        {
-          "pr": 365,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/365",
-          "issue": 361,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/361",
-          "issue_title": "Windows CI: field harness python-fastapi recipe misses the vulnerable call (1 false negative)",
-          "contributor": "inanitynoupcase",
-          "merged_at": "2026-12-17T20:23:43Z",
-          "difficulty": "medium",
-          "points": 6
-        },
-        {
-          "pr": 402,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/402",
-          "issue": 390,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/390",
-          "issue_title": "Dashboard: shared 10-row pager and View-all components",
-          "contributor": "inanitynoupcase",
-          "merged_at": "2026-12-19T17:23:30Z",
-          "difficulty": "medium",
-          "points": 6
-        }
-      ],
-      "rank": 9,
+      "rank": 10,
       "level": null
     },
     {
@@ -925,53 +1005,6 @@
           "issue_title": "Docs: per-agent setup and troubleshooting guide",
           "contributor": "dbdefault",
           "merged_at": "2026-11-10T17:11:30Z",
-          "difficulty": "low",
-          "points": 3
-        }
-      ],
-      "rank": 10,
-      "level": null
-    },
-    {
-      "login": "vashisht-k",
-      "points": 12,
-      "counts": {
-        "hard": 0,
-        "medium": 1,
-        "low": 2
-      },
-      "merged_prs": 3,
-      "awards": [
-        {
-          "pr": 370,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/370",
-          "issue": 351,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/351",
-          "issue_title": "`secfoo automations enable/disable` has no `--scope`: user-level and local hooks can't be set from the CLI",
-          "contributor": "vashisht-k",
-          "merged_at": "2026-12-17T20:41:04Z",
-          "difficulty": "low",
-          "points": 3
-        },
-        {
-          "pr": 374,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/374",
-          "issue": 343,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/343",
-          "issue_title": "commit-guard misses chained commands: `git add -A && git commit`, `cd x && git commit`, `git -C dir commit`",
-          "contributor": "vashisht-k",
-          "merged_at": "2026-12-17T20:49:49Z",
-          "difficulty": "medium",
-          "points": 6
-        },
-        {
-          "pr": 376,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/376",
-          "issue": 353,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/353",
-          "issue_title": "docs/automations.md is out of step with the code (pr-security-review event, async hooks, host trust prerequisites)",
-          "contributor": "vashisht-k",
-          "merged_at": "2026-12-20T03:56:28Z",
           "difficulty": "low",
           "points": 3
         }
@@ -1041,6 +1074,42 @@
       "level": null
     },
     {
+      "login": "jastudilloi",
+      "points": 9,
+      "counts": {
+        "hard": 0,
+        "medium": 1,
+        "low": 1
+      },
+      "merged_prs": 2,
+      "awards": [
+        {
+          "pr": 371,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/371",
+          "issue": 349,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/349",
+          "issue_title": "Cline: enabling a second recipe on the same event is refused, and secfoo's own script is called \"not a secfoo hook\"",
+          "contributor": "jastudilloi",
+          "merged_at": "2026-12-17T20:10:33Z",
+          "difficulty": "low",
+          "points": 3
+        },
+        {
+          "pr": 375,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/375",
+          "issue": 342,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/342",
+          "issue_title": "Security: retrying a blocked `git commit` within 30 s is allowed without a scan (dedup returns allow)",
+          "contributor": "jastudilloi",
+          "merged_at": "2026-12-20T09:24:20Z",
+          "difficulty": "medium",
+          "points": 6
+        }
+      ],
+      "rank": 14,
+      "level": null
+    },
+    {
       "login": "AdithKB",
       "points": 6,
       "counts": {
@@ -1062,7 +1131,7 @@
           "points": 6
         }
       ],
-      "rank": 14,
+      "rank": 15,
       "level": null
     },
     {
@@ -1087,7 +1156,7 @@
           "points": 6
         }
       ],
-      "rank": 15,
+      "rank": 16,
       "level": null
     },
     {
@@ -1112,7 +1181,32 @@
           "points": 6
         }
       ],
-      "rank": 16,
+      "rank": 17,
+      "level": null
+    },
+    {
+      "login": "YashJha22",
+      "points": 6,
+      "counts": {
+        "hard": 0,
+        "medium": 1,
+        "low": 0
+      },
+      "merged_prs": 1,
+      "awards": [
+        {
+          "pr": 404,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/404",
+          "issue": 345,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/345",
+          "issue_title": "`pr-security-review` is a no-op on every host (no files on a shell event; plugin wires it to Stop, which it ignores)",
+          "contributor": "YashJha22",
+          "merged_at": "2026-12-20T09:33:46Z",
+          "difficulty": "medium",
+          "points": 6
+        }
+      ],
+      "rank": 18,
       "level": null
     },
     {
@@ -1137,7 +1231,7 @@
           "points": 3
         }
       ],
-      "rank": 17,
+      "rank": 19,
       "level": null
     },
     {
@@ -1162,7 +1256,7 @@
           "points": 3
         }
       ],
-      "rank": 18,
+      "rank": 20,
       "level": null
     },
     {
@@ -1187,7 +1281,7 @@
           "points": 3
         }
       ],
-      "rank": 19,
+      "rank": 21,
       "level": null
     },
     {
@@ -1212,7 +1306,7 @@
           "points": 3
         }
       ],
-      "rank": 20,
+      "rank": 22,
       "level": null
     },
     {
@@ -1237,32 +1331,7 @@
           "points": 3
         }
       ],
-      "rank": 21,
-      "level": null
-    },
-    {
-      "login": "jastudilloi",
-      "points": 3,
-      "counts": {
-        "hard": 0,
-        "medium": 0,
-        "low": 1
-      },
-      "merged_prs": 1,
-      "awards": [
-        {
-          "pr": 371,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/371",
-          "issue": 349,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/349",
-          "issue_title": "Cline: enabling a second recipe on the same event is refused, and secfoo's own script is called \"not a secfoo hook\"",
-          "contributor": "jastudilloi",
-          "merged_at": "2026-12-17T20:10:33Z",
-          "difficulty": "low",
-          "points": 3
-        }
-      ],
-      "rank": 22,
+      "rank": 23,
       "level": null
     },
     {
@@ -1287,7 +1356,7 @@
           "points": 3
         }
       ],
-      "rank": 23,
+      "rank": 24,
       "level": null
     },
     {
@@ -1312,7 +1381,7 @@
           "points": 3
         }
       ],
-      "rank": 24,
+      "rank": 25,
       "level": null
     },
     {
@@ -1337,7 +1406,7 @@
           "points": 3
         }
       ],
-      "rank": 25,
+      "rank": 26,
       "level": null
     },
     {
@@ -1362,7 +1431,7 @@
           "points": 3
         }
       ],
-      "rank": 26,
+      "rank": 27,
       "level": null
     },
     {
@@ -1375,7 +1444,7 @@
       },
       "merged_prs": 9,
       "awards": [],
-      "rank": 27,
+      "rank": 28,
       "level": null
     },
     {
@@ -1388,7 +1457,7 @@
       },
       "merged_prs": 8,
       "awards": [],
-      "rank": 28,
+      "rank": 29,
       "level": null
     },
     {
@@ -1401,7 +1470,7 @@
       },
       "merged_prs": 7,
       "awards": [],
-      "rank": 29,
+      "rank": 30,
       "level": null
     },
     {
@@ -1414,7 +1483,7 @@
       },
       "merged_prs": 2,
       "awards": [],
-      "rank": 30,
+      "rank": 31,
       "level": null
     },
     {
@@ -1427,7 +1496,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 31,
+      "rank": 32,
       "level": null
     },
     {
@@ -1440,7 +1509,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 32,
+      "rank": 33,
       "level": null
     },
     {
@@ -1453,7 +1522,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 33,
+      "rank": 34,
       "level": null
     },
     {
@@ -1466,7 +1535,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 34,
+      "rank": 35,
       "level": null
     },
     {
@@ -1479,11 +1548,66 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 35,
+      "rank": 36,
       "level": null
     }
   ],
   "awards": [
+    {
+      "pr": 404,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/404",
+      "issue": 345,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/345",
+      "issue_title": "`pr-security-review` is a no-op on every host (no files on a shell event; plugin wires it to Stop, which it ignores)",
+      "contributor": "YashJha22",
+      "merged_at": "2026-12-20T09:33:46Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 375,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/375",
+      "issue": 342,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/342",
+      "issue_title": "Security: retrying a blocked `git commit` within 30 s is allowed without a scan (dedup returns allow)",
+      "contributor": "jastudilloi",
+      "merged_at": "2026-12-20T09:24:20Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 378,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/378",
+      "issue": 344,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/344",
+      "issue_title": "commit-guard scans nothing for `git commit -a`, `git commit <paths>` and `git push` (scope=staged only reads the index)",
+      "contributor": "vashisht-k",
+      "merged_at": "2026-12-20T09:15:39Z",
+      "difficulty": "medium",
+      "points": 6
+    },
+    {
+      "pr": 406,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/406",
+      "issue": 401,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/401",
+      "issue_title": "Run detail page: cap context sources and threat-model correlation lists at 10",
+      "contributor": "inanitynoupcase",
+      "merged_at": "2026-12-20T09:07:57Z",
+      "difficulty": "low",
+      "points": 3
+    },
+    {
+      "pr": 405,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/405",
+      "issue": 397,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/397",
+      "issue_title": "Secret scanning: paginate the findings list; cap Top findings and By project at 10",
+      "contributor": "inanitynoupcase",
+      "merged_at": "2026-12-20T09:01:19Z",
+      "difficulty": "low",
+      "points": 3
+    },
     {
       "pr": 376,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/376",

@@ -1,6 +1,6 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-12-20 04:55:22 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-12-20 12:08:54 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
@@ -12,26 +12,27 @@ _Updated 2026-12-20 04:55:22 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 4 | [@aaas72](https://github.com/aaas72) | **28** | Bronze | 1 | 3 | 0 | 4 |
 | 5 | [@kushaldave002](https://github.com/kushaldave002) | **18** | — | 0 | 3 | 0 | 3 |
 | 6 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 5 |
-| 7 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | **18** | — | 0 | 0 | 6 | 6 |
-| 8 | [@oliarmak-web](https://github.com/oliarmak-web) | **16** | — | 1 | 1 | 0 | 2 |
-| 9 | [@inanitynoupcase](https://github.com/inanitynoupcase) | **12** | — | 0 | 2 | 0 | 2 |
-| 10 | [@dbdefault](https://github.com/dbdefault) | **12** | — | 0 | 1 | 2 | 3 |
-| 11 | [@vashisht-k](https://github.com/vashisht-k) | **12** | — | 0 | 1 | 2 | 3 |
+| 7 | [@inanitynoupcase](https://github.com/inanitynoupcase) | **18** | — | 0 | 2 | 2 | 4 |
+| 8 | [@vashisht-k](https://github.com/vashisht-k) | **18** | — | 0 | 2 | 2 | 4 |
+| 9 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | **18** | — | 0 | 0 | 6 | 6 |
+| 10 | [@oliarmak-web](https://github.com/oliarmak-web) | **16** | — | 1 | 1 | 0 | 2 |
+| 11 | [@dbdefault](https://github.com/dbdefault) | **12** | — | 0 | 1 | 2 | 3 |
 | 12 | [@Shruti070107](https://github.com/Shruti070107) | **10** | — | 1 | 0 | 0 | 3 |
 | 13 | [@hedigrrr1](https://github.com/hedigrrr1) | **9** | — | 0 | 1 | 1 | 2 |
-| 14 | [@AdithKB](https://github.com/AdithKB) | **6** | — | 0 | 1 | 0 | 4 |
-| 15 | [@saryeljaramany](https://github.com/saryeljaramany) | **6** | — | 0 | 1 | 0 | 2 |
-| 16 | [@Arush-Banerjee](https://github.com/Arush-Banerjee) | **6** | — | 0 | 1 | 0 | 1 |
-| 17 | [@vsn411](https://github.com/vsn411) | **3** | — | 0 | 0 | 1 | 43 |
-| 18 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 10 |
-| 19 | [@AyhamJo7](https://github.com/AyhamJo7) | **3** | — | 0 | 0 | 1 | 1 |
-| 20 | [@cnYui](https://github.com/cnYui) | **3** | — | 0 | 0 | 1 | 1 |
-| 21 | [@exitliqllm](https://github.com/exitliqllm) | **3** | — | 0 | 0 | 1 | 1 |
-| 22 | [@jastudilloi](https://github.com/jastudilloi) | **3** | — | 0 | 0 | 1 | 1 |
-| 23 | [@JuanMCanchala](https://github.com/JuanMCanchala) | **3** | — | 0 | 0 | 1 | 1 |
-| 24 | [@Kidkender](https://github.com/Kidkender) | **3** | — | 0 | 0 | 1 | 1 |
-| 25 | [@niharika3715](https://github.com/niharika3715) | **3** | — | 0 | 0 | 1 | 1 |
-| 26 | [@onetwothird](https://github.com/onetwothird) | **3** | — | 0 | 0 | 1 | 1 |
+| 14 | [@jastudilloi](https://github.com/jastudilloi) | **9** | — | 0 | 1 | 1 | 2 |
+| 15 | [@AdithKB](https://github.com/AdithKB) | **6** | — | 0 | 1 | 0 | 4 |
+| 16 | [@saryeljaramany](https://github.com/saryeljaramany) | **6** | — | 0 | 1 | 0 | 2 |
+| 17 | [@Arush-Banerjee](https://github.com/Arush-Banerjee) | **6** | — | 0 | 1 | 0 | 1 |
+| 18 | [@YashJha22](https://github.com/YashJha22) | **6** | — | 0 | 1 | 0 | 1 |
+| 19 | [@vsn411](https://github.com/vsn411) | **3** | — | 0 | 0 | 1 | 43 |
+| 20 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 10 |
+| 21 | [@AyhamJo7](https://github.com/AyhamJo7) | **3** | — | 0 | 0 | 1 | 1 |
+| 22 | [@cnYui](https://github.com/cnYui) | **3** | — | 0 | 0 | 1 | 1 |
+| 23 | [@exitliqllm](https://github.com/exitliqllm) | **3** | — | 0 | 0 | 1 | 1 |
+| 24 | [@JuanMCanchala](https://github.com/JuanMCanchala) | **3** | — | 0 | 0 | 1 | 1 |
+| 25 | [@Kidkender](https://github.com/Kidkender) | **3** | — | 0 | 0 | 1 | 1 |
+| 26 | [@niharika3715](https://github.com/niharika3715) | **3** | — | 0 | 0 | 1 | 1 |
+| 27 | [@onetwothird](https://github.com/onetwothird) | **3** | — | 0 | 0 | 1 | 1 |
 
 Merged PRs but no scored issues yet: [@Varunpoojari](https://github.com/Varunpoojari), [@Manoj7ar](https://github.com/Manoj7ar), [@AmirNCI](https://github.com/AmirNCI), [@goul4rt](https://github.com/goul4rt), [@deba310984](https://github.com/deba310984), [@geet038](https://github.com/geet038), [@hemanthexe](https://github.com/hemanthexe), [@Melwinjoel20](https://github.com/Melwinjoel20), [@Theankitmishra](https://github.com/Theankitmishra).
 
@@ -57,6 +58,11 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-12-20 | [@YashJha22](https://github.com/YashJha22) | [#404](https://github.com/secfoo-com/secfoo/pull/404) | [#345](https://github.com/secfoo-com/secfoo/issues/345) `pr-security-review` is a no-op on every host (no files on a shell event; plugin wires it to Stop, which it ignores) | medium | +6 |
+| 2026-12-20 | [@jastudilloi](https://github.com/jastudilloi) | [#375](https://github.com/secfoo-com/secfoo/pull/375) | [#342](https://github.com/secfoo-com/secfoo/issues/342) Security: retrying a blocked `git commit` within 30 s is allowed without a scan (dedup returns allow) | medium | +6 |
+| 2026-12-20 | [@vashisht-k](https://github.com/vashisht-k) | [#378](https://github.com/secfoo-com/secfoo/pull/378) | [#344](https://github.com/secfoo-com/secfoo/issues/344) commit-guard scans nothing for `git commit -a`, `git commit <paths>` and `git push` (scope=staged only reads the index) | medium | +6 |
+| 2026-12-20 | [@inanitynoupcase](https://github.com/inanitynoupcase) | [#406](https://github.com/secfoo-com/secfoo/pull/406) | [#401](https://github.com/secfoo-com/secfoo/issues/401) Run detail page: cap context sources and threat-model correlation lists at 10 | low | +3 |
+| 2026-12-20 | [@inanitynoupcase](https://github.com/inanitynoupcase) | [#405](https://github.com/secfoo-com/secfoo/pull/405) | [#397](https://github.com/secfoo-com/secfoo/issues/397) Secret scanning: paginate the findings list; cap Top findings and By project at 10 | low | +3 |
 | 2026-12-20 | [@vashisht-k](https://github.com/vashisht-k) | [#376](https://github.com/secfoo-com/secfoo/pull/376) | [#353](https://github.com/secfoo-com/secfoo/issues/353) docs/automations.md is out of step with the code (pr-security-review event, async hooks, host trust prerequisites) | low | +3 |
 | 2026-12-19 | [@inanitynoupcase](https://github.com/inanitynoupcase) | [#402](https://github.com/secfoo-com/secfoo/pull/402) | [#390](https://github.com/secfoo-com/secfoo/issues/390) Dashboard: shared 10-row pager and View-all components | medium | +6 |
 | 2026-12-17 | [@vashisht-k](https://github.com/vashisht-k) | [#374](https://github.com/secfoo-com/secfoo/pull/374) | [#343](https://github.com/secfoo-com/secfoo/issues/343) commit-guard misses chained commands: `git add -A && git commit`, `cd x && git commit`, `git -C dir commit` | medium | +6 |
@@ -77,11 +83,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#296](https://github.com/secfoo-com/secfoo/pull/296) | [#246](https://github.com/secfoo-com/secfoo/issues/246) Automations for OpenAI Codex: trusted hooks, shared skills, scheduled tasks | medium | +6 |
 | 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#331](https://github.com/secfoo-com/secfoo/pull/331) | [#318](https://github.com/secfoo-com/secfoo/issues/318) Field tests: a rerunnable real-app harness (`field/` recipes, expected verdicts, weekly workflow) | medium | +6 |
 | 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#332](https://github.com/secfoo-com/secfoo/pull/332) | [#327](https://github.com/secfoo-com/secfoo/issues/327) Run the developer-stage runtime loop in real CI: tests under the probe, ingest, gate, SARIF | medium | +6 |
-| 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#333](https://github.com/secfoo-com/secfoo/pull/333) | [#326](https://github.com/secfoo-com/secfoo/issues/326) Measure watchlist symbol coverage on real projects: how many findings can ever reach "Executed"? | medium | +6 |
-| 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#295](https://github.com/secfoo-com/secfoo/pull/295) | [#245](https://github.com/secfoo-com/secfoo/issues/245) Automations for GitHub Copilot: hooks in CLI, VS Code and the cloud agent | medium | +6 |
-| 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#294](https://github.com/secfoo-com/secfoo/pull/294) | [#244](https://github.com/secfoo-com/secfoo/issues/244) Automations for Grok Build (formerly Cursor): hooks, cloud agents and Automations | medium | +6 |
-| 2026-12-07 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#293](https://github.com/secfoo-com/secfoo/pull/293) | [#243](https://github.com/secfoo-com/secfoo/issues/243) Automations for Claude Code: hooks + plugin recipes (reference implementation) | medium | +6 |
-| 2026-12-07 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#291](https://github.com/secfoo-com/secfoo/pull/291) | [#242](https://github.com/secfoo-com/secfoo/issues/242) `secfoo hook` + `secfoo automations`: one tested entrypoint for every AI tool, recipes enabled on the fly | hard | +10 |
 
 ## Needs a difficulty label
 
