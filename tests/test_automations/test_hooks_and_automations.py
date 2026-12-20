@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ import pytest
 from typer.testing import CliRunner
 
 from secfoo import runner as secfoo_runner
+from secfoo.automations import engine
 from secfoo.automations.engine import DelegateOutcome, execute_hook
 from secfoo.automations.hosts.adapters import parse_for_host, render_for_host
 from secfoo.automations.hosts.base import HookResult
@@ -667,3 +669,143 @@ def test_automations_status_ignores_malformed_opencode_map(tmp_path, monkeypatch
     plugin.parent.mkdir(parents=True)
     plugin.write_text("const RECIPE_MAP", encoding="utf-8")
     assert "No secfoo automations enabled" in _automations("status")
+
+
+def _init_temp_git_repo(repo: Path) -> None:
+    repo.mkdir(parents=True, exist_ok=True)
+    for cmd in (
+        ["git", "init", "-b", "main"],
+        ["git", "config", "user.name", "Test User"],
+        ["git", "config", "user.email", "test@example.com"],
+    ):
+        subprocess.run(cmd, cwd=repo, check=True, capture_output=True)
+    (repo / "tracked.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "tracked.py"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+
+def test_commit_guard_scans_commit_all_unstaged_changes(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init_temp_git_repo(repo)
+    (repo / "tracked.py").write_text("x = 2\n", encoding="utf-8")
+
+    seen: list[list[str]] = []
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -am 'update'"},
+            "cwd": str(repo),
+        }
+    )
+    _, code, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=tmp_path / "dedup",
+        delegate_fn=lambda _r, _e, files: (seen.append(list(files)), DelegateOutcome(passed=True))[1],
+    )
+    assert code == 0
+    assert seen == [["tracked.py"]]
+
+
+def test_commit_guard_scans_explicit_commit_paths(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init_temp_git_repo(repo)
+    (repo / "tracked.py").write_text("x = 2\n", encoding="utf-8")
+
+    seen: list[list[str]] = []
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit tracked.py -m 'direct'"},
+            "cwd": str(repo),
+        }
+    )
+    _, code, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=tmp_path / "dedup",
+        delegate_fn=lambda _r, _e, files: (seen.append(list(files)), DelegateOutcome(passed=True))[1],
+    )
+    assert code == 0
+    assert seen == [["tracked.py"]]
+
+
+def test_commit_guard_scans_push_ahead_of_upstream(tmp_path: Path) -> None:
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--bare", "-b", "main", str(bare)], check=True, capture_output=True)
+    repo = tmp_path / "repo"
+    _init_temp_git_repo(repo)
+    subprocess.run(["git", "remote", "add", "origin", str(bare)], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "push", "-u", "origin", "main"], cwd=repo, check=True, capture_output=True)
+
+    (repo / "pushed.py").write_text("y = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "pushed.py"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "ahead"], cwd=repo, check=True, capture_output=True)
+
+    seen: list[list[str]] = []
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git push"},
+            "cwd": str(repo),
+        }
+    )
+    _, code, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=tmp_path / "dedup",
+        delegate_fn=lambda _r, _e, files: (seen.append(list(files)), DelegateOutcome(passed=True))[1],
+    )
+    assert code == 0
+    assert seen == [["pushed.py"]]
+
+
+def _fake_git_lines(_cwd: str, args: list[str]) -> list[str] | None:
+    if args[:3] == ["diff", "--cached", "--name-only"]:
+        return ["<staged>"]
+    if args[:4] == ["diff", "--name-only", "-z", "HEAD"]:
+        return ["<tracked>"]
+    if args[:3] == ["diff", "--name-only", "-z"]:
+        return ["<pushed>"]
+    return None
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        # A message attached to -m that contains "a" is not -a.
+        ("git commit -m'fix a bug'", ["<staged>"]),
+        ('git commit -m "fix a bug"', ["<staged>"]),
+        ('git commit -am "msg"', ["<tracked>"]),
+        ("git commit -vam x", ["<tracked>"]),
+        ("git commit --all -m x", ["<tracked>"]),
+        # -u and -S take a value only when attached, so the next token is a path.
+        ("git commit -u app.py -m x", ["app.py"]),
+        ("git commit -S app.py -m x", ["app.py"]),
+        ("git commit --untracked-files app.py -m x", ["app.py"]),
+        ("git commit -F msg.txt app.py", ["app.py"]),
+        ("git commit -Fmsg.txt app.py", ["app.py"]),
+        ("git commit --message x app.py", ["app.py"]),
+        ("git commit --message=x app.py", ["app.py"]),
+        ("git commit -m x -- app.py", ["app.py"]),
+        ("git commit -i app.py -m x", ["<staged>", "app.py"]),
+        # Other segments of a chained command are not commit paths.
+        ('git commit -m "x"; echo done', ["<staged>"]),
+        ('git commit -m "x" && git push', ["<staged>", "<pushed>"]),
+        ("git add . && git commit -m x", ["<staged>"]),
+        ("GIT_AUTHOR_NAME=a git -C sub commit app.py -m x", ["app.py"]),
+        ("gh pr create --fill", ["<staged>"]),
+    ],
+)
+def test_staged_scope_reads_commit_and_push_arguments(command: str, expected: list[str]) -> None:
+    with patch.object(engine, "_run_git_lines", side_effect=_fake_git_lines):
+        assert engine._files_for_staged_scope(".", command) == expected

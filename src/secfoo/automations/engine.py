@@ -19,7 +19,13 @@ from typing import Any
 
 from secfoo.automations.hosts.adapters import parse_for_host, render_for_host
 from secfoo.automations.hosts.base import HookEvent, HookResult, detect_host
-from secfoo.automations.recipes import Recipe, get_recipe
+from secfoo.automations.recipes import (
+    _ENV_ASSIGN_RE,
+    Recipe,
+    _normalize_git_tokens,
+    _split_shell_segments,
+    get_recipe,
+)
 
 DEDUP_TTL_SECONDS = 30.0
 
@@ -42,12 +48,10 @@ class DelegateOutcome:
     incomplete: bool = False
 
 
-def _staged_files(cwd: str) -> list[str]:
+def _run_git_lines(cwd: str, args: list[str]) -> list[str] | None:
     try:
         proc = subprocess.run(  # nosec B603 B607 -- fixed git argv, no shell
-            # -z: otherwise git quotes paths with non-ASCII or special
-            # characters ("caf\303\251.py"), which match no file.
-            ["git", "diff", "--cached", "--name-only", "-z"],
+            ["git", *args],
             cwd=cwd or None,
             capture_output=True,
             text=True,
@@ -59,9 +63,152 @@ def _staged_files(cwd: str) -> list[str]:
         if proc.returncode == 0:
             return [name for name in proc.stdout.split("\0") if name]
     except (OSError, subprocess.TimeoutExpired) as exc:
-        # Fail-open: git may be missing or cwd not a git repo.
-        logger.debug("git diff --cached skipped: %s", exc)
+        logger.debug("git %s skipped: %s", " ".join(args[:2]), exc)
+    return None
+
+
+def _staged_files(cwd: str) -> list[str]:
+    # -z: otherwise git quotes paths with non-ASCII or special
+    # characters ("caf\303\251.py"), which match no file.
+    return _run_git_lines(cwd, ["diff", "--cached", "--name-only", "-z"]) or []
+
+
+# `git commit` options that take a value. Short ones take it attached
+# (`-mfix`) or as the next token (`-m fix`); long ones as `--opt=value` or the
+# next token. `-u`/`--untracked-files` and `-S`/`--gpg-sign` take an optional
+# value that must be attached, so the next token is never theirs.
+_COMMIT_SHORT_VALUE_FLAGS = frozenset("mFCct")
+_COMMIT_SHORT_OPTIONAL_FLAGS = frozenset("uS")
+_COMMIT_LONG_VALUE_OPTS = frozenset(
+    {
+        "--message",
+        "--file",
+        "--reuse-message",
+        "--reedit-message",
+        "--fixup",
+        "--squash",
+        "--cleanup",
+        "--author",
+        "--date",
+        "--template",
+        "--pathspec-from-file",
+        "--trailer",
+    }
+)
+
+
+def _git_invocations(command: str) -> list[tuple[str, list[str]]]:
+    """(subcommand, args) for every `git` segment of a shell command line.
+
+    Splits on `&&`, `;`, `|` and friends first, so `git commit -m x && git push`
+    yields the commit and the push separately and neither swallows the other.
+    """
+    try:
+        segments = _split_shell_segments(command)
+    except ValueError:
+        return []
+    invocations: list[tuple[str, list[str]]] = []
+    for segment in segments:
+        idx = 0
+        while idx < len(segment) and _ENV_ASSIGN_RE.match(segment[idx]):
+            idx += 1
+        tokens, _ = _normalize_git_tokens(segment[idx:])
+        if len(tokens) >= 2 and tokens[0] == "git":
+            invocations.append((tokens[1], tokens[2:]))
+    return invocations
+
+
+def _push_diff_files(cwd: str) -> list[str]:
+    upstream = _run_git_lines(cwd, ["diff", "--name-only", "-z", "@{upstream}...HEAD"])
+    if upstream is not None:
+        return upstream
+    try:
+        sym = subprocess.run(  # nosec B603 B607 -- fixed git argv, no shell
+            ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+            cwd=cwd or None,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            check=False,
+        )
+        candidates = [sym.stdout.strip()] if sym.returncode == 0 and sym.stdout.strip() else []
+    except (OSError, subprocess.TimeoutExpired):
+        candidates = []
+    for base in [*candidates, "origin/main", "origin/master"]:
+        diff = _run_git_lines(cwd, ["diff", "--name-only", "-z", f"{base}...HEAD"])
+        if diff is not None:
+            return diff
     return []
+
+
+def _commit_files(cwd: str, args: list[str]) -> list[str]:
+    """Files a `git commit <args>` will record."""
+    commit_all = False
+    include_staged = False
+    paths: list[str] = []
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        i += 1
+        if tok == "--":
+            paths.extend(args[i:])
+            break
+        if tok.startswith("--"):
+            name = tok.split("=", 1)[0]
+            if name == "--all":
+                commit_all = True
+            elif name == "--include":
+                include_staged = True
+            elif name in _COMMIT_LONG_VALUE_OPTS and "=" not in tok:
+                i += 1
+            continue
+        if tok.startswith("-") and len(tok) > 1:
+            # Combined short flags, read one at a time: in `-am msg` the `m`
+            # takes the next token; in `-m'fix a bug'` everything after `m`
+            # is its value, so the `a` in the message is not `-a`.
+            for pos in range(1, len(tok)):
+                flag = tok[pos]
+                if flag == "a":
+                    commit_all = True
+                elif flag == "i":
+                    include_staged = True
+                elif flag in _COMMIT_SHORT_VALUE_FLAGS:
+                    if pos == len(tok) - 1:
+                        i += 1
+                    break
+                elif flag in _COMMIT_SHORT_OPTIONAL_FLAGS:
+                    break
+            continue
+        paths.append(tok)
+    if paths:
+        return [*_staged_files(cwd), *paths] if include_staged else paths
+    if commit_all:
+        tracked = _run_git_lines(cwd, ["diff", "--name-only", "-z", "HEAD"])
+        if tracked is not None:
+            return tracked
+    return _staged_files(cwd)
+
+
+def _files_for_staged_scope(cwd: str, command: str) -> list[str]:
+    """Files a commit or push in ``command`` will send, for the staged scope.
+
+    Falls back to the staged files when the command has no git commit or push
+    (for example `gh pr create`).
+    """
+    files: list[str] = []
+    matched = False
+    for subcommand, args in _git_invocations(command):
+        if subcommand == "commit":
+            matched = True
+            files.extend(_commit_files(cwd, args))
+        elif subcommand == "push":
+            matched = True
+            files.extend(_push_diff_files(cwd))
+    if not matched:
+        return _staged_files(cwd)
+    return list(dict.fromkeys(files))
 
 
 def _claim_dedup_lock(
@@ -454,7 +601,11 @@ def execute_hook(
         cwd = event.workspace_roots[0] if event.workspace_roots else "."
         if event.event == "pre_shell":
             cwd = recipe.resolve_shell_cwd(event.command, base_cwd=cwd)
-        changed = _staged_files(cwd) if recipe.scope == "staged" else list(event.edited_paths)
+        changed = (
+            _files_for_staged_scope(cwd, event.command)
+            if recipe.scope == "staged"
+            else list(event.edited_paths)
+        )
         diff_hash = hashlib.sha256("\n".join(sorted(changed) + [event.command]).encode()).hexdigest()[:16]
         active_dedup_dir = _default_dedup_dir() if dedup_dir is None else dedup_dir
         if not _claim_dedup_lock(
