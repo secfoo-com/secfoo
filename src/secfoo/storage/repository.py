@@ -1056,7 +1056,7 @@ class RunRepository:
             JOIN projects ON projects.id = runs.project_id
             WHERE runs.skill_id = ?
             GROUP BY projects.id
-            ORDER BY latest_started_at DESC
+            ORDER BY latest_started_at DESC, projects.id DESC
             """,
             (skill_id,),
         ).fetchall()
