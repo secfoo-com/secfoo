@@ -16,10 +16,12 @@ from dataclasses import dataclass, field
 from secfoo.report.secret_scanning import SKILL_ID, findings_with_narrative
 from secfoo.storage.repository import RunRepository
 from secfoo.web.dashboard_common import read_report
+from secfoo.web.pagination import PAGE_SIZE
 
 _read = read_report
 
 _SEVERITY_RANK = {"low": 0, "medium": 1, "high": 2}
+TOP_FINDINGS_LIMIT = PAGE_SIZE
 
 
 def _strip_inline_code(value: str) -> str:
@@ -62,6 +64,7 @@ class SecretScanningDashboard:
     severity_counts: dict[str, int] = field(default_factory=dict)
     source_counts: dict[str, int] = field(default_factory=dict)
     findings: list[SecretFinding] = field(default_factory=list)
+    top_findings: list[SecretFinding] = field(default_factory=list)
     findings_by_key: dict[str, SecretFinding] = field(default_factory=dict)
 
 
@@ -92,8 +95,16 @@ def build(repo: RunRepository) -> SecretScanningDashboard:
             )
             findings.append(finding)
 
-    findings.sort(key=lambda f: _SEVERITY_RANK.get(f.severity.strip().lower(), -1), reverse=True)
+    findings.sort(
+        key=lambda f: (
+            -_SEVERITY_RANK.get(f.severity.strip().lower(), -1),
+            f.project_id,
+            f.finding_id,
+            f.key,
+        )
+    )
     dash.findings = findings
+    dash.top_findings = findings[:TOP_FINDINGS_LIMIT]
     dash.findings_by_key = {f.key: f for f in findings}
     dash.total = len(findings)
 
