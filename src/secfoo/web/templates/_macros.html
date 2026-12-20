@@ -57,3 +57,46 @@
   </div>
 </details>
 {% endmacro %}
+
+{#- Server-side pagination bar: summary plus plain keyboard-reachable links. -#}
+{% macro pager(page) %}
+{%- if page.total > 0 %}
+<nav class="pager" aria-label="Pagination">
+  <span class="pager__summary">Showing {{ page.first }}&ndash;{{ page.last }} of {{ page.total }}</span>
+  {%- if page.pages > 1 %}
+  <div class="pager__controls">
+    {%- if page.prev_url %}
+    <a class="pager__link" href="{{ page.prev_url }}">Previous</a>
+    {%- else %}
+    <span class="pager__link pager__link--disabled" aria-disabled="true">Previous</span>
+    {%- endif %}
+    {%- for num, url in page.page_links %}
+      {%- if num is none %}
+      <span class="pager__ellipsis" aria-hidden="true">&hellip;</span>
+      {%- elif num == page.page %}
+      <a class="pager__link pager__link--current" href="{{ url }}" aria-current="page">{{ num }}</a>
+      {%- else %}
+      <a class="pager__link" href="{{ url }}">{{ num }}</a>
+      {%- endif %}
+    {%- endfor %}
+    {%- if page.next_url %}
+    <a class="pager__link" href="{{ page.next_url }}">Next</a>
+    {%- else %}
+    <span class="pager__link pager__link--disabled" aria-disabled="true">Next</span>
+    {%- endif %}
+  </div>
+  {%- endif %}
+</nav>
+{%- endif %}
+{% endmacro %}
+
+{#- Summary widget footer pointing to the full paginated list. -#}
+{% macro view_all(shown, total, href, label="View all") %}
+<div class="widget-foot">
+  <span>Showing {{ shown }} of {{ total }}</span>
+  {%- if total > shown %} &middot; <a class="widget-foot__link" href="{{ href }}">{{ label }} &rarr;</a>{% endif %}
+</div>
+{% endmacro %}
+
+{#- Widget heading paired with its total item count. -#}
+{% macro widget_heading(title, total) %}{{ title }} <span class="widget-heading__count">({{ total }})</span>{% endmacro %}

@@ -3,7 +3,7 @@ version = 1
 description = "Scan staged changes for secrets and high-risk code before committing or pushing."
 skills = ["secret-scanning", "sast"]
 events = ["pre_shell"]
-shell_match = '^\s*(git\s+(commit|push)|gh\s+pr\s+create)\b'
+shell_match = '^\s*(git\s+(commit|push)|gh\s+pr\s+create)(?=\s|$)'
 scope = "staged"
 blocking = true
 fail_on = "high"

@@ -856,6 +856,7 @@ class RunRepository:
         assessment_id: int | None = None,
         skill_id: str | None = None,
         limit: int = 200,
+        offset: int = 0,
         status: str | None = None,
     ) -> list[RunRecord]:
         query = (
@@ -875,10 +876,34 @@ class RunRepository:
         if status is not None:
             query += " AND runs.status = ?"
             params.append(status)
-        query += " ORDER BY runs.started_at DESC LIMIT ?"
-        params.append(limit)
+        query += " ORDER BY runs.started_at DESC, runs.id DESC LIMIT ? OFFSET ?"
+        params.extend([limit, max(0, offset)])
         rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_run(row) for row in rows]
+
+    def count_runs(
+        self,
+        *,
+        project_id: int | None = None,
+        assessment_id: int | None = None,
+        skill_id: str | None = None,
+        status: str | None = None,
+    ) -> int:
+        query = "SELECT COUNT(*) c FROM runs WHERE 1=1"
+        params: list[object] = []
+        if project_id is not None:
+            query += " AND project_id = ?"
+            params.append(project_id)
+        if assessment_id is not None:
+            query += " AND assessment_id = ?"
+            params.append(assessment_id)
+        if skill_id is not None:
+            query += " AND skill_id = ?"
+            params.append(skill_id)
+        if status is not None:
+            query += " AND status = ?"
+            params.append(status)
+        return self._conn.execute(query, params).fetchone()["c"]
 
     def agent_run_stats(self) -> dict[str, dict]:
         """Per-agent run count, last run, last success and last status --
@@ -1031,7 +1056,7 @@ class RunRepository:
             JOIN projects ON projects.id = runs.project_id
             WHERE runs.skill_id = ?
             GROUP BY projects.id
-            ORDER BY latest_started_at DESC
+            ORDER BY latest_started_at DESC, projects.id DESC
             """,
             (skill_id,),
         ).fetchall()
@@ -1257,6 +1282,7 @@ class RunRepository:
         status: str | None = None,
         search: str | None = None,
         limit: int = 200,
+        offset: int = 0,
     ) -> list[AssessmentRecord]:
         query = (
             "SELECT assessments.*, projects.display_name FROM assessments "
@@ -1276,17 +1302,39 @@ class RunRepository:
             )
             like = f"%{search}%"
             params.extend([like, like, like])
-        query += " ORDER BY assessments.updated_at DESC LIMIT ?"
-        params.append(limit)
+        query += " ORDER BY assessments.updated_at DESC, assessments.id DESC LIMIT ? OFFSET ?"
+        params.extend([limit, max(0, offset)])
         rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_assessment(row) for row in rows]
 
-    def count_assessments(self, *, assessment_type: str | None = None) -> int:
-        query = "SELECT COUNT(*) c FROM assessments WHERE 1=1"
+    def count_assessments(
+        self,
+        *,
+        assessment_type: str | None = None,
+        status: str | None = None,
+        search: str | None = None,
+    ) -> int:
+        if search:
+            query = (
+                "SELECT COUNT(*) c FROM assessments "
+                "JOIN projects ON projects.id = assessments.project_id WHERE 1=1"
+            )
+        else:
+            query = "SELECT COUNT(*) c FROM assessments WHERE 1=1"
         params: list[object] = []
         if assessment_type is not None:
-            query += " AND assessment_type = ?"
+            query += " AND assessments.assessment_type = ?"
             params.append(assessment_type)
+        if status is not None:
+            query += " AND assessments.status = ?"
+            params.append(status)
+        if search:
+            query += (
+                " AND (projects.display_name LIKE ? OR assessments.application_id LIKE ? "
+                "OR assessments.sar_number LIKE ?)"
+            )
+            like = f"%{search}%"
+            params.extend([like, like, like])
         return self._conn.execute(query, params).fetchone()["c"]
 
     def count_assessments_with_responsible_ai_risk(self) -> int:
@@ -1706,7 +1754,7 @@ class RunRepository:
         return self._row_to_post_build_finding(row) if row else None
 
     def list_post_build_findings(
-        self, *, project_id: int | None = None, limit: int = 500
+        self, *, project_id: int | None = None, limit: int = 500, offset: int = 0
     ) -> list[PostBuildFindingRecord]:
         query = (
             "SELECT post_build_findings.*, projects.display_name FROM post_build_findings "
@@ -1716,10 +1764,18 @@ class RunRepository:
         if project_id is not None:
             query += " AND post_build_findings.project_id = ?"
             params.append(project_id)
-        query += " ORDER BY post_build_findings.discovered_at DESC LIMIT ?"
-        params.append(limit)
+        query += " ORDER BY post_build_findings.discovered_at DESC, post_build_findings.id DESC LIMIT ? OFFSET ?"
+        params.extend([limit, max(0, offset)])
         rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_post_build_finding(row) for row in rows]
+
+    def count_post_build_findings(self, *, project_id: int | None = None) -> int:
+        query = "SELECT COUNT(*) c FROM post_build_findings WHERE 1=1"
+        params: list[object] = []
+        if project_id is not None:
+            query += " AND project_id = ?"
+            params.append(project_id)
+        return self._conn.execute(query, params).fetchone()["c"]
 
     def delete_post_build_finding(self, finding_id: int) -> None:
         self._conn.execute("DELETE FROM post_build_findings WHERE id = ?", (finding_id,))
@@ -1770,7 +1826,12 @@ class RunRepository:
         return self._row_to_threat_acceptance(row) if row else None
 
     def list_threat_acceptances(
-        self, *, project_id: int | None = None, status: str | None = None, limit: int = 500
+        self,
+        *,
+        project_id: int | None = None,
+        status: str | None = None,
+        limit: int = 500,
+        offset: int = 0,
     ) -> list[ThreatAcceptanceRecord]:
         query = (
             "SELECT threat_acceptances.*, projects.display_name FROM threat_acceptances "
@@ -1783,10 +1844,23 @@ class RunRepository:
         if status is not None:
             query += " AND threat_acceptances.status = ?"
             params.append(status)
-        query += " ORDER BY threat_acceptances.created_at DESC LIMIT ?"
-        params.append(limit)
+        query += " ORDER BY threat_acceptances.created_at DESC, threat_acceptances.id DESC LIMIT ? OFFSET ?"
+        params.extend([limit, max(0, offset)])
         rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_threat_acceptance(row) for row in rows]
+
+    def count_threat_acceptances(
+        self, *, project_id: int | None = None, status: str | None = None
+    ) -> int:
+        query = "SELECT COUNT(*) c FROM threat_acceptances WHERE 1=1"
+        params: list[object] = []
+        if project_id is not None:
+            query += " AND project_id = ?"
+            params.append(project_id)
+        if status is not None:
+            query += " AND status = ?"
+            params.append(status)
+        return self._conn.execute(query, params).fetchone()["c"]
 
     def update_threat_acceptance(self, acceptance_id: int, **fields: object) -> None:
         if not fields:
@@ -2095,7 +2169,7 @@ class RunRepository:
         )
 
     def _list_findings(
-        self, table: str, *, project_id: int | None, status: str | None, limit: int
+        self, table: str, *, project_id: int | None, status: str | None, limit: int, offset: int = 0
     ) -> list[sqlite3.Row]:
         query = (
             f"SELECT {table}.*, projects.display_name FROM {table} "  # nosec B608 -- table from a fixed dict
@@ -2108,21 +2182,58 @@ class RunRepository:
         if status is not None:
             query += f" AND {table}.status = ?"
             params.append(status)
-        query += f" ORDER BY {table}.last_seen_at DESC, {table}.id DESC LIMIT ?"
-        params.append(limit)
+        query += f" ORDER BY {table}.last_seen_at DESC, {table}.id DESC LIMIT ? OFFSET ?"
+        params.extend([limit, max(0, offset)])
         return self._conn.execute(query, params).fetchall()
 
+    def _count_findings(
+        self, table: str, *, project_id: int | None, status: str | None
+    ) -> int:
+        query = f"SELECT COUNT(*) c FROM {table} WHERE 1=1"  # nosec B608 -- table from a fixed dict
+        params: list[object] = []
+        if project_id is not None:
+            query += " AND project_id = ?"
+            params.append(project_id)
+        if status is not None:
+            query += " AND status = ?"
+            params.append(status)
+        return self._conn.execute(query, params).fetchone()["c"]
+
     def list_sca_findings(
-        self, *, project_id: int | None = None, status: str | None = None, limit: int = 1000
+        self,
+        *,
+        project_id: int | None = None,
+        status: str | None = None,
+        limit: int = 1000,
+        offset: int = 0,
     ) -> list[ScaFindingRecord]:
-        rows = self._list_findings("sca_findings", project_id=project_id, status=status, limit=limit)
+        rows = self._list_findings(
+            "sca_findings", project_id=project_id, status=status, limit=limit, offset=offset
+        )
         return [self._row_to_finding(ScaFindingRecord, row) for row in rows]
 
+    def count_sca_findings(
+        self, *, project_id: int | None = None, status: str | None = None
+    ) -> int:
+        return self._count_findings("sca_findings", project_id=project_id, status=status)
+
     def list_secret_findings(
-        self, *, project_id: int | None = None, status: str | None = None, limit: int = 1000
+        self,
+        *,
+        project_id: int | None = None,
+        status: str | None = None,
+        limit: int = 1000,
+        offset: int = 0,
     ) -> list[SecretFindingRecord]:
-        rows = self._list_findings("secret_findings", project_id=project_id, status=status, limit=limit)
+        rows = self._list_findings(
+            "secret_findings", project_id=project_id, status=status, limit=limit, offset=offset
+        )
         return [self._row_to_finding(SecretFindingRecord, row) for row in rows]
+
+    def count_secret_findings(
+        self, *, project_id: int | None = None, status: str | None = None
+    ) -> int:
+        return self._count_findings("secret_findings", project_id=project_id, status=status)
 
     @staticmethod
     def _row_to_finding(record_cls, row: sqlite3.Row):
@@ -2179,13 +2290,57 @@ class RunRepository:
         )
         self._conn.commit()
 
+    @staticmethod
+    def _sast_where(
+        *,
+        project_id: int | None,
+        status: str | None,
+        search: str | None,
+        severity: str | None,
+        found_from: str | None,
+        found_to: str | None,
+    ) -> tuple[str, list[object]]:
+        clauses: list[str] = ["1=1"]
+        params: list[object] = []
+        if project_id is not None:
+            clauses.append("sast_findings.project_id = ?")
+            params.append(project_id)
+        if status is not None:
+            clauses.append("sast_findings.status = ?")
+            params.append(status)
+        if search:
+            clauses.append(
+                "(sast_findings.title LIKE ? OR sast_findings.cwe LIKE ? "
+                "OR sast_findings.location_file LIKE ?)"
+            )
+            like = f"%{search}%"
+            params.extend([like, like, like])
+        if severity:
+            sev = severity.strip().lower()
+            if sev in ("info", "informational"):
+                clauses.append("LOWER(TRIM(sast_findings.severity)) IN ('info', 'informational')")
+            elif sev:
+                clauses.append("LOWER(TRIM(sast_findings.severity)) = ?")
+                params.append(sev)
+        if found_from:
+            clauses.append("substr(sast_findings.first_seen_at, 1, 10) >= ?")
+            params.append(found_from)
+        if found_to:
+            clauses.append("substr(sast_findings.first_seen_at, 1, 10) <= ?")
+            params.append(found_to)
+        return " AND ".join(clauses), params
+
     def list_sast_findings(
         self,
         *,
         project_id: int | None = None,
         status: str | None = None,
         search: str | None = None,
+        severity: str | None = None,
+        found_from: str | None = None,
+        found_to: str | None = None,
         limit: int = 1000,
+        offset: int = 0,
     ) -> list[SastFindingRecord]:
         """Backs the SAST dashboard's Open/Closed tabs + search directly
         against this persistent table -- deliberately NOT re-parsing report
@@ -2193,28 +2348,44 @@ class RunRepository:
         app. See sast_findings' schema.sql comment for why this one
         feature needs real state instead of fresh-derived-every-request.
         """
-        query = (
-            "SELECT sast_findings.*, projects.display_name FROM sast_findings "
-            "JOIN projects ON projects.id = sast_findings.project_id WHERE 1=1"
+        where, params = self._sast_where(
+            project_id=project_id,
+            status=status,
+            search=search,
+            severity=severity,
+            found_from=found_from,
+            found_to=found_to,
         )
-        params: list[object] = []
-        if project_id is not None:
-            query += " AND sast_findings.project_id = ?"
-            params.append(project_id)
-        if status is not None:
-            query += " AND sast_findings.status = ?"
-            params.append(status)
-        if search:
-            query += (
-                " AND (sast_findings.title LIKE ? OR sast_findings.cwe LIKE ? "
-                "OR sast_findings.location_file LIKE ?)"
-            )
-            like = f"%{search}%"
-            params.extend([like, like, like])
-        query += " ORDER BY sast_findings.cvss_score DESC, sast_findings.last_seen_at DESC LIMIT ?"
-        params.append(limit)
+        query = (
+            "SELECT sast_findings.*, projects.display_name FROM sast_findings "  # nosec B608 -- fixed clauses with ? binds
+            f"JOIN projects ON projects.id = sast_findings.project_id WHERE {where} "
+            "ORDER BY sast_findings.cvss_score DESC, sast_findings.last_seen_at DESC, "
+            "sast_findings.id DESC LIMIT ? OFFSET ?"
+        )
+        params.extend([limit, max(0, offset)])
         rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_sast_finding(row) for row in rows]
+
+    def count_sast_findings(
+        self,
+        *,
+        project_id: int | None = None,
+        status: str | None = None,
+        search: str | None = None,
+        severity: str | None = None,
+        found_from: str | None = None,
+        found_to: str | None = None,
+    ) -> int:
+        where, params = self._sast_where(
+            project_id=project_id,
+            status=status,
+            search=search,
+            severity=severity,
+            found_from=found_from,
+            found_to=found_to,
+        )
+        query = f"SELECT COUNT(*) c FROM sast_findings WHERE {where}"  # nosec B608 -- fixed clauses with ? binds
+        return self._conn.execute(query, params).fetchone()["c"]
 
     # ---------- Findings baseline (#109) ----------
 
@@ -2399,6 +2570,7 @@ class RunRepository:
         project_id: int | None = None,
         status: str | None = None,
         limit: int = 1000,
+        offset: int = 0,
     ) -> list[GenericFindingRecord]:
         query = (
             "SELECT generic_findings.*, projects.display_name FROM generic_findings "
@@ -2414,10 +2586,30 @@ class RunRepository:
         if status is not None:
             query += " AND generic_findings.status = ?"
             params.append(status)
-        query += " ORDER BY generic_findings.last_seen_at DESC, generic_findings.id DESC LIMIT ?"
-        params.append(limit)
+        query += " ORDER BY generic_findings.last_seen_at DESC, generic_findings.id DESC LIMIT ? OFFSET ?"
+        params.extend([limit, max(0, offset)])
         rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_finding(GenericFindingRecord, row) for row in rows]
+
+    def count_generic_findings(
+        self,
+        *,
+        skill_id: str | None = None,
+        project_id: int | None = None,
+        status: str | None = None,
+    ) -> int:
+        query = "SELECT COUNT(*) c FROM generic_findings WHERE 1=1"
+        params: list[object] = []
+        if skill_id is not None:
+            query += " AND skill_id = ?"
+            params.append(skill_id)
+        if project_id is not None:
+            query += " AND project_id = ?"
+            params.append(project_id)
+        if status is not None:
+            query += " AND status = ?"
+            params.append(status)
+        return self._conn.execute(query, params).fetchone()["c"]
 
     def get_generic_finding(
         self, skill_id: str, finding_key: str, *, project_id: int | None = None

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ import pytest
 from typer.testing import CliRunner
 
 from secfoo import runner as secfoo_runner
+from secfoo.automations import engine
 from secfoo.automations.engine import DelegateOutcome, execute_hook
 from secfoo.automations.hosts.adapters import parse_for_host, render_for_host
 from secfoo.automations.hosts.base import HookResult
@@ -35,6 +37,35 @@ def test_builtin_recipes_load_and_never_from_repo(tmp_path: Path):
     assert "pr-security-review" in recipes
     assert recipes["commit-guard"].matches_shell("git commit -m 'ok'")
     assert not recipes["commit-guard"].matches_shell("ls -la")
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("git commit -m x", True),
+        ("git add -A && git commit -m x", True),
+        ("cd sub && git commit -m x", True),
+        ("git -C . commit -m x", True),
+        ("git --git-dir=/tmp/repo.git -c user.name=a commit -m x", True),
+        ("GIT_AUTHOR_NAME=x git commit -m x", True),
+        ("cd sub\ngit push origin main", True),
+        ('echo "git commit"', False),
+        ("git commit-tree HEAD^{tree} -m x", False),
+        ("ls -la", False),
+    ],
+)
+def test_commit_guard_matches_chained_and_prefixed_commands(
+    tmp_path: Path, command: str, expected: bool
+) -> None:
+    recipes = load_recipes(user_dir=tmp_path / "empty-user")
+    assert recipes["commit-guard"].matches_shell(command) is expected
+
+
+def test_resolve_shell_cwd_for_cd_and_git_minus_c(tmp_path: Path) -> None:
+    recipes = load_recipes(user_dir=tmp_path / "empty-user")
+    recipe = recipes["commit-guard"]
+    assert Path(recipe.resolve_shell_cwd("cd sub && git commit -m x", str(tmp_path))) == tmp_path / "sub"
+    assert Path(recipe.resolve_shell_cwd("git -C nested commit -m x", str(tmp_path))) == tmp_path / "nested"
 
 
 @pytest.mark.parametrize(
@@ -517,6 +548,269 @@ def test_dedup_lock_respects_secfoo_home_env(tmp_path: Path):
     assert len(locks) == 1
 
 
+def test_cli_automations_scope_enable_disable_status_and_doctor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from secfoo.automations.manager import doctor_automations, status_automations
+
+    fake_home = tmp_path / "home"
+    proj = tmp_path / "proj"
+    fake_home.mkdir()
+    proj.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+
+    # local scope works for claude
+    res_local = CliRunner().invoke(
+        app,
+        ["automations", "enable", "commit-guard", "--host", "claude", "--project-dir", str(proj), "--scope", "local"],
+    )
+    assert res_local.exit_code == 0, res_local.stdout
+    assert (proj / ".claude" / "settings.local.json").is_file()
+
+    # local scope rejected for hosts without a local config file
+    res_bad = CliRunner().invoke(
+        app,
+        ["automations", "enable", "commit-guard", "--host", "codex", "--project-dir", str(proj), "--scope", "local"],
+    )
+    assert res_bad.exit_code == 1
+    assert "local" in res_bad.stderr.lower()
+
+    # user scope enable + status + disable
+    res_user = CliRunner().invoke(
+        app,
+        ["automations", "enable", "commit-guard", "--host", "claude", "--project-dir", str(proj), "--scope", "user"],
+    )
+    assert res_user.exit_code == 0, res_user.stdout
+    user_cfg = fake_home / ".claude" / "settings.json"
+    assert user_cfg.is_file()
+    assert any(Path(entry["path"]) == user_cfg for entry in status_automations(proj, home_dir=fake_home))
+
+    # doctor reports user-scope codex config issues
+    codex_user = fake_home / ".codex" / "hooks.json"
+    codex_user.parent.mkdir(parents=True)
+    codex_user.write_text("{bad json", encoding="utf-8")
+    issues = doctor_automations(proj, tool="codex", home_dir=fake_home)
+    assert any("invalid JSON" in issue for issue in issues)
+
+    res_dis = CliRunner().invoke(
+        app,
+        ["automations", "disable", "commit-guard", "--host", "claude", "--project-dir", str(proj), "--scope", "user"],
+    )
+    assert res_dis.exit_code == 0, res_dis.stdout
+    assert not any(Path(entry["path"]) == user_cfg for entry in status_automations(proj, home_dir=fake_home))
+
+
+def _isolate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run in tmp_path with an empty home: status also reads user-scope hook configs."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.chdir(tmp_path)
+
+
+def _automations(*args: str) -> str:
+    result = runner.invoke(app, ["automations", *args])
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def test_automations_list_keeps_event_brackets():
+    output = _automations("list")
+    assert "[pre_shell]" in output
+    assert "[post_edit]" in output
+
+
+def test_automations_status_distinguishes_recipes_with_same_event(tmp_path, monkeypatch):
+    _isolate(tmp_path, monkeypatch)
+    for recipe in ("commit-guard", "pr-security-review"):
+        _automations("enable", recipe, "--host", "claude")
+    rows = _automations("status").splitlines()
+    assert len(rows) == 2
+    for recipe in ("commit-guard", "pr-security-review"):
+        assert any(f"claude  {recipe}  PreToolUse" in row and "settings.json" in row for row in rows)
+
+
+def test_automations_status_distinguishes_hosts_sharing_cursor_config(tmp_path, monkeypatch):
+    _isolate(tmp_path, monkeypatch)
+    _automations("enable", "commit-guard", "--host", "grok-build")
+    _automations("enable", "secret-on-edit", "--host", "cursor")
+    rows = _automations("status").splitlines()
+    assert len(rows) == 2
+    assert any(row.startswith("grok-build  commit-guard  beforeShellExecution") for row in rows)
+    assert any(row.startswith("cursor  secret-on-edit  afterFileEdit") for row in rows)
+
+
+def test_automations_opencode_reenable_is_unchanged(tmp_path, monkeypatch):
+    _isolate(tmp_path, monkeypatch)
+    args = ("enable", "commit-guard", "--host", "opencode")
+    assert _automations(*args).startswith("enabled:")
+    assert _automations(*args).startswith("unchanged:")
+
+
+def test_automations_status_lists_each_opencode_recipe(tmp_path, monkeypatch):
+    _isolate(tmp_path, monkeypatch)
+    _automations("enable", "commit-guard", "--host", "opencode")
+    _automations("enable", "secret-on-edit", "--host", "opencode")
+    output = _automations("status")
+    assert "opencode  commit-guard  pre_shell" in output
+    assert "opencode  secret-on-edit  post_edit" in output
+
+
+@pytest.mark.parametrize("host", ["copilot", "kiro", "cline"])
+def test_automations_status_names_recipe_for_other_hook_formats(host, tmp_path, monkeypatch):
+    _isolate(tmp_path, monkeypatch)
+    _automations("enable", "commit-guard", "--host", host)
+    assert _automations("status").startswith(f"{host}  commit-guard  ")
+
+
+def test_automations_status_ignores_malformed_opencode_map(tmp_path, monkeypatch):
+    _isolate(tmp_path, monkeypatch)
+    plugin = tmp_path / ".opencode" / "plugins" / "secfoo.ts"
+    plugin.parent.mkdir(parents=True)
+    plugin.write_text("const RECIPE_MAP", encoding="utf-8")
+    assert "No secfoo automations enabled" in _automations("status")
+
+
+def _init_temp_git_repo(repo: Path) -> None:
+    repo.mkdir(parents=True, exist_ok=True)
+    for cmd in (
+        ["git", "init", "-b", "main"],
+        ["git", "config", "user.name", "Test User"],
+        ["git", "config", "user.email", "test@example.com"],
+    ):
+        subprocess.run(cmd, cwd=repo, check=True, capture_output=True)
+    (repo / "tracked.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "tracked.py"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+
+def test_commit_guard_scans_commit_all_unstaged_changes(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init_temp_git_repo(repo)
+    (repo / "tracked.py").write_text("x = 2\n", encoding="utf-8")
+
+    seen: list[list[str]] = []
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -am 'update'"},
+            "cwd": str(repo),
+        }
+    )
+    _, code, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=tmp_path / "dedup",
+        delegate_fn=lambda _r, _e, files: (seen.append(list(files)), DelegateOutcome(passed=True))[1],
+    )
+    assert code == 0
+    assert seen == [["tracked.py"]]
+
+
+def test_commit_guard_scans_explicit_commit_paths(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init_temp_git_repo(repo)
+    (repo / "tracked.py").write_text("x = 2\n", encoding="utf-8")
+
+    seen: list[list[str]] = []
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit tracked.py -m 'direct'"},
+            "cwd": str(repo),
+        }
+    )
+    _, code, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=tmp_path / "dedup",
+        delegate_fn=lambda _r, _e, files: (seen.append(list(files)), DelegateOutcome(passed=True))[1],
+    )
+    assert code == 0
+    assert seen == [["tracked.py"]]
+
+
+def test_commit_guard_scans_push_ahead_of_upstream(tmp_path: Path) -> None:
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--bare", "-b", "main", str(bare)], check=True, capture_output=True)
+    repo = tmp_path / "repo"
+    _init_temp_git_repo(repo)
+    subprocess.run(["git", "remote", "add", "origin", str(bare)], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "push", "-u", "origin", "main"], cwd=repo, check=True, capture_output=True)
+
+    (repo / "pushed.py").write_text("y = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "pushed.py"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "ahead"], cwd=repo, check=True, capture_output=True)
+
+    seen: list[list[str]] = []
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git push"},
+            "cwd": str(repo),
+        }
+    )
+    _, code, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=tmp_path / "dedup",
+        delegate_fn=lambda _r, _e, files: (seen.append(list(files)), DelegateOutcome(passed=True))[1],
+    )
+    assert code == 0
+    assert seen == [["pushed.py"]]
+
+
+def _fake_git_lines(_cwd: str, args: list[str]) -> list[str] | None:
+    if args[:3] == ["diff", "--cached", "--name-only"]:
+        return ["<staged>"]
+    if args[:4] == ["diff", "--name-only", "-z", "HEAD"]:
+        return ["<tracked>"]
+    if args[:3] == ["diff", "--name-only", "-z"]:
+        return ["<pushed>"]
+    return None
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        # A message attached to -m that contains "a" is not -a.
+        ("git commit -m'fix a bug'", ["<staged>"]),
+        ('git commit -m "fix a bug"', ["<staged>"]),
+        ('git commit -am "msg"', ["<tracked>"]),
+        ("git commit -vam x", ["<tracked>"]),
+        ("git commit --all -m x", ["<tracked>"]),
+        # -u and -S take a value only when attached, so the next token is a path.
+        ("git commit -u app.py -m x", ["app.py"]),
+        ("git commit -S app.py -m x", ["app.py"]),
+        ("git commit --untracked-files app.py -m x", ["app.py"]),
+        ("git commit -F msg.txt app.py", ["app.py"]),
+        ("git commit -Fmsg.txt app.py", ["app.py"]),
+        ("git commit --message x app.py", ["app.py"]),
+        ("git commit --message=x app.py", ["app.py"]),
+        ("git commit -m x -- app.py", ["app.py"]),
+        ("git commit -i app.py -m x", ["<staged>", "app.py"]),
+        # Other segments of a chained command are not commit paths.
+        ('git commit -m "x"; echo done', ["<staged>"]),
+        ('git commit -m "x" && git push', ["<staged>", "<pushed>"]),
+        ("git add . && git commit -m x", ["<staged>"]),
+        ("GIT_AUTHOR_NAME=a git -C sub commit app.py -m x", ["app.py"]),
+        ("gh pr create --fill", ["<staged>"]),
+    ],
+)
+def test_staged_scope_reads_commit_and_push_arguments(command: str, expected: list[str]) -> None:
+    with patch.object(engine, "_run_git_lines", side_effect=_fake_git_lines):
+        assert engine._files_for_staged_scope(".", command) == expected
+
+
 def test_dedup_replays_cached_deny_within_ttl(tmp_path: Path):
     claude_stdin = (FIXTURES / "claude" / "v1" / "pre_shell.json").read_text(encoding="utf-8")
     calls: list[str] = []
@@ -798,5 +1092,41 @@ def test_dedup_expired_lock_triggers_fresh_scan(tmp_path: Path):
         dedup_dir=dedup_dir,
         delegate_fn=scan,
     )
+    assert len(calls) == 2
+    assert json.loads(out2)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_dedup_rescans_commit_all_when_an_unstaged_tracked_file_changes(tmp_path: Path) -> None:
+    """`git commit -a` scans unstaged tracked files (#344), which the staged diff does not
+    cover. Editing one between two identical commands must get a fresh scan, not a replay."""
+    repo = tmp_path / "repo"
+    _init_temp_git_repo(repo)
+    target = repo / "tracked.py"
+    target.write_text("x = 2\n", encoding="utf-8")
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -am 'update'"},
+            "cwd": str(repo),
+            "session_id": "s-commit-all",
+        }
+    )
+    calls: list[str] = []
+
+    def scan_by_content(_recipe, _event, _files) -> DelegateOutcome:
+        calls.append("ran")
+        if "LEAKED_TOKEN" in target.read_text(encoding="utf-8"):
+            return DelegateOutcome(passed=False, findings_count=1, summary="secret in tracked file")
+        return DelegateOutcome(passed=True, summary="clean")
+
+    dedup_dir = tmp_path / "dedup"
+    kwargs = {"declared_host": "claude", "stdin_text": stdin, "env": {}, "dedup_dir": dedup_dir}
+    out1, _, _ = execute_hook("commit-guard", delegate_fn=scan_by_content, **kwargs)
+    assert out1 == ""
+    assert len(calls) == 1
+
+    target.write_text('x = 2\nTOKEN = "LEAKED_TOKEN"\n', encoding="utf-8")
+    out2, _, _ = execute_hook("commit-guard", delegate_fn=scan_by_content, **kwargs)
     assert len(calls) == 2
     assert json.loads(out2)["hookSpecificOutput"]["permissionDecision"] == "deny"
