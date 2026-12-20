@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import findings_badges, empty_state, info_tip %}
+{% from "_macros.html" import findings_badges, empty_state, info_tip, pager, widget_heading %}
 {% set verdict_projects = projects | selectattr("design_verdict") | list %}
 {% block title %}{{ skill.nav_label }} — secfoo{% endblock %}
 {% block content %}
@@ -195,13 +195,17 @@
 {% endif %}
 
 <div class="u-d-flex u-justify-space-between u-items-baseline u-gap-3 u-flex-wrap u-mt-12">
+  {% if by_project_page %}
+  <h2 class="u-m-0" id="by-project">{{ widget_heading("By project", by_project_total) }}</h2>
+  {% else %}
   <h2 class="u-m-0" id="by-project">By project</h2>
   {% if by_project_total > by_project_rows | length %}
   <span class="ds-caption u-color-text-muted">Latest {{ by_project_rows | length }} of {{ by_project_total }}</span>
   {% endif %}
+  {% endif %}
 </div>
 {% if by_project_rows %}
-<div class="table-wrap widget-scroll" data-scroll-rows="10">
+<div class="table-wrap{% if not by_project_page %} widget-scroll{% endif %}"{% if not by_project_page %} data-scroll-rows="10"{% endif %}>
   <table class="table">
     <thead>
       <tr>
@@ -242,6 +246,9 @@
     </tbody>
   </table>
 </div>
+{% if by_project_page %}
+{{ pager(by_project_page) }}
+{% endif %}
 {% else %}
 <div class="alert alert--info">
   <div>
