@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-19T21:14:08Z",
+  "generated_at": "2026-12-20T04:55:22Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -933,6 +933,53 @@
       "level": null
     },
     {
+      "login": "vashisht-k",
+      "points": 12,
+      "counts": {
+        "hard": 0,
+        "medium": 1,
+        "low": 2
+      },
+      "merged_prs": 3,
+      "awards": [
+        {
+          "pr": 370,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/370",
+          "issue": 351,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/351",
+          "issue_title": "`secfoo automations enable/disable` has no `--scope`: user-level and local hooks can't be set from the CLI",
+          "contributor": "vashisht-k",
+          "merged_at": "2026-12-17T20:41:04Z",
+          "difficulty": "low",
+          "points": 3
+        },
+        {
+          "pr": 374,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/374",
+          "issue": 343,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/343",
+          "issue_title": "commit-guard misses chained commands: `git add -A && git commit`, `cd x && git commit`, `git -C dir commit`",
+          "contributor": "vashisht-k",
+          "merged_at": "2026-12-17T20:49:49Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 376,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/376",
+          "issue": 353,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/353",
+          "issue_title": "docs/automations.md is out of step with the code (pr-security-review event, async hooks, host trust prerequisites)",
+          "contributor": "vashisht-k",
+          "merged_at": "2026-12-20T03:56:28Z",
+          "difficulty": "low",
+          "points": 3
+        }
+      ],
+      "rank": 11,
+      "level": null
+    },
+    {
       "login": "Shruti070107",
       "points": 10,
       "counts": {
@@ -954,7 +1001,7 @@
           "points": 10
         }
       ],
-      "rank": 11,
+      "rank": 12,
       "level": null
     },
     {
@@ -986,42 +1033,6 @@
           "issue_title": "Explicit `--host` is overridden by payload sniffing: Codex, Devin, Droid and Kiro hooks are treated as Claude",
           "contributor": "hedigrrr1",
           "merged_at": "2026-12-17T13:33:23Z",
-          "difficulty": "medium",
-          "points": 6
-        }
-      ],
-      "rank": 12,
-      "level": null
-    },
-    {
-      "login": "vashisht-k",
-      "points": 9,
-      "counts": {
-        "hard": 0,
-        "medium": 1,
-        "low": 1
-      },
-      "merged_prs": 2,
-      "awards": [
-        {
-          "pr": 370,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/370",
-          "issue": 351,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/351",
-          "issue_title": "`secfoo automations enable/disable` has no `--scope`: user-level and local hooks can't be set from the CLI",
-          "contributor": "vashisht-k",
-          "merged_at": "2026-12-17T20:41:04Z",
-          "difficulty": "low",
-          "points": 3
-        },
-        {
-          "pr": 374,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/374",
-          "issue": 343,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/343",
-          "issue_title": "commit-guard misses chained commands: `git add -A && git commit`, `cd x && git commit`, `git -C dir commit`",
-          "contributor": "vashisht-k",
-          "merged_at": "2026-12-17T20:49:49Z",
           "difficulty": "medium",
           "points": 6
         }
@@ -1394,20 +1405,20 @@
       "level": null
     },
     {
-      "login": "deba310984",
+      "login": "goul4rt",
       "points": 0,
       "counts": {
         "hard": 0,
         "medium": 0,
         "low": 0
       },
-      "merged_prs": 1,
+      "merged_prs": 2,
       "awards": [],
       "rank": 30,
       "level": null
     },
     {
-      "login": "geet038",
+      "login": "deba310984",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1420,7 +1431,7 @@
       "level": null
     },
     {
-      "login": "goul4rt",
+      "login": "geet038",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1473,6 +1484,17 @@
     }
   ],
   "awards": [
+    {
+      "pr": 376,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/376",
+      "issue": 353,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/353",
+      "issue_title": "docs/automations.md is out of step with the code (pr-security-review event, async hooks, host trust prerequisites)",
+      "contributor": "vashisht-k",
+      "merged_at": "2026-12-20T03:56:28Z",
+      "difficulty": "low",
+      "points": 3
+    },
     {
       "pr": 402,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/402",
