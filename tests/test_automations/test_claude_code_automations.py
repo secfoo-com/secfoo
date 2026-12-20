@@ -99,7 +99,8 @@ def test_doctor_detects_disable_all_hooks_and_managed_only(tmp_path: Path):
 def test_claude_plugin_hooks_and_commands_present():
     plugin_dir = ROOT / "plugins" / "secfoo"
     hooks = json.loads((plugin_dir / "hooks" / "hooks.json").read_text(encoding="utf-8"))
-    assert set(hooks["hooks"].keys()) == {"PreToolUse", "PostToolUse", "Stop"}
+    # pr-security-review is a pre-push gate on PreToolUse, not a Stop hook (#345).
+    assert set(hooks["hooks"].keys()) == {"PreToolUse", "PostToolUse"}
     assert (plugin_dir / "commands" / "automations.md").is_file()
     assert (plugin_dir / "commands" / "fix-findings.md").is_file()
     assert (ROOT / "docs" / "automations.md").is_file()

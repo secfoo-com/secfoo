@@ -9,6 +9,11 @@
             "type": "command",
             "command": "secfoo hook commit-guard --host claude",
             "timeout": 150
+          },
+          {
+            "type": "command",
+            "command": "secfoo hook pr-security-review --host claude",
+            "timeout": 150
           }
         ]
       }
@@ -21,17 +26,6 @@
             "type": "command",
             "command": "secfoo hook secret-on-edit --host claude",
             "async": true,
-            "timeout": 150
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "secfoo hook pr-security-review --host claude",
             "timeout": 150
           }
         ]
