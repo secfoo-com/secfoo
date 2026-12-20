@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import pager, widget_heading %}
 {% block title %}{{ run.skill_name }} — secfoo{% endblock %}
 {% block content %}
 <a href="/projects/{{ run.project_id }}" class="ds-caption">&larr; Back to project</a>
@@ -55,9 +56,8 @@
       </div>
       {% endif %}
       <div class="receipt__line"><span>confluence pages</span><span>{{ run.confluence_urls | length }}</span></div>
-      {% if context_sources %}
-      {% set reached_count = context_sources | selectattr('reached') | list | length %}
-      <div class="receipt__line"><span>documentation sources</span><span>{{ reached_count }} of {{ context_sources | length }} reached</span></div>
+      {% if context_sources_page.total %}
+      <div class="receipt__line"><span>documentation sources</span><span>{{ context_sources_reached }} of {{ context_sources_page.total }} reached</span></div>
       {% endif %}
       <div class="receipt__line"><span>duration</span><span>{{ run.duration_seconds | fmt_duration }}</span></div>
       <div class="receipt__line"><span>exit code</span><span>{{ run.exit_code if run.exit_code is not none else '-' }}</span></div>
@@ -99,11 +99,10 @@
 </div>
 {% endif %}
 
-{% if context_sources %}
-{% set reached_count = context_sources | selectattr('reached') | list | length %}
-<div class="card u-mb-6">
-  <h3 class="card__title">Documentation coverage</h3>
-  <p class="ds-caption u-color-text-muted">{{ reached_count }} of {{ context_sources | length }} sources reached</p>
+{% if context_sources_page.total %}
+<div class="card u-mb-6" id="context-sources">
+  <h3 class="card__title">{{ widget_heading("Documentation coverage", context_sources_page.total) }}</h3>
+  <p class="ds-caption u-color-text-muted">{{ context_sources_reached }} of {{ context_sources_page.total }} sources reached</p>
   <div class="table-wrap">
     <table class="table">
       <thead>
@@ -115,7 +114,7 @@
         </tr>
       </thead>
       <tbody>
-        {% for cs in context_sources %}
+        {% for cs in context_sources_page.items %}
         <tr data-reached="{{ 'true' if cs.reached else 'false' }}">
           <td>
             {% set safe_url = cs.source | https_url %}
@@ -139,50 +138,74 @@
       </tbody>
     </table>
   </div>
+  {% if context_sources_page.pages > 1 %}
+  {% if context_sources_page.next_url %}
+  <div class="widget-foot">
+    <a class="widget-foot__link" href="{{ context_sources_page.next_url }}">+{{ context_sources_page.total - context_sources_page.last }} more</a>
+  </div>
+  {% endif %}
+  {{ pager(context_sources_page) }}
+  {% endif %}
 </div>
 {% endif %}
 
-{% if tm_correlation and (tm_correlation.live_entry_points or tm_correlation.unmodeled_routes) %}
+{% if tm_correlation and (entry_points_page.total or unmodeled_page.total) %}
 <div class="card u-mt-6" id="tm-live-correlation">
   <h4 class="card__title">Live traffic correlation</h4>
-  {% if tm_correlation.live_entry_points %}
-  <p class="ds-overline u-mt-3">Live entry points</p>
+  {% if entry_points_page.total %}
+  <p class="ds-overline u-mt-3" id="live-entry-points">{{ widget_heading("Live entry points", entry_points_page.total) }}</p>
   <div class="table-wrap u-mt-2">
     <table class="table">
       <thead><tr><th>ID</th><th>Entry point</th><th>Boundary</th><th>Matched routes</th><th>Hits</th></tr></thead>
       <tbody>
-        {% for ep in tm_correlation.live_entry_points %}
+        {% for ep in entry_points_page.items %}
         <tr>
           <td><code>{{ ep.id }}</code></td>
           <td>{{ ep.entry_point }}</td>
           <td><code>{{ ep.boundary_id }}</code>{% if ep.boundary_label %} — {{ ep.boundary_label }}{% endif %}</td>
-          <td>{% for r in ep.matched_routes %}<code>{{ r }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</td>
+          <td>{% for r in ep.matched_routes[:matched_routes_limit] %}<code>{{ r }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if ep.matched_routes | length > matched_routes_limit %} <span class="ds-caption u-color-text-muted">+{{ ep.matched_routes | length - matched_routes_limit }} more</span>{% endif %}</td>
           <td>{{ ep.hits }}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% if entry_points_page.pages > 1 %}
+  {% if entry_points_page.next_url %}
+  <div class="widget-foot">
+    <a class="widget-foot__link" href="{{ entry_points_page.next_url }}">+{{ entry_points_page.total - entry_points_page.last }} more</a>
+  </div>
+  {% endif %}
+  {{ pager(entry_points_page) }}
+  {% endif %}
   {% endif %}
 
-  {% if tm_correlation.unmodeled_routes %}
-  <p class="ds-overline u-mt-4">Unmodeled entry points (drift)</p>
+  {% if unmodeled_page.total %}
+  <p class="ds-overline u-mt-4" id="unmodeled-routes">{{ widget_heading("Unmodeled entry points (drift)", unmodeled_page.total) }}</p>
   <div class="alert alert--warning u-mt-2" role="status">
     <div>
       Live routes with no matching entry point:
-      {% for r in tm_correlation.unmodeled_routes %}<code>{{ r.route }}</code> ({{ r.hits }} hits){% if not loop.last %}, {% endif %}{% endfor %}.
+      {% for r in unmodeled_page.items %}<code>{{ r.route }}</code> ({{ r.hits }} hits){% if not loop.last %}, {% endif %}{% endfor %}.
       <a href="/projects/{{ run.project_id }}">Re-run threat modeling from the project page &rarr;</a>
     </div>
   </div>
+  {% if unmodeled_page.pages > 1 %}
+  {% if unmodeled_page.next_url %}
+  <div class="widget-foot">
+    <a class="widget-foot__link" href="{{ unmodeled_page.next_url }}">+{{ unmodeled_page.total - unmodeled_page.last }} more</a>
+  </div>
+  {% endif %}
+  {{ pager(unmodeled_page) }}
+  {% endif %}
   {% endif %}
 
-  {% if tm_correlation.prioritized_threats %}
-  <p class="ds-overline u-mt-4">Threats ordered by live exposure</p>
+  {% if threats_page.total %}
+  <p class="ds-overline u-mt-4" id="prioritized-threats">{{ widget_heading("Threats ordered by live exposure", threats_page.total) }}</p>
   <div class="table-wrap u-mt-2">
     <table class="table">
       <thead><tr><th>ID</th><th>Threat</th><th>Boundary</th><th>Severity</th><th>Disposition</th><th>Production traffic</th></tr></thead>
       <tbody>
-        {% for t in tm_correlation.prioritized_threats %}
+        {% for t in threats_page.items %}
         <tr>
           <td><code>{{ t.id }}</code></td>
           <td>{{ t.threat }}</td>
@@ -195,6 +218,14 @@
       </tbody>
     </table>
   </div>
+  {% if threats_page.pages > 1 %}
+  {% if threats_page.next_url %}
+  <div class="widget-foot">
+    <a class="widget-foot__link" href="{{ threats_page.next_url }}">+{{ threats_page.total - threats_page.last }} more</a>
+  </div>
+  {% endif %}
+  {{ pager(threats_page) }}
+  {% endif %}
   {% endif %}
 </div>
 {% endif %}
