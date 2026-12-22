@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}secfoo — Responsible AI{% endblock %}
-{% from "_macros.html" import info_tip %}
+{% from "_macros.html" import info_tip, pager %}
 {% block content %}
 {% from "_page.html" import page_head %}
 {{ page_head("responsible-ai", "Responsible AI", "Responsible AI risk mix", "Risk ratings are derived automatically from each assessment's attached Responsible AI Compliance run. An assessment stays \"provisional\" until its status is marked Completed.") }}
@@ -51,7 +51,7 @@
 <p class="u-mt-6"><a class="btn btn--outline btn--sm" href="/activities/responsible-ai-compliance/dimensions">View per-dimension coverage and AI-BOM cross-check →</a></p>
 
 {% if assessments %}
-<div class="table-wrap widget-scroll u-mt-8" data-scroll-rows="10">
+<div class="table-wrap u-mt-8">
   <table class="table">
     <thead><tr><th>Project</th><th>Risk</th><th>Rating status</th><th>Assessment status</th><th>Dimensions</th></tr></thead>
     <tbody>
@@ -67,6 +67,7 @@
     </tbody>
   </table>
 </div>
+{{ pager(page) }}
 {% else %}
 <div class="alert alert--info u-mt-8">
   <div>No assessments have a Responsible AI risk rating yet — attach a Responsible AI Compliance run to one to populate this view.</div>

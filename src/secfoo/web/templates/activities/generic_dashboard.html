@@ -1,13 +1,14 @@
 {# Dynamic dashboard for any skill following the generic OUTPUT_CONTRACT (#92). #}
-{% from "_macros.html" import info_tip %}
+{% from "_macros.html" import info_tip, pager %}
 
-{% if generic_dash.contract_warnings %}
-<div class="alert alert--warning u-mt-6" role="status">
+{% if generic_contract_warnings %}
+<div class="alert alert--warning u-mt-6" role="status" id="contract-warnings">
   <div>
     <strong>Report did not follow the output contract</strong> for
-    {% for w in generic_dash.contract_warnings %}{{ w.project }}{% if w.run_uuid %} (<a href="/runs/{{ w.run_uuid }}">inspect run</a>){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}.
+    {% for w in generic_contract_warnings %}{{ w.project }}{% if w.run_uuid %} (<a href="/runs/{{ w.run_uuid }}">inspect run</a>){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}.
   </div>
 </div>
+{{ pager(generic_warnings_page) }}
 {% endif %}
 
 <div class="stat-card-grid u-mt-6">
@@ -44,11 +45,11 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="ratings">
     <h4 class="card__title">Overall risk rating distribution</h4>
-    {% if generic_dash.rating_distribution %}
+    {% if generic_rating_rows %}
     <div class="u-mt-4">
-      {% for row in generic_dash.rating_distribution %}
+      {% for row in generic_rating_rows %}
       <div class="conformance-bar">
         <span class="conformance-bar__label"><span class="badge {{ row.badge_class }}">{{ row.label }}</span></span>
         <div class="conformance-bar__track">
@@ -58,6 +59,7 @@
       </div>
       {% endfor %}
     </div>
+    {{ pager(generic_ratings_page) }}
     {% else %}
     <p class="ds-body-sm u-color-text-muted u-mt-4">No overall risk ratings parsed from completed runs yet.</p>
     {% endif %}
@@ -138,6 +140,7 @@
       </tbody>
     </table>
   </div>
+  {{ pager(generic_findings_page) }}
   {% else %}
   <div class="alert alert--info u-mt-4" role="status">
     <div>No {{ generic_selected_status }} findings{% if generic_filters_active %} match these filters. <a href="/activities/{{ skill.id }}?status={{ generic_selected_status }}">Clear filters</a>{% else %} yet.{% endif %}</div>

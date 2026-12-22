@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_page.html" import page_head %}
-{% from "_macros.html" import info_tip %}
+{% from "_macros.html" import info_tip, pager %}
 {% block title %}Responsible AI dimensions — secfoo{% endblock %}
 {% block content %}
 {# Long-form companion to the activity dashboard (#131). The shared partial
@@ -20,12 +20,12 @@
   <p>Evidence is short supporting text copied from the report. Finding IDs link the row back to the findings table below; "—" means the report recorded no finding for that dimension.</p>
   {% endcall %}
   <h4 class="card__title">Dimension evidence</h4>
-  {% if rai_dash.dimension_rows %}
-  <div class="table-wrap widget-scroll" data-scroll-rows="10">
+  {% if rai_dim_rows %}
+  <div class="table-wrap" id="rai-dimension-rows">
     <table class="table">
       <thead><tr><th>System</th><th>Dimension</th><th>Status</th><th>Evidence</th><th>Finding IDs</th><th>Run</th></tr></thead>
       <tbody>
-        {% for row in rai_dash.dimension_rows %}
+        {% for row in rai_dim_rows %}
         <tr>
           <td>
             {% if row.assessment_id %}<a href="/assessments/{{ row.assessment_id }}">{{ row.project_display_name }}</a>{% else %}{{ row.project_display_name }}{% endif %}
@@ -40,6 +40,7 @@
       </tbody>
     </table>
   </div>
+  {{ pager(rai_dim_rows_page) }}
   {% else %}
   <p class="ds-body u-color-text-muted">No structured dimension rows yet. Legacy reports need to be re-run to produce this evidence table.</p>
   {% endif %}
@@ -51,16 +52,15 @@
   <p>Stakes are copied from the same report, not inferred from severity. Reports that do not name a framework remain in this table with "--".</p>
   {% endcall %}
   <h4 class="card__title">All findings</h4>
-  {% if rai_dash.findings_by_dimension %}
-  <div class="table-wrap widget-scroll" data-scroll-rows="10">
+  {% if rai_all_finding_rows %}
+  <div class="table-wrap" id="rai-all-findings">
     <table class="table">
       <thead><tr><th>System</th><th>Dimension</th><th>Finding</th><th>Severity</th><th>Stakes</th><th>Framework</th><th>Description</th><th>Recommendation</th></tr></thead>
       <tbody>
-        {% for dimension, findings in rai_dash.findings_by_dimension.items() %}
-        {% for finding in findings %}
+        {% for finding in rai_all_finding_rows %}
         <tr>
           <td>{{ finding.project_display_name }}</td>
-          <td>{{ dimension }}</td>
+          <td>{{ finding.dimension }}</td>
           <td>
             {% if finding.run_uuid %}<a href="/runs/{{ finding.run_uuid }}">{{ finding.title }}</a>{% else %}{{ finding.title }}{% endif %}
             <span class="u-color-text-muted">{{ finding.finding_ref }}</span>
@@ -72,10 +72,10 @@
           <td>{{ finding.recommendation or "—" }}</td>
         </tr>
         {% endfor %}
-        {% endfor %}
       </tbody>
     </table>
   </div>
+  {{ pager(rai_all_findings_page) }}
   {% else %}
   <p class="ds-body u-color-text-muted">No dimension-tagged findings yet. Older CWE-shaped reports are not guessed at.</p>
   {% endif %}
@@ -87,15 +87,16 @@
   <p>This counts findings, not systems. The per-system tier is shown in the stakes table above and comes from the AI System Profile.</p>
   {% endcall %}
   <h4 class="card__title">Stakes distribution</h4>
-  <div class="table-wrap widget-scroll" data-scroll-rows="10">
+  <div class="table-wrap" id="rai-stakes-dist">
     <table class="table">
       <thead><tr><th>Stakes tier</th><th>Findings</th></tr></thead>
       <tbody>
-        {% for row in rai_dash.stakes_rows %}
+        {% for row in rai_stakes_rows %}
         <tr><td>{{ row.stakes }}</td><td>{{ row.count }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {{ pager(rai_stakes_page) }}
 </div>
 {% endblock %}

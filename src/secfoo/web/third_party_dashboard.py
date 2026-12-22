@@ -40,17 +40,17 @@ class ThirdPartyDashboard:
 def build(repo: RunRepository) -> ThirdPartyDashboard:
     dash = ThirdPartyDashboard()
 
-    assessments = repo.list_assessments(assessment_type="third_party", limit=10_000)
+    # One query for "newest successful vendor report per assessment" instead
+    # of loading every third-party assessment (up to 10,000) and asking for
+    # its runs one by one. The CCM heatmap aggregates across all vendors, so
+    # this input cannot be paged; the assessments table is paged in SQL by
+    # the route (#400).
+    report_paths = repo.latest_success_report_paths(assessment_type="third_party", skill_id=SKILL_ID)
     ccm_scores: dict[str, list[float]] = {code: [] for code, _ in CCM_DOMAINS}
     ccm_assessed: dict[str, bool] = {code: False for code, _ in CCM_DOMAINS}
 
-    for assessment in assessments:
-        runs = repo.list_runs(
-            assessment_id=assessment.id, skill_id=SKILL_ID, status="success", limit=1
-        )
-        if not runs or not runs[0].report_path:
-            continue
-        text = _read(runs[0].report_path, errors=dash.unparsable_reports)
+    for report_path in report_paths:
+        text = _read(report_path, errors=dash.unparsable_reports)
         if not text:
             continue
 
