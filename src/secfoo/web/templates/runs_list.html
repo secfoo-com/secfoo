@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pager, widget_heading %}
+{% block title %}Runs — secfoo{% endblock %}
+{% block content %}
+<a href="/" class="ds-caption">&larr; Back to Dashboard</a>
+<span class="ds-overline u-d-block u-mt-4">Dashboard</span>
+<h1>{{ widget_heading("All runs", page.total) }}</h1>
+
+{% if runs %}
+<div class="table-wrap u-mt-4">
+  <table class="table">
+    <thead><tr><th>Activity</th><th>Project</th><th>Agent</th><th>Status</th><th>Started</th></tr></thead>
+    <tbody>
+      {% for r in runs %}
+      {% set blocked = r.status in ('binary_not_found', 'failed', 'timeout') %}
+      <tr class="run-row" data-href="/runs/{{ r.run_uuid }}" tabindex="0">
+        <td>{{ r.skill_name }}</td>
+        <td>{{ r.project_display_name }}</td>
+        <td>{{ r.agent_id }}{% if r.model %} ({{ r.model }}){% endif %}</td>
+        <td>
+          {% if blocked %}<span class="badge badge--error">Blocked</span>
+          {% else %}<span class="badge {{ r.status | status_badge }}">{{ r.status }}</span>{% endif %}
+        </td>
+        <td><time datetime="{{ r.started_at }}" title="{{ r.started_at | fmt_time }}">{{ r.started_at | fmt_ago }}</time></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{{ pager(page) }}
+{% else %}
+<div class="alert alert--info u-mt-4" role="status">
+  <div>No runs yet. Start one from <a href="/assessments/new">New assessment</a>.</div>
+</div>
+{% endif %}
+{% endblock %}
