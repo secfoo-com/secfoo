@@ -1,6 +1,6 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-12-22 13:56:47 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-12-22 23:01:49 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
@@ -10,9 +10,9 @@ _Updated 2026-12-22 13:56:47 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 2 | [@karthickmk2001](https://github.com/karthickmk2001) | **88** | Silver | 4 | 7 | 2 | 20 |
 | 3 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **84** | Silver | 6 | 4 | 0 | 11 |
 | 4 | [@aaas72](https://github.com/aaas72) | **28** | Bronze | 1 | 3 | 0 | 4 |
-| 5 | [@kushaldave002](https://github.com/kushaldave002) | **18** | — | 0 | 3 | 0 | 3 |
-| 6 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 5 |
-| 7 | [@inanitynoupcase](https://github.com/inanitynoupcase) | **18** | — | 0 | 2 | 2 | 4 |
+| 5 | [@inanitynoupcase](https://github.com/inanitynoupcase) | **21** | — | 0 | 2 | 3 | 5 |
+| 6 | [@kushaldave002](https://github.com/kushaldave002) | **18** | — | 0 | 3 | 0 | 3 |
+| 7 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 5 |
 | 8 | [@vashisht-k](https://github.com/vashisht-k) | **18** | — | 0 | 2 | 2 | 4 |
 | 9 | [@RiccardoBifulco](https://github.com/RiccardoBifulco) | **18** | — | 0 | 0 | 6 | 6 |
 | 10 | [@oliarmak-web](https://github.com/oliarmak-web) | **16** | — | 1 | 1 | 0 | 2 |
@@ -58,6 +58,7 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-12-22 | [@inanitynoupcase](https://github.com/inanitynoupcase) | [#413](https://github.com/secfoo-com/secfoo/pull/413) | [#392](https://github.com/secfoo-com/secfoo/issues/392) Dashboard home: cap top findings, skill coverage and cost tables at 10 rows | low | +3 |
 | 2026-12-20 | [@YashJha22](https://github.com/YashJha22) | [#404](https://github.com/secfoo-com/secfoo/pull/404) | [#345](https://github.com/secfoo-com/secfoo/issues/345) `pr-security-review` is a no-op on every host (no files on a shell event; plugin wires it to Stop, which it ignores) | medium | +6 |
 | 2026-12-20 | [@jastudilloi](https://github.com/jastudilloi) | [#375](https://github.com/secfoo-com/secfoo/pull/375) | [#342](https://github.com/secfoo-com/secfoo/issues/342) Security: retrying a blocked `git commit` within 30 s is allowed without a scan (dedup returns allow) | medium | +6 |
 | 2026-12-20 | [@vashisht-k](https://github.com/vashisht-k) | [#378](https://github.com/secfoo-com/secfoo/pull/378) | [#344](https://github.com/secfoo-com/secfoo/issues/344) commit-guard scans nothing for `git commit -a`, `git commit <paths>` and `git push` (scope=staged only reads the index) | medium | +6 |
@@ -82,7 +83,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#297](https://github.com/secfoo-com/secfoo/pull/297) | [#247](https://github.com/secfoo-com/secfoo/issues/247) Automations for Gemini CLI and Antigravity (agy): extension hooks and .agents/hooks.json | medium | +6 |
 | 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#296](https://github.com/secfoo-com/secfoo/pull/296) | [#246](https://github.com/secfoo-com/secfoo/issues/246) Automations for OpenAI Codex: trusted hooks, shared skills, scheduled tasks | medium | +6 |
 | 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#331](https://github.com/secfoo-com/secfoo/pull/331) | [#318](https://github.com/secfoo-com/secfoo/issues/318) Field tests: a rerunnable real-app harness (`field/` recipes, expected verdicts, weekly workflow) | medium | +6 |
-| 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#332](https://github.com/secfoo-com/secfoo/pull/332) | [#327](https://github.com/secfoo-com/secfoo/issues/327) Run the developer-stage runtime loop in real CI: tests under the probe, ingest, gate, SARIF | medium | +6 |
 
 ## Needs a difficulty label
 
