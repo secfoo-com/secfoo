@@ -150,9 +150,9 @@ def test_dashboard_shows_standard_from_findings_register(client, tmp_path):
     assert "ISO 27001 A.10" in resp.text
 
 
-def test_most_deviated_standards_shows_five_and_links_to_a_capped_list(client, tmp_path):
-    """The card keeps the top five. The page behind the click keeps going,
-    but only through the top fifteen."""
+def test_most_deviated_standards_shows_five_and_links_to_paginated_list(client, tmp_path):
+    """The card keeps the top five. The page behind the click paginates at
+    10 per page."""
     rows = []
     row_id = 1
     for n in range(1, 19):
@@ -173,13 +173,21 @@ def test_most_deviated_standards_shows_five_and_links_to_a_capped_list(client, t
     card = page[page.index(">Most-deviated standards</h4>"):page.index(">Uncovered CCM domains</h4>")]
     assert "STD 01" in card and "STD 05" in card
     assert "STD 06" not in card
-    assert "View top 15" in card
+    assert "Showing 5 of 18" in card
+    assert "View all" in card
 
-    full = client.get("/activities/security-architecture-review/standards")
-    assert full.status_code == 200
-    assert "STD 15" in full.text
-    assert "STD 16" not in full.text
-    assert "Showing the top 15 of 18" in full.text
+    page1 = client.get("/activities/security-architecture-review/standards")
+    assert page1.status_code == 200
+    assert "STD 10" in page1.text
+    assert "STD 11" not in page1.text
+    assert "Showing 1&ndash;10 of 18" in page1.text
+
+    page2 = client.get("/activities/security-architecture-review/standards?page=2")
+    assert page2.status_code == 200
+    assert "STD 11" in page2.text
+    assert "STD 18" in page2.text
+    assert "STD 10" not in page2.text
+    assert "Showing 11&ndash;18 of 18" in page2.text
 
 
 def test_dashboard_shows_exceptions_past_expiry(client, tmp_path):
@@ -225,3 +233,41 @@ def test_dashboard_diagram_section_still_present_alongside_new_dashboard(client,
     resp = client.get("/activities/security-architecture-review")
     assert "Architecture diagram" in resp.text
     assert 'class="mermaid"' in resp.text
+
+
+def test_ccm_domains_root_causes_uncovered_and_by_project_pagination(client, tmp_path):
+    causes = "\n".join(
+        f"| A{i} | Finding {i} | Medium | Cause {i:02d} | N/A | Confirmed |"
+        for i in range(1, 13)
+    )
+    report = ARCHITECTURE_REPORT.replace(
+        "| A1 | Hardcoded key | High | Secrets Management | ISO 27001 A.10 | Confirmed |\n"
+        "| A2 | Missing rate limit | Medium | Authorization | N/A | Conditional |",
+        causes,
+    )
+    for idx in range(1, 13):
+        _seed(tmp_path, project_name=f"acme/proj-{idx:02d}", report_text=report)
+
+    page1 = client.get("/activities/security-architecture-review").text
+    assert "data-scroll-rows" not in page1
+    assert "Showing 1&ndash;10 of 17" in page1
+    assert "ccm_page=2#ccm-domains" in page1
+    assert "Showing 10 of 12" in page1
+    assert "/activities/security-architecture-review/root-causes" in page1
+    assert "/activities/security-architecture-review/uncovered-domains" in page1
+    assert "/activities/security-architecture-review/projects" in page1
+
+    page2 = client.get("/activities/security-architecture-review?ccm_page=2").text
+    assert "Showing 11&ndash;17 of 17" in page2
+
+    rc_p2 = client.get("/activities/security-architecture-review/root-causes?page=2")
+    assert rc_p2.status_code == 200
+    assert "Showing 11&ndash;12 of 12" in rc_p2.text
+
+    uc_p2 = client.get("/activities/security-architecture-review/uncovered-domains?page=2")
+    assert uc_p2.status_code == 200
+    assert "Showing 11&ndash;" in uc_p2.text
+
+    proj_p2 = client.get("/activities/security-architecture-review/projects?page=2")
+    assert proj_p2.status_code == 200
+    assert "Showing 11&ndash;12 of 12" in proj_p2.text
