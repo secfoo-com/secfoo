@@ -247,9 +247,14 @@ def activity_detail(
         param="diagram_page",
         anchor="architecture-diagram",
     )
-    diagram_page_obj = diagram_page_obj.with_items(
+    diagram_page_items = list(
         diagram_projects[diagram_page_obj.offset : diagram_page_obj.offset + diagram_page_obj.limit]
     )
+    if selected_diagram_project and all(
+        p["project_id"] != selected_diagram_project["project_id"] for p in diagram_page_items
+    ):
+        diagram_page_items.insert(0, selected_diagram_project)
+    diagram_page_obj = diagram_page_obj.with_items(diagram_page_items)
 
     # Deferred import: secfoo.web.app imports this module's router, so a
     # top-level import here would be circular.

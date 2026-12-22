@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -271,3 +273,23 @@ def test_ccm_domains_root_causes_uncovered_and_by_project_pagination(client, tmp
     proj_p2 = client.get("/activities/security-architecture-review/projects?page=2")
     assert proj_p2.status_code == 200
     assert "Showing 11&ndash;12 of 12" in proj_p2.text
+
+
+def test_diagram_pagination_keeps_selected_project_visible(client, tmp_path):
+    for idx in range(1, 13):
+        _seed(tmp_path, project_name=f"acme/diag-{idx:02d}")
+
+    page2 = client.get("/activities/security-architecture-review?diagram_page=2").text
+    assert "diagram_page=1#architecture-diagram" in page2
+    select_match = re.search(r'<select[^>]*name="diagram_project"[^>]*>(.*?)</select>', page2, re.DOTALL)
+    assert select_match is not None
+    select_html = select_match.group(1)
+    assert "acme/diag-02" in select_html
+    assert "acme/diag-01" in select_html
+    selected_opts = re.findall(r"<option[^>]*\bselected\b[^>]*>(.*?)</option>", select_html, re.DOTALL)
+    assert len(selected_opts) == 1
+    assert selected_opts[0].strip() == "acme/diag-12"
+    # The active diagram card matches the selected option.
+    eyebrow = re.search(r'<span class="card__eyebrow">(.*?)</span>', page2)
+    assert eyebrow is not None
+    assert selected_opts[0].strip() == eyebrow.group(1).strip()
