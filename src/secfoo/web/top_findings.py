@@ -230,7 +230,7 @@ def _generic_findings(repo: RunRepository) -> list[TopFinding]:
     return results
 
 
-def build_top_findings(repo: RunRepository, *, limit: int = 15) -> list[TopFinding]:
+def build_top_findings(repo: RunRepository, *, limit: int | None = 15) -> list[TopFinding]:
     findings = [
         *_sast_findings(repo),
         *_sca_findings(repo),
@@ -241,4 +241,4 @@ def build_top_findings(repo: RunRepository, *, limit: int = 15) -> list[TopFindi
         *_generic_findings(repo),
     ]
     findings.sort(key=lambda f: _SEVERITY_RANK.get(f.severity, 0), reverse=True)
-    return findings[:limit]
+    return findings if limit is None else findings[:limit]
