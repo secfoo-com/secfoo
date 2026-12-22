@@ -1398,12 +1398,26 @@ class RunRepository:
         self._conn.commit()
         return cur.lastrowid
 
-    def list_attachments(self, assessment_id: int) -> list[AttachmentRecord]:
-        rows = self._conn.execute(
-            "SELECT * FROM assessment_attachments WHERE assessment_id = ? ORDER BY uploaded_at DESC",
-            (assessment_id,),
-        ).fetchall()
+    def list_attachments(
+        self, assessment_id: int, *, limit: int | None = None, offset: int = 0
+    ) -> list[AttachmentRecord]:
+        query = (
+            "SELECT * FROM assessment_attachments WHERE assessment_id = ? "
+            "ORDER BY uploaded_at DESC, id DESC"
+        )
+        params: list[object] = [assessment_id]
+        if limit is not None:
+            query += " LIMIT ? OFFSET ?"
+            params.extend([limit, max(0, offset)])
+        rows = self._conn.execute(query, params).fetchall()
         return [AttachmentRecord(**dict(row)) for row in rows]
+
+    def count_attachments(self, assessment_id: int) -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) c FROM assessment_attachments WHERE assessment_id = ?",
+            (assessment_id,),
+        ).fetchone()
+        return row["c"]
 
     def add_ai_bom_items(self, attachment_id: int, items: list[dict[str, str | None]]) -> None:
         if not items:
