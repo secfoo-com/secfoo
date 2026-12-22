@@ -15,6 +15,7 @@ and a report's own "Accepted" disposition carries no named human owner).
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -30,8 +31,17 @@ from secfoo.web.dashboard_common import (
     percentile,
     read_report,
 )
+from secfoo.web.pagination import PAGE_SIZE, Page, paginate
 
 SKILL_ID = "threat-modeling"
+
+# Query-parameter names and anchors for the in-place pagers on the
+# threat-modeling dashboard (#398). Distinct names keep them independent of
+# each other and of the shared `projects_page` on the activity page.
+_TM_PAGE_PARAMS: dict[str, tuple[str, str]] = {
+    "rework": ("tm_rework_page", "tm-rework"),
+    "stride": ("tm_stride_page", "tm-stride"),
+}
 
 # The post-build, falsified-assumption, and accepted-threat cards show
 # only the newest handful. The rest live on their own pages. The
@@ -230,7 +240,10 @@ def build(repo: RunRepository) -> ThreatModelingDashboard:
     # gets recorded -- match the two by (project, threat ID) so each row
     # shows either a real owner or a plain "not recorded" gap to close,
     # instead of two disjoint lists a reader has to cross-reference by eye.
-    recorded = repo.list_threat_acceptances(status="active", limit=200)
+    # No silent 200-row cap: count first, then load every active acceptance
+    # so a portfolio with more sign-offs is never truncated (#398).
+    active_acceptance_count = repo.count_threat_acceptances(status="active")
+    recorded = repo.list_threat_acceptances(status="active", limit=active_acceptance_count)
     recorded_by_key = {(r.project_id, r.threat_ref): r for r in recorded}
     matched_keys: set[tuple[int, str]] = set()
 
@@ -345,3 +358,60 @@ def build(repo: RunRepository) -> ThreatModelingDashboard:
     dash.gap_threats = gap_threats
 
     return dash
+
+
+def paginate_dashboard(
+    dash: ThreatModelingDashboard,
+    *,
+    base_url: str,
+    query_params: Iterable[tuple[str, object]] | Mapping[str, object] | None,
+    page_values: Mapping[str, str | None] | None = None,
+    stride_project: int | None = None,
+) -> dict[str, object]:
+    """Slice the dashboard's unbounded widgets down to PAGE_SIZE for rendering.
+
+    The builder still computes the whole dashboard -- stat cards, disposition
+    totals and the STRIDE portfolio matrix sum across every project -- so the
+    numbers stay global while each table and list shows at most ten items
+    with an in-place pager or a View all link (#398).
+    """
+    requested = dict(page_values or {})
+
+    def _page(key: str, total: int) -> Page:
+        param, anchor = _TM_PAGE_PARAMS[key]
+        return paginate(
+            total,
+            requested.get(param),
+            base_url=base_url,
+            query_params=query_params,
+            param=param,
+            anchor=anchor,
+        )
+
+    rework_page = _page("rework", len(dash.needs_rework))
+    rework_rows = dash.needs_rework[rework_page.offset : rework_page.offset + rework_page.limit]
+
+    stride_page = _page("stride", len(dash.stride_by_project))
+    stride_rows = dash.stride_by_project[stride_page.offset : stride_page.offset + stride_page.limit]
+    # Keep the currently selected project in the <select> even when it sits on
+    # another page, so the shown matrix and the selector never disagree.
+    if stride_project is not None and not any(
+        entry["project_id"] == stride_project for entry in stride_rows
+    ):
+        selected = next(
+            (entry for entry in dash.stride_by_project if entry["project_id"] == stride_project),
+            None,
+        )
+        if selected is not None:
+            stride_rows = [selected, *stride_rows[:-1]]
+
+    return {
+        "tm_rework_page": rework_page.with_items(rework_rows),
+        "tm_rework_rows": rework_rows,
+        "tm_stride_page": stride_page.with_items(stride_rows),
+        "tm_stride_rows": stride_rows,
+        "tm_pattern_rows": dash.recurring_patterns[:PAGE_SIZE],
+        "tm_patterns_total": len(dash.recurring_patterns),
+        "tm_gap_rows": dash.gap_threats[:PAGE_SIZE],
+        "tm_gaps_total": len(dash.gap_threats),
+    }

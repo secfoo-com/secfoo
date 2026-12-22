@@ -346,8 +346,16 @@ def test_falsified_assumptions_card_keeps_eight_and_links_to_the_rest(client, tm
 
     full = client.get("/activities/threat-modeling/assumptions")
     assert full.status_code == 200
-    assert "Assumption number 12 is false" in full.text
     assert "Assumption number 1 is false" in full.text
+    assert "Assumption number 10 is false" in full.text
+    assert "Assumption number 12 is false" not in full.text
+    assert "Showing 1&ndash;10 of 12" in full.text
+    assert 'href="/activities/threat-modeling/assumptions?page=2"' in full.text
+
+    second = client.get("/activities/threat-modeling/assumptions?page=2")
+    assert "Assumption number 11 is false" in second.text
+    assert "Assumption number 12 is false" in second.text
+    assert "Showing 11&ndash;12 of 12" in second.text
 
 
 def test_post_build_card_keeps_eight_and_links_to_the_rest(client, tmp_path):

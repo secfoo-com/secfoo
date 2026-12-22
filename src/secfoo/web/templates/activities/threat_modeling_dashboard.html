@@ -8,10 +8,10 @@
    mix, post-build misses, and falsified assumptions.
    See web/threat_modeling_dashboard.py for what's real vs. approximated. #}
 
-{% from "_macros.html" import info_tip %}
+{% from "_macros.html" import info_tip, pager, view_all %}
 
 {% macro stride_table(matrix) %}
-<div class="table-wrap widget-scroll" data-scroll-rows="10">
+<div class="table-wrap">
   <table class="table">
     <thead>
       <tr>
@@ -105,13 +105,16 @@
       By project — a blank cell here is a real gap on that system; the total above can't say which project it came from.
     </p>
     {% if tm_dash.stride_by_project | length > 1 %}
+    <div id="tm-stride">
     <form method="get" action="/activities/threat-modeling" class="u-max-w-20rem">
       <select class="select" name="stride_project" data-autosubmit aria-label="Project for STRIDE coverage">
-        {% for entry in tm_dash.stride_by_project %}
+        {% for entry in tm_stride_rows %}
         <option value="{{ entry.project_id }}" {% if entry.project_id == selected_stride_project.project_id %}selected{% endif %}>{{ entry.project_display_name }}</option>
         {% endfor %}
       </select>
     </form>
+    {{ pager(tm_stride_page) }}
+    </div>
     {% endif %}
     <div class="u-mt-4">
       <span class="card__eyebrow">{{ selected_stride_project.project_display_name }} <span class="u-color-text-muted">({{ selected_stride_project.threat_count }} threat{{ "s" if selected_stride_project.threat_count != 1 else "" }})</span></span>
@@ -199,8 +202,9 @@
       {% if tm_dash.needs_rework %}<span class="tm-panel__count">{{ tm_dash.needs_rework | length }}</span>{% endif %}
     </h2>
     {% if tm_dash.needs_rework %}
-    <ul class="rework-list widget-scroll" data-scroll-rows="10">
-      {% for p in tm_dash.needs_rework %}
+    <div id="tm-rework">
+    <ul class="rework-list">
+      {% for p in tm_rework_rows %}
       <li>
         <a class="rework-row rework-row--{{ 'never' if p.state == 'never_reviewed' else 'stale' }}" href="/projects/{{ p.project_id }}">
           <span class="rework-row__mark" aria-hidden="true">{{ p.project_display_name[:1] | upper }}</span>
@@ -216,6 +220,8 @@
       </li>
       {% endfor %}
     </ul>
+    {{ pager(tm_rework_page) }}
+    </div>
     {% else %}
     <div class="alert alert--info"><div>Nothing needs rework — every in-scope project has a current model.</div></div>
     {% endif %}
@@ -229,9 +235,9 @@
       {% endcall %}
       {% if tm_dash.recurring_patterns %}<span class="tm-panel__count">{{ tm_dash.recurring_patterns | length }}</span>{% endif %}
     </h2>
-    {% if tm_dash.recurring_patterns %}
-    <ul class="pattern-list widget-scroll" data-scroll-rows="10">
-      {% for archetype, count in tm_dash.recurring_patterns %}
+    {% if tm_pattern_rows %}
+    <ul class="pattern-list">
+      {% for archetype, count in tm_pattern_rows %}
       <li class="pattern-row{% if loop.first %} pattern-row--top{% endif %}">
         <span class="pattern-row__rank" aria-hidden="true">{{ loop.index }}</span>
         <div class="pattern-row__body">
@@ -240,12 +246,13 @@
             <span class="pattern-row__count">{{ count }}</span>
           </div>
           <div class="pattern-row__track">
-            <div class="pattern-row__fill" data-bar-width="{{ (count / tm_dash.recurring_patterns[0][1] * 100) }}"></div>
+            <div class="pattern-row__fill" data-bar-width="{{ (count / tm_pattern_rows[0][1] * 100) }}"></div>
           </div>
         </div>
       </li>
       {% endfor %}
     </ul>
+    {{ view_all(tm_pattern_rows | length, tm_patterns_total, "/activities/threat-modeling/patterns") }}
     {% else %}
     <div class="alert alert--info"><div>No threats yet to aggregate.</div></div>
     {% endif %}
@@ -311,7 +318,7 @@
       </div>
     </div>
     {% if tm_dash.post_build_recent %}
-    <ul class="miss-list widget-scroll" data-scroll-rows="6">
+    <ul class="miss-list">
       {% for finding in tm_dash.post_build_recent %}
       <li>
         <a class="miss-row" href="/projects/{{ finding.project_id }}">
@@ -340,7 +347,7 @@
     <h4 class="card__title">Falsified assumptions</h4>
     <p class="card__body u-mb-0">{{ tm_dash.falsified_assumptions | length }} checked against the code and found false.</p>
     {% if tm_dash.falsified_preview %}
-    <ul class="assume-list widget-scroll" data-scroll-rows="6">
+    <ul class="assume-list">
       {% for item in tm_dash.falsified_preview %}
       <li class="assume-row">
         <span class="assume-row__mark" aria-hidden="true">“</span>
@@ -367,7 +374,7 @@
     <table class="table">
       <thead><tr><th>Project</th><th>ID</th><th>Threat</th><th>Boundary</th><th>Severity</th><th>Traffic</th></tr></thead>
       <tbody>
-        {% for t in tm_dash.gap_threats %}
+        {% for t in tm_gap_rows %}
         <tr class="run-row" data-href="{% if t.run_uuid %}/runs/{{ t.run_uuid }}{% else %}/projects/{{ t.project_id }}{% endif %}" tabindex="0">
           <td>{{ t.project_display_name }}</td>
           <td><code>{{ t.id }}</code></td>
@@ -380,5 +387,6 @@
       </tbody>
     </table>
   </div>
+  {{ view_all(tm_gap_rows | length, tm_gaps_total, "/activities/threat-modeling/gaps") }}
 </div>
 {% endif %}

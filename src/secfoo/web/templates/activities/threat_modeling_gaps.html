@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pager %}
+{% block title %}Unmitigated threats — secfoo{% endblock %}
+{% block content %}
+<a href="/activities/threat-modeling" class="ds-caption">&larr; Back to Threat Modeling</a>
+<span class="ds-overline u-d-block u-mt-4">Threat Modeling</span>
+<h1>Unmitigated threats (Gap)</h1>
+<p class="ds-body u-color-text-muted u-max-w-44rem">
+  Threats a model left as a Gap (no mitigation), sorted with live boundaries seen in production first.
+</p>
+
+{% if projects %}
+<form method="get" action="/activities/threat-modeling/gaps" class="filter-bar u-mt-6 u-max-w-20rem">
+  <select class="select" name="project_id" data-autosubmit aria-label="Filter by project">
+    <option value="">All projects</option>
+    {% for pid, name in projects %}
+    <option value="{{ pid }}" {% if selected_project_id == pid %}selected{% endif %}>{{ name }}</option>
+    {% endfor %}
+  </select>
+  <div class="filter-bar__actions">
+    <button class="btn btn--outline btn--sm" type="submit">Apply</button>
+    {% if selected_project_id is not none %}<a class="ds-caption" href="/activities/threat-modeling/gaps">Clear filter</a>{% endif %}
+  </div>
+</form>
+{% endif %}
+
+{% if rows %}
+<div class="table-wrap u-mt-4" id="gaps">
+  <table class="table">
+    <thead><tr><th>Project</th><th>ID</th><th>Threat</th><th>Boundary</th><th>Severity</th><th>Traffic</th></tr></thead>
+    <tbody>
+      {% for t in rows %}
+      <tr class="run-row" data-href="{% if t.run_uuid %}/runs/{{ t.run_uuid }}{% else %}/projects/{{ t.project_id }}{% endif %}" tabindex="0">
+        <td>{{ t.project_display_name }}</td>
+        <td><code>{{ t.id }}</code></td>
+        <td>{{ t.threat }}</td>
+        <td><code>{{ t.boundary }}</code></td>
+        <td><span class="badge {{ t.severity | severity_badge }}">{{ t.severity }}</span></td>
+        <td>{% if t.seen_in_production %}<span class="badge badge--error">Seen in production</span>{% else %}<span class="ds-caption u-color-text-muted">Unobserved</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{{ pager(page) }}
+{% else %}
+<div class="alert alert--info u-mt-6"><div>No unmitigated threats{% if selected_project_id is not none %} for this project{% endif %}.</div></div>
+{% endif %}
+{% endblock %}

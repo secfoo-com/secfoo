@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pager %}
+{% block title %}Recurring threat patterns — secfoo{% endblock %}
+{% block content %}
+<a href="/activities/threat-modeling" class="ds-caption">&larr; Back to Threat Modeling</a>
+<span class="ds-overline u-d-block u-mt-4">Threat Modeling</span>
+<h1>Recurring threat patterns</h1>
+<p class="ds-body u-color-text-muted u-max-w-44rem">
+  The most common kinds of threat across every successful threat model, including older ones. A pattern that keeps coming back is best fixed once, at platform level.
+</p>
+
+{% if rows %}
+<ul class="pattern-list u-mt-6">
+  {% for archetype, count in rows %}
+  <li class="pattern-row{% if loop.first %} pattern-row--top{% endif %}">
+    <span class="pattern-row__rank" aria-hidden="true">{{ loop.index + page.offset }}</span>
+    <div class="pattern-row__body">
+      <div class="pattern-row__head">
+        <span class="pattern-row__label">{{ archetype }}</span>
+        <span class="pattern-row__count">{{ count }}</span>
+      </div>
+      <div class="pattern-row__track">
+        <div class="pattern-row__fill" data-bar-width="{{ (count / top_count * 100) }}"></div>
+      </div>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{{ pager(page) }}
+{% else %}
+<div class="alert alert--info u-mt-6"><div>No threats yet to aggregate.</div></div>
+{% endif %}
+{% endblock %}
