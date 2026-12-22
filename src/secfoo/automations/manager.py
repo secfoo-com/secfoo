@@ -626,29 +626,28 @@ def enable_recipe(
     cmd = _hook_command(recipe_id, host)
     timeout_s = max(recipe.budget_seconds + 30, 150)
 
-    if host == "copilot":
-        copilot_entry = {
-            "type": "command",
-            "bash": cmd,
-            "powershell": cmd,
-            "timeoutSec": timeout_s,
-            "secfoo_recipe": recipe_id,
-        }
-        if any(_is_legacy_copilot_entry(e, recipe_id) for e in entries):
-            # Upgrade old exec/args entries in place: one new entry at the first legacy position.
-            placed = any(isinstance(e, dict) and e.get("bash") == cmd for e in entries)
-            upgraded = []
-            for e in entries:
-                if not _is_legacy_copilot_entry(e, recipe_id):
-                    upgraded.append(e)
-                elif not placed:
-                    upgraded.append(copilot_entry)
-                    placed = True
-            entries[:] = upgraded
-            data.setdefault("version", 1)
-            if not dry_run:
-                _write_json_atomic(cfg_path, data)
-            return AutomationChange(recipe_id, host, cfg_path, True, dry_run, "enabled")
+    copilot_entry = {
+        "type": "command",
+        "bash": cmd,
+        "powershell": cmd,
+        "timeoutSec": timeout_s,
+        "secfoo_recipe": recipe_id,
+    }
+    if host == "copilot" and any(_is_legacy_copilot_entry(e, recipe_id) for e in entries):
+        # Upgrade old exec/args entries in place: one new entry at the first legacy position.
+        placed = any(isinstance(e, dict) and e.get("bash") == cmd for e in entries)
+        upgraded = []
+        for e in entries:
+            if not _is_legacy_copilot_entry(e, recipe_id):
+                upgraded.append(e)
+            elif not placed:
+                upgraded.append(copilot_entry)
+                placed = True
+        entries[:] = upgraded
+        data.setdefault("version", 1)
+        if not dry_run:
+            _write_json_atomic(cfg_path, data)
+        return AutomationChange(recipe_id, host, cfg_path, True, dry_run, "enabled")
 
     already_present = any(
         isinstance(e, dict)
