@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -37,6 +38,71 @@ def test_builtin_recipes_load_and_never_from_repo(tmp_path: Path):
     assert "pr-security-review" in recipes
     assert recipes["commit-guard"].matches_shell("git commit -m 'ok'")
     assert not recipes["commit-guard"].matches_shell("ls -la")
+
+
+def test_cli_enables_and_runs_a_user_recipe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    user_recipes = tmp_path / "automations"
+    user_recipes.mkdir()
+    (user_recipes / "my-guard.toml").write_text(
+        'id = "my-guard"\nskills = ["secret-scanning"]\nevents = ["pre_shell"]\nshell_match = "^git commit"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("secfoo.automations.recipes.DEFAULT_USER_RECIPES_DIR", user_recipes)
+    payload = json.dumps(
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": str(tmp_path)}
+    )
+
+    enabled = runner.invoke(app, ["automations", "enable", "my-guard", "--project-dir", str(tmp_path)])
+    hook = runner.invoke(app, ["hook", "my-guard"], input=payload)
+
+    assert enabled.exit_code == 0, enabled.output
+    assert "secfoo hook my-guard" in (tmp_path / ".claude" / "settings.json").read_text(encoding="utf-8")
+    assert hook.exit_code == 0
+    assert "unknown automation recipe" not in hook.output
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "id = ",
+        "version = 1",
+        'id = "commit-guard"\nversion = "one"',
+        'id = "commit-guard"\nskills = 1',
+        'id = "commit-guard"\nbudget_seconds = inf',
+        'id = "commit-guard"\nbudget_seconds = -1',
+        'id = "commit-guard"\nblocking = 0',
+        'id = "commit-guard"\nshell_match = "("',
+        'id = "commit-guard"\nshell_match = 1',
+        'id = "commit-guard"\nskills = []',
+        'id = "commit-guard"\nskills = "sast"',
+        'id = "commit-guard"\nskills = ["secret-scaning"]',
+        'id = "commit-guard"\nagent = "claud"',
+        'id = "commit-guard"\nscope = "stagd"',
+        'id = "commit-guard"\nevents = "pre_shell"',
+        'id = "commit-guard"\nevents = ["pre-shell"]',
+        'id = "commit-guard"\nfail_on = "medum"',
+        pytest.param("id = " + "[" * 5000, id="deep-nesting"),
+    ],
+)
+def test_broken_user_recipe_does_not_disable_the_others(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, text: str
+) -> None:
+    (tmp_path / "commit-guard.toml").write_text(text, encoding="utf-8")
+
+    recipes = load_recipes(user_dir=tmp_path)
+
+    assert recipes == load_recipes(user_dir=None)
+    assert "commit-guard.toml" in caplog.text
+
+
+def test_user_copy_of_a_builtin_keeps_the_keys_it_leaves_out(tmp_path: Path) -> None:
+    path = tmp_path / "commit-guard.toml"
+    path.write_text('id = "commit-guard"\nfail_on = "MEDIUM"', encoding="utf-8")
+    builtin = load_recipes(user_dir=None)["commit-guard"]
+
+    recipe = load_recipes(user_dir=tmp_path)["commit-guard"]
+
+    assert recipe == replace(builtin, fail_on="medium", source_path=path)
 
 
 @pytest.mark.parametrize(

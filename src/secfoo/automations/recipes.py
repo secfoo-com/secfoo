@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 try:
     import tomllib  # type: ignore[import-not-found]
 except ModuleNotFoundError:  # pragma: no cover -- Python 3.10
     import tomli as tomllib  # type: ignore[no-redef]
 
+from secfoo.settings import VALID_FAIL_ON
+
+logger = logging.getLogger(__name__)
+
 BUILTIN_RECIPES_DIR = Path(__file__).resolve().parent / "recipes"
 DEFAULT_USER_RECIPES_DIR = Path.home() / ".secfoo" / "automations"
+_EVENTS = frozenset({"pre_shell", "post_edit", "stop", "session_start", "session_end"})
+_SCOPES = frozenset({"staged", "turn_changes", "repo"})
 
 
 _ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*")
@@ -139,20 +147,48 @@ class Recipe:
         return base_cwd
 
 
-def _parse_recipe(path: Path) -> Recipe:
-    data = tomllib.loads(path.read_text(encoding="utf-8"))
+def _str_list(data: dict[str, Any], key: str) -> tuple[str, ...]:
+    value = data.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ValueError(f"{key} must be a list of strings")
+    return tuple(value)
+
+
+def _build_recipe(data: dict[str, Any], path: Path) -> Recipe:
+    """Build a recipe, rejecting values that would make its hook allow everything."""
     rid = str(data["id"])
+    skills = _str_list(data, "skills")
+    if not skills:
+        raise ValueError("skills must not be empty")
+    events = _str_list(data, "events")
+    if unknown := set(events) - _EVENTS:
+        raise ValueError(f"unknown events: {', '.join(sorted(unknown))}")
+    fail_on = str(data.get("fail_on", "high")).lower()
+    if fail_on not in VALID_FAIL_ON:
+        raise ValueError(f"fail_on must be one of {', '.join(VALID_FAIL_ON)}, got {fail_on!r}")
+    scope = str(data.get("scope", "turn_changes"))
+    if scope not in _SCOPES and not scope.startswith("paths:"):
+        raise ValueError(f"unknown scope {scope!r}")
+    blocking = data.get("blocking", True)
+    if not isinstance(blocking, bool):
+        raise TypeError("blocking must be true or false")
+    budget_seconds = int(data.get("budget_seconds", 120))
+    if budget_seconds < 0:
+        raise ValueError("budget_seconds must not be negative")
+    shell_match = data.get("shell_match") or None
+    if shell_match is not None:
+        re.compile(shell_match)
     return Recipe(
         id=rid,
         version=int(data.get("version", 1)),
         description=str(data.get("description", "")),
-        skills=tuple(str(s) for s in data.get("skills", [])),
-        events=tuple(str(e) for e in data.get("events", [])),
-        shell_match=str(data["shell_match"]) if data.get("shell_match") else None,
-        scope=str(data.get("scope", "turn_changes")),
-        blocking=bool(data.get("blocking", True)),
-        fail_on=str(data.get("fail_on", "high")),
-        budget_seconds=int(data.get("budget_seconds", 120)),
+        skills=skills,
+        events=events,
+        shell_match=shell_match,
+        scope=scope,
+        blocking=blocking,
+        fail_on=fail_on,
+        budget_seconds=budget_seconds,
         max_cost=float(data.get("max_cost", 0.50)),
         default_mode=str(data.get("default_mode", "delegate")),
         agent=str(data["agent"]) if data.get("agent") else None,
@@ -160,14 +196,41 @@ def _parse_recipe(path: Path) -> Recipe:
     )
 
 
+def _check_names(recipe: Recipe) -> None:
+    """Reject a skill or agent that `secfoo run` does not know: the hook would allow everything."""
+    from secfoo.agents.registry import get_adapter
+    from secfoo.skills.loader import load_skill
+
+    for skill in recipe.skills:
+        load_skill(skill)
+    if recipe.agent:
+        get_adapter(recipe.agent)
+
+
 def load_recipes(*, user_dir: Path | None = DEFAULT_USER_RECIPES_DIR) -> dict[str, Recipe]:
-    """Load built-in recipes, plus user-configured recipes (never from target repos)."""
+    """Load built-in recipes, plus user-configured recipes (never from target repos).
+
+    A user recipe with the id of a built-in keeps the built-in value of every key it leaves out.
+    """
     recipes: dict[str, Recipe] = {}
+    builtins: dict[str, dict[str, Any]] = {}
     for directory in (BUILTIN_RECIPES_DIR, user_dir):
         if directory is None or not directory.is_dir():
             continue
         for toml_file in sorted(directory.glob("*.toml")):
-            recipe = _parse_recipe(toml_file)
+            try:
+                data = tomllib.loads(toml_file.read_text(encoding="utf-8"))
+                if directory == BUILTIN_RECIPES_DIR:
+                    builtins[data["id"]] = data
+                recipe = _build_recipe({**builtins.get(str(data["id"]), {}), **data}, toml_file)
+                if directory != BUILTIN_RECIPES_DIR:
+                    _check_names(recipe)
+            except Exception as exc:
+                if directory == BUILTIN_RECIPES_DIR:
+                    raise
+                # One bad user file must not turn off every other recipe.
+                logger.warning("skipping recipe %s: %s", toml_file, exc)
+                continue
             recipes[recipe.id] = recipe
     return recipes
 
