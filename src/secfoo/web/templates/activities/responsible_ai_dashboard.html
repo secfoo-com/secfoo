@@ -4,7 +4,7 @@
 {# Responsible AI program dashboard (#131): the skill's own seven dimensions,
    findings tagged by dimension and framework, and the stakes tier of each
    system. Data comes from the newest successful run per project. #}
-{% from "_macros.html" import info_tip %}
+{% from "_macros.html" import info_tip, pager %}
 
 <span class="ds-overline u-d-block u-mt-8">Program dashboard</span>
 
@@ -67,16 +67,16 @@
     {% endcall %}
     <h4 class="card__title">Dimension × project coverage</h4>
     {% if rai_dash.systems %}
-    <div class="table-wrap widget-scroll" data-scroll-rows="10">
+    <div class="table-wrap" id="rai-heatmap">
       <table class="table">
         <thead>
           <tr>
             <th>Dimension</th>
-            {% for system in rai_dash.systems %}<th class="u-text-center">{{ system.project_display_name }}</th>{% endfor %}
+            {% for system in rai_heatmap_columns %}<th class="u-text-center">{{ system.project_display_name }}</th>{% endfor %}
           </tr>
         </thead>
         <tbody>
-          {% for row in rai_dash.heatmap %}
+          {% for row in rai_heatmap_rows %}
           <tr>
             <td>{{ row.dimension }}</td>
             {% for cell in row.cells %}
@@ -93,6 +93,7 @@
         </tbody>
       </table>
     </div>
+    {{ pager(rai_heatmap_page) }}
     {% else %}
     <p class="ds-body u-color-text-muted">No structured dimension coverage yet. Run Responsible AI Compliance against a project to fill this matrix.</p>
     {% endif %}
@@ -105,11 +106,11 @@
     {% endcall %}
     <h4 class="card__title">Stakes tier per system</h4>
     {% if rai_dash.systems %}
-    <div class="table-wrap widget-scroll" data-scroll-rows="10">
+    <div class="table-wrap" id="rai-stakes">
       <table class="table">
         <thead><tr><th>System</th><th>Stakes</th><th>Rating</th><th>Models found in code</th></tr></thead>
         <tbody>
-          {% for system in rai_dash.systems %}
+          {% for system in rai_system_rows %}
           <tr>
             <td>{{ system.project_display_name }}</td>
             <td>{{ system.stakes_tier or "—" }}</td>
@@ -120,6 +121,7 @@
         </tbody>
       </table>
     </div>
+    {{ pager(rai_systems_page) }}
     {% else %}
     <p class="ds-body u-color-text-muted">No system profiles have been reported yet.</p>
     {% endif %}
@@ -132,15 +134,14 @@
   <p>Framework is optional: a "--" means the report named no NIST AI RMF function, EU AI Act article or internal policy.</p>
   {% endcall %}
   <h4 class="card__title">Open findings by dimension</h4>
-  {% if rai_dash.findings_by_dimension %}
-  <div class="table-wrap widget-scroll" data-scroll-rows="10">
+  {% if rai_finding_rows %}
+  <div class="table-wrap" id="rai-findings">
     <table class="table">
       <thead><tr><th>Dimension</th><th>System</th><th>Finding</th><th>Severity</th><th>Framework</th></tr></thead>
       <tbody>
-        {% for dimension, findings in rai_dash.findings_by_dimension.items() %}
-        {% for finding in findings %}
+        {% for finding in rai_finding_rows %}
         <tr>
-          <td>{{ dimension }}</td>
+          <td>{{ finding.dimension }}</td>
           <td>{{ finding.project_display_name }}</td>
           <td>
             {% if finding.run_uuid %}<a href="/runs/{{ finding.run_uuid }}">{{ finding.title }}</a>{% else %}{{ finding.title }}{% endif %}
@@ -150,10 +151,10 @@
           <td>{{ finding.framework or "--" }}</td>
         </tr>
         {% endfor %}
-        {% endfor %}
       </tbody>
     </table>
   </div>
+  {{ pager(rai_findings_page) }}
   {% else %}
   <p class="ds-body u-color-text-muted">No dimension-tagged findings yet. Older reports without a Dimension column are not guessed at.</p>
   {% endif %}
@@ -166,17 +167,18 @@
     <p>Counts come from the newest report per system, so a re-run replaces rather than adds to that system's findings.</p>
     {% endcall %}
     <h4 class="card__title">Framework mapping</h4>
-    {% if rai_dash.framework_rows %}
-    <div class="table-wrap widget-scroll" data-scroll-rows="10">
+    {% if rai_framework_rows %}
+    <div class="table-wrap" id="rai-frameworks">
       <table class="table">
         <thead><tr><th>Framework reference</th><th>Findings</th></tr></thead>
         <tbody>
-          {% for row in rai_dash.framework_rows %}
+          {% for row in rai_framework_rows %}
           <tr><td>{{ row.framework }}</td><td>{{ row.count }}</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+    {{ pager(rai_frameworks_page) }}
     {% else %}
     <p class="ds-body u-color-text-muted">No findings cite a framework yet.</p>
     {% endif %}
@@ -188,17 +190,18 @@
     <p>This is a review prompt, not an authoritative inventory: the report describes what was found in code, the BOM describes what was declared.</p>
     {% endcall %}
     <h4 class="card__title">AI-BOM cross-check</h4>
-    {% if rai_dash.bom_diff_rows %}
-    <div class="table-wrap widget-scroll" data-scroll-rows="10">
+    {% if rai_bom_rows %}
+    <div class="table-wrap" id="rai-bom">
       <table class="table">
         <thead><tr><th>System</th><th>In code, not in AI-BOM</th><th>In AI-BOM, not in code</th></tr></thead>
         <tbody>
-          {% for row in rai_dash.bom_diff_rows %}
+          {% for row in rai_bom_rows %}
           <tr><td>{{ row.system }}</td><td>{{ row.code_only|join(", ") or "—" }}</td><td>{{ row.bom_only|join(", ") or "—" }}</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+    {{ pager(rai_bom_page) }}
     {% else %}
     <p class="ds-body u-color-text-muted">No mismatches found. This panel appears only for assessments with an attached AI-BOM.</p>
     {% endif %}
