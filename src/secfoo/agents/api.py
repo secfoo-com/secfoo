@@ -193,7 +193,8 @@ def _is_excluded(rel: str, patterns: list[str]) -> bool:
 
 def _git(workdir: Path, *args: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # nosec B603 B607 -- fixed git argv, no shell
-        ["git", "-C", str(workdir), *args], capture_output=True, text=True, timeout=timeout, check=False
+        ["git", "-C", str(workdir), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=timeout, check=False,
     )
 
 
