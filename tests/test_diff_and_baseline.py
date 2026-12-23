@@ -4,6 +4,7 @@ and findings baselines (--baseline, baseline write/check, SARIF, JSONL, dashboar
 from __future__ import annotations
 
 import json
+import locale
 import subprocess
 from datetime import date, timedelta
 from pathlib import Path
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft7Validator, FormatChecker
 from typer.testing import CliRunner
 
+from secfoo.agents.api import _git_changed_files
 from secfoo.agents.base import AgentResult
 from secfoo.cli import EXIT_GATE_FAILED, app
 from secfoo.report.baseline import (
@@ -145,6 +147,29 @@ def test_resolve_changed_since_is_relative_to_a_subdirectory_target(tmp_path):
     (repo / "app" / "new.py").write_text("untracked\n", encoding="utf-8")
 
     assert resolve_changed_since(repo / "app", "main") == ["a.py", "new.py"]
+
+
+@pytest.fixture
+def ascii_locale():
+    """A locale whose encoding is not UTF-8, like the Windows default."""
+    previous = locale.setlocale(locale.LC_CTYPE)
+    locale.setlocale(locale.LC_CTYPE, "C")
+    yield
+    locale.setlocale(locale.LC_CTYPE, previous)
+
+
+def test_resolve_changed_since_reads_git_paths_as_utf8(tmp_path, ascii_locale):
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    _git(repo, "checkout", "-b", "feat")
+    (repo / "app" / "café.py").write_text("x = 1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "add a file with a non-ASCII name")
+    (repo / "app" / "naïve.py").write_text("y = 1\n", encoding="utf-8")
+
+    expected = ["app/café.py", "app/naïve.py"]
+    assert resolve_changed_since(repo, "main") == expected
+    assert _git_changed_files(repo, "main") == (expected, [])
 
 
 def test_load_changed_files_and_render_prompt(tmp_path):
@@ -380,6 +405,55 @@ def test_baseline_lifecycle_write_gate_expiry_check_sarif_jsonl_and_dashboard(tm
     pure = findings_to_sarif([{"skill_id": "sast", "title": "T"}], baseline_active=True)
     SARIF_VALIDATOR.validate(pure)
     assert pure["runs"][0]["results"][0]["baselineState"] == "new"
+
+
+_F1_ROW = (
+    "| F1 | SQLi in alpha | High | CWE-89 | A03:2021 | AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N | `app/a.py:4` | Confirmed |\n"
+)
+
+
+@pytest.mark.parametrize("options", [["--baseline", "baseline.json"], ["--fail-scope", "changed"]], ids=["baseline", "scope"])
+@pytest.mark.parametrize(
+    "f1_row",
+    ["", _F1_ROW.replace(" High ", " **High** "), _F1_ROW.replace(" A03:2021 |", "")],
+    ids=["no-row", "bold-severity", "missing-column"],
+)
+def test_finding_without_a_readable_register_row_still_fails_the_gate(tmp_path, monkeypatch, f1_row, options):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("secfoo.storage.repository.DB_PATH", tmp_path / "db.sqlite")
+    monkeypatch.setattr("secfoo.storage.repository.ensure_store_dirs", lambda: None)
+    monkeypatch.setattr("secfoo.runner._try_cloud_sync", lambda *a, **kw: None)
+    # F1 is the only High finding; F2 has a normal row below the threshold.
+    report = _SAST_TWO_FILES.replace(_F1_ROW, f1_row)
+    report = report.replace("XSS in beta | High", "XSS in beta | Low").replace("[HIGH] F2", "[LOW] F2")
+    (tmp_path / "src").mkdir()
+    write_baseline(tmp_path / "baseline.json", [])
+
+    class FakeAdapter:
+        name = "claude"
+        model_flag = None
+        supports_model = False
+
+        def configure_model(self, model):
+            pass
+
+        def configure_max_input_tokens(self, limit):
+            pass
+
+        def run(self, prompt, *, workdir, timeout=None, prev_commit=None):
+            return AgentResult(
+                agent="claude", exit_code=0, stdout="", stderr="", duration_seconds=0.5,
+                timed_out=False, status="success", raw_report=report,
+            )
+
+    monkeypatch.setattr("secfoo.runner.get_adapter", lambda _aid: FakeAdapter())
+    command = ["run", "--skill", "sast", "--agent", "claude", "--target", "src", "--fail-on", "high"]
+
+    plain = cli.invoke(app, command)
+    assert plain.exit_code == EXIT_GATE_FAILED, plain.output
+    result = cli.invoke(app, [*command, *options])
+    assert result.exit_code == EXIT_GATE_FAILED, result.output
+    assert "1 finding(s) at or above threshold" in result.output
 
 
 def test_action_yml_exposes_changed_only_and_baseline_inputs():

@@ -19,7 +19,12 @@ from typer.testing import CliRunner
 from secfoo.agents import api
 from secfoo.agents.api import ApiAdapter, _git_changed_files
 from secfoo.cli import app
-from secfoo.runner import RunOutcome, already_scanned_skills, execute_runs
+from secfoo.runner import (
+    RunOutcome,
+    already_scanned_skills,
+    execute_runs,
+    update_structured_findings,
+)
 from secfoo.storage.repository import RunRepository
 
 _HEADER = """\
@@ -157,6 +162,85 @@ def test_findings_in_a_deleted_file_are_closed(repo, target, model):
     _scan(repo, target)
 
     assert _status(repo) == {"app/db.py": "open", "app/views.py": "closed"}
+
+
+# -- Reports that were cut short -----------------------------------------------
+
+
+def _cut(model, before, finish_reason):
+    """The model's next replies end right before `before`."""
+    original = model.completion
+
+    def _completion(**kwargs):
+        response = original(**kwargs)
+        choice = response.choices[0]
+        report = choice.message.content.replace("# SAST Report\n", "# SAST Report\n\n**Overall risk rating:** High.\n", 1)
+        choice.message.content = report[: report.index(before)]
+        choice.finish_reason = finish_reason
+        return response
+
+    model.completion = _completion
+
+
+@pytest.mark.parametrize("before", ["## 3. Findings Register", "| F2 |"])
+def test_a_report_cut_at_the_output_limit_fails_the_run_and_closes_nothing(repo, target, model, before):
+    _scan(repo, target)
+    (target / "app" / "db.py").write_text((target / "app" / "db.py").read_text() + "# touched\n")
+    (target / "app" / "views.py").write_text((target / "app" / "views.py").read_text() + "# touched\n")
+    _commit_all(target, "touch both")
+    prompts = len(model.prompts)
+    _cut(model, before, "length")
+    [outcome] = _scan(repo, target)
+
+    assert outcome.status == "failed"
+    assert _status(repo) == {"app/db.py": "open", "app/views.py": "open"}
+    assert "output limit" in repo.list_runs()[0].stderr_excerpt
+    # Not sent back for reformatting: that would turn half a report into one that looks whole.
+    assert len(model.prompts) == prompts + 1
+
+
+def test_a_report_without_its_register_closes_nothing(repo, target, model):
+    """The same cut from a provider that does not say why it stopped."""
+    _scan(repo, target)
+    (target / "app" / "views.py").write_text((target / "app" / "views.py").read_text() + "# touched\n")
+    _commit_all(target, "touch views")
+    _cut(model, "## 3. Findings Register", "stop")
+    _scan(repo, target)
+
+    assert _status(repo) == {"app/db.py": "open", "app/views.py": "open"}
+
+
+_SCA_REGISTER = """\
+## 4. Risk Register
+| ID | Package | Version | Issue | Severity | Reachability | Fixed in |
+|----|---------|---------|-------|----------|--------------|----------|
+| D1 | aiohttp | 3.8.0 | DoS | High | Reachable | 3.8.1 |
+"""
+_SECRET_REGISTER = """\
+## 3. Findings Register
+| ID | Secret type | Location | Source | Validity | Severity |
+|----|-------------|----------|--------|----------|----------|
+| S1 | AWS access key | `deploy/ci.yml:14` | config | Looks live | High |
+"""
+
+
+@pytest.mark.parametrize(("skill_id", "table", "register", "clean"), [
+    ("sca-reachability", "sca_findings", _SCA_REGISTER, "## 4. Risk Register\nNo notable risks.\n"),
+    ("secret-scanning", "secret_findings", _SECRET_REGISTER, "## 3. Findings Register\nNothing was found.\n"),
+], ids=["sca", "secrets"])
+def test_sca_and_secret_findings_close_only_when_the_register_is_there(repo, skill_id, table, register, clean):
+    project_id = repo.upsert_project("/p", "p", "local")
+
+    def update(report):
+        repo.create_run(project_id=project_id, skill_id=skill_id, skill_name=skill_id, agent_id="api", confluence_urls=[])
+        run_id = repo.list_runs()[0].id
+        update_structured_findings(repo, skill_id=skill_id, project_id=project_id, run_id=run_id, report_text=report)
+        return [row[0] for row in repo._conn.execute(f"SELECT status FROM {table}")]
+
+    summary = "# Report\n\n## 1. Executive Summary\n**Overall risk rating:** High.\n\n"
+    assert update(summary + register) == ["open"]
+    assert update(summary) == ["open"]
+    assert update(summary + clean) == ["closed"]
 
 
 # -- Review item 2 -----------------------------------------------------------
