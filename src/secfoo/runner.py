@@ -532,8 +532,20 @@ def _extract_run_findings(
     workdir: Path | None,
     changed_files: list[str] | None,
 ) -> list[dict[str, str]]:
-    """Extract per-finding identity + diff scope for `--baseline` and `--fail-scope` (#109)."""
+    """Extract per-finding identity + diff scope for `--baseline` and `--fail-scope` (#109).
+
+    The severity counts, and so a plain `--fail-on`, come from the finding
+    headings. A finding whose register row is missing, unreadable or has a
+    severity cell like `**High**` must not pass the gate only because one of
+    these options is set, so the heading decides here too.
+    """
     scope_by_id = extract_scope_by_id(report_text)
+    severity_by_id: dict[str, str] = {}
+    for heading, _body in detail_blocks(report_text):
+        m = _DETAIL_SEV_HEADING_RE.match(heading)
+        if m and m.group("id"):
+            severity_by_id.setdefault(m.group("id"), m.group("severity"))
+    row_ids: set[str] = set()
     extracted: list[dict[str, str]] = []
     if output_type == SAST_SKILL_ID:
         for row in findings_with_fingerprints(report_text, workdir=workdir):
@@ -543,11 +555,12 @@ def _extract_run_findings(
                 {
                     "fingerprint": row["fingerprint"],
                     "skill_id": skill_id,
-                    "severity": _normalize_sev_word(row.get("severity")),
+                    "severity": _normalize_sev_word(severity_by_id.get(row["id"]) or row.get("severity")),
                     "title": row.get("title") or row["id"],
                     "scope": scope,
                 }
             )
+            row_ids.add(row["id"])
     elif output_type == SECRET_SKILL_ID:
         for row in secret_report.findings_with_fingerprints(report_text, workdir=workdir):
             paths = [row["location_file"]] if row.get("location_file") else []
@@ -556,11 +569,12 @@ def _extract_run_findings(
                 {
                     "fingerprint": row["fingerprint"],
                     "skill_id": skill_id,
-                    "severity": _normalize_sev_word(row.get("severity")),
+                    "severity": _normalize_sev_word(severity_by_id.get(row["id"]) or row.get("severity")),
                     "title": row.get("secret_type") or row["id"],
                     "scope": scope,
                 }
             )
+            row_ids.add(row["id"])
     elif output_type == SCA_SKILL_ID:
         for row in sca_report.findings_with_fingerprints(report_text):
             scope = classify_finding_scope([], changed_files, explicit_scope=scope_by_id.get(row["id"]))
@@ -568,14 +582,12 @@ def _extract_run_findings(
                 {
                     "fingerprint": row["fingerprint"],
                     "skill_id": skill_id,
-                    "severity": _normalize_sev_word(row.get("severity")),
+                    "severity": _normalize_sev_word(severity_by_id.get(row["id"]) or row.get("severity")),
                     "title": f"{row.get('package')}@{row.get('version') or '?'}: {row.get('issue') or ''}".strip(),
                     "scope": scope,
                 }
             )
-
-    if extracted:
-        return extracted
+            row_ids.add(row["id"])
 
     for heading, body in detail_blocks(report_text):
         m = _DETAIL_SEV_HEADING_RE.match(heading)
@@ -584,6 +596,10 @@ def _extract_run_findings(
         loc_m = _LOCATION_FIELD_RE.search(body)
         paths = [loc_m.group(1).strip()] if loc_m else []
         fid = (m.group("id") or "").strip()
+        # A heading without an id may repeat a row, so it counts only when
+        # the report has no rows.
+        if row_ids and (not fid or fid in row_ids):
+            continue
         explicit = extract_scope_from_block(body) or (scope_by_id.get(fid) if fid else None)
         scope = classify_finding_scope(paths, changed_files, explicit_scope=explicit)
         extracted.append(
