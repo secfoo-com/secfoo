@@ -521,6 +521,11 @@ def _hook_command(recipe_id: str, host: str) -> str:
     return f"secfoo hook {recipe_id} --host {host}"
 
 
+def _is_legacy_copilot_entry(entry: Any, recipe_id: str) -> bool:
+    """Copilot entries written before the bash/powershell form (exec/args is CLI-only)."""
+    return isinstance(entry, dict) and entry.get("exec") == "secfoo" and entry.get("secfoo_recipe") == recipe_id
+
+
 def _read_json(path: Path) -> dict[str, Any]:
     if not path.is_file():
         return {}
@@ -621,6 +626,29 @@ def enable_recipe(
     cmd = _hook_command(recipe_id, host)
     timeout_s = max(recipe.budget_seconds + 30, 150)
 
+    copilot_entry = {
+        "type": "command",
+        "bash": cmd,
+        "powershell": cmd,
+        "timeoutSec": timeout_s,
+        "secfoo_recipe": recipe_id,
+    }
+    if host == "copilot" and any(_is_legacy_copilot_entry(e, recipe_id) for e in entries):
+        # Upgrade old exec/args entries in place: one new entry at the first legacy position.
+        placed = any(isinstance(e, dict) and e.get("bash") == cmd for e in entries)
+        upgraded = []
+        for e in entries:
+            if not _is_legacy_copilot_entry(e, recipe_id):
+                upgraded.append(e)
+            elif not placed:
+                upgraded.append(copilot_entry)
+                placed = True
+        entries[:] = upgraded
+        data.setdefault("version", 1)
+        if not dry_run:
+            _write_json_atomic(cfg_path, data)
+        return AutomationChange(recipe_id, host, cfg_path, True, dry_run, "enabled")
+
     already_present = any(
         isinstance(e, dict)
         and (
@@ -674,15 +702,7 @@ def enable_recipe(
         entries.append(entry)
     elif host == "copilot":
         data.setdefault("version", 1)
-        entries.append(
-            {
-                "type": "command",
-                "exec": "secfoo",
-                "args": ["hook", recipe_id, "--host", "copilot"],
-                "timeoutSec": timeout_s,
-                "secfoo_recipe": recipe_id,
-            }
-        )
+        entries.append(copilot_entry)
     elif host in ("cursor", "grok-build"):
         data.setdefault("version", 1)
         entry: dict[str, Any] = {"command": cmd, "timeout": timeout_s, "secfoo_recipe": recipe_id}
@@ -782,7 +802,7 @@ _HOOK_COMMAND = re.compile(r"\bsecfoo hook (\S+)(?: --host (\S+))?")
 
 
 def _entry_recipes(entry: dict[str, Any], host: str) -> Iterator[tuple[str, str]]:
-    """Yield (host, recipe) for flat commands, nested hooks and Copilot's exec/args."""
+    """Yield (host, recipe) for flat commands, nested hooks, Copilot's bash and legacy exec/args."""
     match entry:
         case {"exec": "secfoo", "args": ["hook", str(recipe), *_]}:
             yield host, recipe
@@ -791,9 +811,13 @@ def _entry_recipes(entry: dict[str, Any], host: str) -> Iterator[tuple[str, str]
     if isinstance(entry.get("hooks"), list):
         hooks.extend(entry["hooks"])
     for hook in hooks:
-        if not isinstance(hook, dict) or not isinstance(hook.get("command"), str):
+        if not isinstance(hook, dict):
             continue
-        match = _HOOK_COMMAND.search(hook["command"])
+        # Copilot entries carry "bash" (and "powershell", the same command) instead of "command".
+        command = hook.get("command") or hook.get("bash")
+        if not isinstance(command, str):
+            continue
+        match = _HOOK_COMMAND.search(command)
         if match:
             recipe, declared = match.groups()
             # Only Cursor and Grok Build share a config. Resolve it per command.

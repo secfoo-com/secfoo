@@ -37,6 +37,7 @@ from secfoo.report.markdown import (
     parse_report,
     strip_preamble,
 )
+from secfoo.report.markdown import section as report_section
 from secfoo.report.responsible_ai import SKILL_ID as RESPONSIBLE_AI_SKILL_ID
 from secfoo.report.responsible_ai import parse_responsible_ai_report
 from secfoo.report.sast import SKILL_ID as SAST_SKILL_ID
@@ -454,6 +455,15 @@ def update_generic_findings(
         )
 
 
+# The report section each of the STRUCTURED_FINDINGS_SKILLS lists its findings in. The output contracts
+# require it even when there is nothing to report.
+_REGISTER_SECTIONS = {
+    SAST_SKILL_ID: "Findings Register",
+    SCA_SKILL_ID: "Risk Register",
+    SECRET_SKILL_ID: "Findings Register",
+}
+
+
 def update_structured_findings(
     repo: RunRepository,
     *,
@@ -476,6 +486,11 @@ def update_structured_findings(
     passes "sast" here, with close_stale=False -- its report covers only
     what that custom review looked at, so it must never close findings
     the built-in scan recorded."""
+    register = _REGISTER_SECTIONS.get(skill_id)
+    if register and not report_section(report_text, register).strip():
+        # A report that never got to its register says nothing about the open
+        # findings (update_generic_findings has the same rule).
+        close_stale = False
     if skill_id == SAST_SKILL_ID:
         update_sast_findings(
             repo, project_id=project_id, run_id=run_id, report_text=report_text, workdir=workdir, stack=stack,
@@ -700,7 +715,12 @@ def _run_single_skill(
                 adapter.configure_max_input_tokens(max_input_tokens)
             # Memory Bank: look up the last successful commit so the adapter can diff and send only changed files.
             prev_commit = repo.get_last_commit(project_id=project_id, skill_id=skill.id)
-            result = adapter.run(prompt, workdir=target_ctx.local_path, timeout=timeout, prev_commit=prev_commit)
+            run_kwargs: dict[str, object] = {"prev_commit": prev_commit}
+            if getattr(adapter, "collects_files", False):
+                # The api agent builds the model's input itself, so it must drop
+                # these files; CLI agents are told about them in the prompt (SECFOO-81).
+                run_kwargs["exclude_paths"] = exclude_paths
+            result = adapter.run(prompt, workdir=target_ctx.local_path, timeout=timeout, **run_kwargs)
             # Memory Bank: capture HEAD SHA so future runs can diff against this baseline.
             target_commit = _git_head_commit(target_ctx.local_path)
 
