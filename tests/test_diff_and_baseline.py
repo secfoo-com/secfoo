@@ -382,6 +382,55 @@ def test_baseline_lifecycle_write_gate_expiry_check_sarif_jsonl_and_dashboard(tm
     assert pure["runs"][0]["results"][0]["baselineState"] == "new"
 
 
+_F1_ROW = (
+    "| F1 | SQLi in alpha | High | CWE-89 | A03:2021 | AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N | `app/a.py:4` | Confirmed |\n"
+)
+
+
+@pytest.mark.parametrize("options", [["--baseline", "baseline.json"], ["--fail-scope", "changed"]], ids=["baseline", "scope"])
+@pytest.mark.parametrize(
+    "f1_row",
+    ["", _F1_ROW.replace(" High ", " **High** "), _F1_ROW.replace(" A03:2021 |", "")],
+    ids=["no-row", "bold-severity", "missing-column"],
+)
+def test_finding_without_a_readable_register_row_still_fails_the_gate(tmp_path, monkeypatch, f1_row, options):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("secfoo.storage.repository.DB_PATH", tmp_path / "db.sqlite")
+    monkeypatch.setattr("secfoo.storage.repository.ensure_store_dirs", lambda: None)
+    monkeypatch.setattr("secfoo.runner._try_cloud_sync", lambda *a, **kw: None)
+    # F1 is the only High finding; F2 has a normal row below the threshold.
+    report = _SAST_TWO_FILES.replace(_F1_ROW, f1_row)
+    report = report.replace("XSS in beta | High", "XSS in beta | Low").replace("[HIGH] F2", "[LOW] F2")
+    (tmp_path / "src").mkdir()
+    write_baseline(tmp_path / "baseline.json", [])
+
+    class FakeAdapter:
+        name = "claude"
+        model_flag = None
+        supports_model = False
+
+        def configure_model(self, model):
+            pass
+
+        def configure_max_input_tokens(self, limit):
+            pass
+
+        def run(self, prompt, *, workdir, timeout=None, prev_commit=None):
+            return AgentResult(
+                agent="claude", exit_code=0, stdout="", stderr="", duration_seconds=0.5,
+                timed_out=False, status="success", raw_report=report,
+            )
+
+    monkeypatch.setattr("secfoo.runner.get_adapter", lambda _aid: FakeAdapter())
+    command = ["run", "--skill", "sast", "--agent", "claude", "--target", "src", "--fail-on", "high"]
+
+    plain = cli.invoke(app, command)
+    assert plain.exit_code == EXIT_GATE_FAILED, plain.output
+    result = cli.invoke(app, [*command, *options])
+    assert result.exit_code == EXIT_GATE_FAILED, result.output
+    assert "1 finding(s) at or above threshold" in result.output
+
+
 def test_action_yml_exposes_changed_only_and_baseline_inputs():
     action = yaml.safe_load((Path(__file__).parents[1] / "action.yml").read_text(encoding="utf-8"))
     inputs = action["inputs"]

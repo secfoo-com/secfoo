@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import severity_select %}
+{% from "_macros.html" import pager, severity_select %}
 {% block title %}SCA Reachability — All Vulnerabilities — secfoo{% endblock %}
 {% block content %}
 <a href="/activities/{{ skill_id }}" class="ds-caption">&larr; Back to SCA Reachability</a>
@@ -51,6 +51,7 @@
     </tbody>
   </table>
 </div>
+{{ pager(page) }}
 {% else %}
 <div class="alert alert--info u-mt-4" role="status"><div>No vulnerabilities{% if filters_active %} match these filters. <a href="/activities/{{ skill_id }}/vulnerabilities">Clear filters</a>{% else %}.{% endif %}</div></div>
 {% endif %}

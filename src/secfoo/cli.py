@@ -3046,10 +3046,15 @@ def hook_cmd(
     import sys
 
     from secfoo.automations.engine import execute_hook
+    from secfoo.automations.recipes import DEFAULT_USER_RECIPES_DIR
 
     stdin_text = sys.stdin.read() if not sys.stdin.isatty() else ""
     stdout_text, exit_code, warning = execute_hook(
-        recipe, declared_host=host, stdin_text=stdin_text, agent_override=agent
+        recipe,
+        declared_host=host,
+        stdin_text=stdin_text,
+        agent_override=agent,
+        user_recipes_dir=DEFAULT_USER_RECIPES_DIR,
     )
     if warning:
         err_console.print(f"[yellow]Warning:[/] {warning}")
@@ -3085,9 +3090,17 @@ def automations_enable(
 ) -> None:
     """Enable an automation recipe for a host tool (idempotent)."""
     from secfoo.automations.manager import enable_recipe
+    from secfoo.automations.recipes import DEFAULT_USER_RECIPES_DIR
 
     try:
-        res = enable_recipe(recipe, host=host, project_dir=project_dir, scope=scope, dry_run=dry_run)
+        res = enable_recipe(
+            recipe,
+            host=host,
+            project_dir=project_dir,
+            scope=scope,
+            dry_run=dry_run,
+            user_recipes_dir=DEFAULT_USER_RECIPES_DIR,
+        )
     except ValueError as exc:
         err_console.print(f"[red]Error:[/] {exc}")
         raise typer.Exit(code=1) from exc
