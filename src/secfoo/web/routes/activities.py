@@ -253,6 +253,8 @@ def activity_detail(
     if selected_diagram_project and all(
         p["project_id"] != selected_diagram_project["project_id"] for p in diagram_page_items
     ):
+        if len(diagram_page_items) >= diagram_page_obj.limit:
+            diagram_page_items = diagram_page_items[: diagram_page_obj.limit - 1]
         diagram_page_items.insert(0, selected_diagram_project)
     diagram_page_obj = diagram_page_obj.with_items(diagram_page_items)
 
