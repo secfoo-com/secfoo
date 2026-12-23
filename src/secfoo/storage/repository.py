@@ -170,6 +170,16 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _like_pattern(needle: str) -> str:
+    """Build a case-insensitive `LIKE` pattern for a literal user search term.
+
+    `%`, `_` and the escape character itself are escaped so a search for
+    "50%" matches the literal text instead of acting as a wildcard.
+    """
+    escaped = needle.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 # The skill's rubric (skills/definitions/responsible-ai-compliance.md) rates a
 # system High / Medium / Low; the dashboard shows that as a risk tier. Each
 # tier must map to its own badge: a Low-rated demo app and a Medium-rated
@@ -747,14 +757,47 @@ class RunRepository:
     def get_last_commit(self, *, project_id: int, skill_id: str) -> str | None:
         """Return the HEAD SHA from the most recent successful run for this
         project+skill, or None if no prior run exists.
-        Used by Memory Bank to compute incremental diffs on rescans."""
+        Used by Memory Bank to compute incremental diffs on rescans.
+
+        Only the most recent successful run counts: if it has no commit (it
+        scanned uncommitted edits, or isn't a git target), this returns None
+        so the next scan is a full one. Falling back to an older run's commit
+        would miss edits that run saw and that were undone since (SECFOO-80).
+        """
         row = self._conn.execute(
             "SELECT target_commit FROM runs WHERE project_id = ? AND skill_id = ? "
-            "AND status = 'success' AND target_commit IS NOT NULL "
+            "AND status = 'success' "
             "ORDER BY rowid DESC LIMIT 1",
             (project_id, skill_id),
         ).fetchone()
         return row["target_commit"] if row else None
+
+    def open_finding_severity_counts(self, skill_id: str, *, project_id: int) -> dict[str, int]:
+        """Open findings in a skill's findings register, by severity tier
+        (critical/high/medium/low/info). An incremental scan's report only
+        covers the files it was sent, so its run counts come from here
+        instead: what's still open across the whole project (SECFOO-80)."""
+        table = _FINDINGS_TABLES[skill_id]
+        rows = self._conn.execute(
+            f"SELECT LOWER(TRIM(severity)) AS tier, COUNT(*) AS n FROM {table} "  # nosec B608 -- table from a fixed dict
+            "WHERE project_id = ? AND status = 'open' GROUP BY tier",
+            (project_id,),
+        ).fetchall()
+        counts = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
+        for row in rows:
+            tier = "info" if row["tier"] in ("info", "informational") else row["tier"]
+            if tier in counts:
+                counts[tier] += row["n"]
+        return counts
+
+    def set_run_severity_counts(self, run_uuid: str, counts: dict[str, int]) -> None:
+        """Overwrite a finished run's severity counts (see open_finding_severity_counts)."""
+        self._conn.execute(
+            "UPDATE runs SET critical_count = ?, high_count = ?, medium_count = ?, low_count = ?, info_count = ? "
+            "WHERE run_uuid = ?",
+            (counts["critical"], counts["high"], counts["medium"], counts["low"], counts["info"], run_uuid),
+        )
+        self._conn.commit()
 
     def mark_run_synced(self, run_uuid: str) -> None:
         """Records that this run has been pushed to the enterprise portal.
@@ -1363,6 +1406,70 @@ class RunRepository:
             if assessment and self._responsible_ai_badges(item["assessment_id"], assessment["status"])[0]:
                 count += 1
         return count
+
+    def responsible_ai_rated_assessments(self) -> list[dict]:
+        """Every assessment that carries a Responsible AI risk rating, lightest form first.
+
+        The `/responsible-ai` page needs the risk tier and rating status of
+        every rated assessment to build its stat cards, but only one page of
+        rows to render. Hydrating full `AssessmentRecord`s for all of them
+        (three queries each) and then discarding all but ten was the old
+        cost; this single query returns the columns the page needs, in the
+        same `updated_at DESC, id DESC` order as `list_assessments` (#400).
+        """
+        rows = self._conn.execute(
+            "SELECT a.id, a.status, p.display_name, r.overall_rating, r.report_path "
+            "FROM assessments a "
+            "JOIN projects p ON p.id = a.project_id "
+            "JOIN runs r ON r.id = ("
+            "  SELECT r2.id FROM runs r2 WHERE r2.assessment_id = a.id "
+            "  AND r2.skill_id = 'responsible-ai-compliance' AND r2.status = 'success' "
+            "  ORDER BY r2.started_at DESC, r2.id DESC LIMIT 1"
+            ") ORDER BY a.updated_at DESC, a.id DESC"
+        ).fetchall()
+        rated: list[dict] = []
+        for row in rows:
+            rating = (row["overall_rating"] or "").strip().lower()
+            # NULL means "not parsed yet" (a legacy run); read its report once,
+            # the same fallback `_responsible_ai_badges` uses.
+            if row["overall_rating"] is None and row["report_path"]:
+                try:
+                    text = read_stored_report(Path(row["report_path"]))
+                    rating = extract_overall_risk_rating(text) if text else ""
+                except Exception:  # noqa: BLE001 -- malformed stored report -> not rated
+                    rating = ""
+            risk = RESPONSIBLE_AI_RISK_BY_RATING.get(rating)
+            if risk is None:
+                continue
+            rated.append(
+                {
+                    "id": row["id"],
+                    "project_display_name": row["display_name"],
+                    "responsible_ai_risk": risk,
+                    "responsible_ai_status": "confirmed" if row["status"] == "completed" else "provisional",
+                    "status": row["status"],
+                }
+            )
+        return rated
+
+    def latest_success_report_paths(self, *, assessment_type: str, skill_id: str) -> list[str]:
+        """Report paths of the newest successful `skill_id` run on every assessment of `assessment_type`.
+
+        The Third-Party page aggregates CCM conformance across every vendor,
+        so it cannot page the assessments it reads. This resolves "newest
+        successful run per assessment" in one query instead of loading up to
+        10,000 assessments and asking for each one's runs in turn (#400).
+        """
+        rows = self._conn.execute(
+            "SELECT r.report_path FROM assessments a "
+            "JOIN runs r ON r.id = ("
+            "  SELECT r2.id FROM runs r2 WHERE r2.assessment_id = a.id AND r2.skill_id = ? "
+            "  AND r2.status = 'success' ORDER BY r2.started_at DESC, r2.id DESC LIMIT 1"
+            ") WHERE a.assessment_type = ? AND r.report_path IS NOT NULL AND r.report_path != '' "
+            "ORDER BY a.id",
+            (skill_id, assessment_type),
+        ).fetchall()
+        return [row["report_path"] for row in rows]
 
     def delete_assessment(self, assessment_id: int) -> None:
         self._conn.execute("UPDATE runs SET assessment_id = NULL WHERE assessment_id = ?", (assessment_id,))
@@ -2589,23 +2696,35 @@ class RunRepository:
         skill_id: str | None = None,
         project_id: int | None = None,
         status: str | None = None,
+        severity: str | None = None,
+        verdict: str | None = None,
+        search: str | None = None,
         limit: int = 1000,
         offset: int = 0,
     ) -> list[GenericFindingRecord]:
+        """List findings newest-first, optionally filtered in SQL.
+
+        `severity` is the normalized key (see `normalize_generic_severity`),
+        `verdict` matches case-insensitively, and `search` is a substring of
+        the title, CWE, verdict, finding ref or project name. Pushing these
+        filters into SQL lets the register page with LIMIT/OFFSET instead of
+        loading every finding and filtering in Python (#400).
+        """
         query = (
             "SELECT generic_findings.*, projects.display_name FROM generic_findings "
             "JOIN projects ON projects.id = generic_findings.project_id WHERE 1=1"
         )
         params: list[object] = []
-        if skill_id is not None:
-            query += " AND generic_findings.skill_id = ?"
-            params.append(skill_id)
-        if project_id is not None:
-            query += " AND generic_findings.project_id = ?"
-            params.append(project_id)
-        if status is not None:
-            query += " AND generic_findings.status = ?"
-            params.append(status)
+        query, params = self._generic_finding_filters(
+            query,
+            params,
+            skill_id=skill_id,
+            project_id=project_id,
+            status=status,
+            severity=severity,
+            verdict=verdict,
+            search=search,
+        )
         query += " ORDER BY generic_findings.last_seen_at DESC, generic_findings.id DESC LIMIT ? OFFSET ?"
         params.extend([limit, max(0, offset)])
         rows = self._conn.execute(query, params).fetchall()
@@ -2617,19 +2736,99 @@ class RunRepository:
         skill_id: str | None = None,
         project_id: int | None = None,
         status: str | None = None,
+        severity: str | None = None,
+        verdict: str | None = None,
+        search: str | None = None,
     ) -> int:
-        query = "SELECT COUNT(*) c FROM generic_findings WHERE 1=1"
+        """Count findings matching the same filters as `list_generic_findings`."""
+        query = (
+            "SELECT COUNT(*) c FROM generic_findings "
+            "JOIN projects ON projects.id = generic_findings.project_id WHERE 1=1"
+        )
         params: list[object] = []
+        query, params = self._generic_finding_filters(
+            query,
+            params,
+            skill_id=skill_id,
+            project_id=project_id,
+            status=status,
+            severity=severity,
+            verdict=verdict,
+            search=search,
+        )
+        return self._conn.execute(query, params).fetchone()["c"]
+
+    def _generic_finding_filters(
+        self,
+        query: str,
+        params: list[object],
+        *,
+        skill_id: str | None,
+        project_id: int | None,
+        status: str | None,
+        severity: str | None,
+        verdict: str | None,
+        search: str | None,
+    ) -> tuple[str, list[object]]:
+        """Shared WHERE clauses for listing and counting generic findings.
+
+        Mirrors `normalize_generic_severity` in SQL (trim, lowercase,
+        "informational" -> "info", empty -> "unknown") so the filtered
+        register matches what the dashboard counts.
+        """
         if skill_id is not None:
-            query += " AND skill_id = ?"
+            query += " AND generic_findings.skill_id = ?"
             params.append(skill_id)
         if project_id is not None:
-            query += " AND project_id = ?"
+            query += " AND generic_findings.project_id = ?"
             params.append(project_id)
         if status is not None:
-            query += " AND status = ?"
+            query += " AND generic_findings.status = ?"
             params.append(status)
-        return self._conn.execute(query, params).fetchone()["c"]
+        if severity:
+            query += (
+                " AND (CASE LOWER(TRIM(COALESCE(generic_findings.severity, ''), ' `*'))"
+                " WHEN '' THEN 'unknown'"
+                " WHEN 'informational' THEN 'info'"
+                " ELSE LOWER(TRIM(COALESCE(generic_findings.severity, ''), ' `*')) END) = ?"
+            )
+            params.append(severity.strip().lower())
+        if verdict:
+            query += " AND LOWER(COALESCE(generic_findings.verdict, '')) = ?"
+            params.append(verdict.strip().lower())
+        if search:
+            like = _like_pattern(search.strip())
+            query += (
+                " AND (LOWER(COALESCE(generic_findings.title, '')) LIKE ? ESCAPE '\\'"
+                " OR LOWER(COALESCE(generic_findings.cwe, '')) LIKE ? ESCAPE '\\'"
+                " OR LOWER(COALESCE(generic_findings.verdict, '')) LIKE ? ESCAPE '\\'"
+                " OR LOWER(COALESCE(generic_findings.finding_ref, '')) LIKE ? ESCAPE '\\'"
+                " OR LOWER(COALESCE(projects.display_name, '')) LIKE ? ESCAPE '\\')"
+            )
+            params.extend([like] * 5)
+        return query, params
+
+    def generic_finding_severity_counts(self, skill_id: str) -> list[tuple[str, str, int]]:
+        """`(severity, status, count)` rows for one skill, grouped in SQL.
+
+        The dashboard builds its severity buckets and open/closed counters
+        from these aggregates instead of loading every finding (#400).
+        """
+        rows = self._conn.execute(
+            "SELECT severity, status, COUNT(*) c FROM generic_findings "
+            "WHERE skill_id = ? GROUP BY severity, status",
+            (skill_id,),
+        ).fetchall()
+        return [(row["severity"] or "", row["status"] or "", row["c"]) for row in rows]
+
+    def generic_finding_verdicts(self, skill_id: str) -> list[str]:
+        """Distinct non-empty verdicts recorded for a skill, sorted for the filter dropdown."""
+        rows = self._conn.execute(
+            "SELECT DISTINCT verdict FROM generic_findings "
+            "WHERE skill_id = ? AND verdict IS NOT NULL AND verdict != '' ORDER BY verdict",
+            (skill_id,),
+        ).fetchall()
+        return [row["verdict"] for row in rows]
 
     def get_generic_finding(
         self, skill_id: str, finding_key: str, *, project_id: int | None = None

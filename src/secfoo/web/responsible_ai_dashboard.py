@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from secfoo.report.responsible_ai import (
@@ -24,9 +25,24 @@ from secfoo.report.responsible_ai import (
 )
 from secfoo.storage.repository import RunRepository
 from secfoo.web.dashboard_common import read_report
+from secfoo.web.pagination import Page, paginate
 
 # Worst status wins when more than one row exists for a project/dimension.
 STATUS_RANK = {"adequate": 0, "not applicable": 1, "partial": 2, "missing": 3}
+
+# Query-parameter name and anchor for each paginated widget. The dashboard
+# partial is shared by the activity page and the dimensions page, so the
+# names are prefixed to stay clear of the other tables' `projects_page`.
+_RAI_PAGE_PARAMS: dict[str, tuple[str, str]] = {
+    "heatmap": ("rai_columns_page", "rai-heatmap"),
+    "systems": ("rai_systems_page", "rai-stakes"),
+    "findings": ("rai_findings_page", "rai-findings"),
+    "frameworks": ("rai_frameworks_page", "rai-frameworks"),
+    "bom": ("rai_bom_page", "rai-bom"),
+    "dimension_rows": ("rai_dim_rows_page", "rai-dimension-rows"),
+    "all_findings": ("rai_all_findings_page", "rai-all-findings"),
+    "stakes": ("rai_stakes_page", "rai-stakes-dist"),
+}
 
 
 @dataclass
@@ -38,6 +54,9 @@ class ResponsibleAiDashboard:
     dimension_rows: list[dict] = field(default_factory=list)
     heatmap: list[dict] = field(default_factory=list)
     findings_by_dimension: dict[str, list[dict]] = field(default_factory=dict)
+    # Same findings as `findings_by_dimension`, flattened in display order so
+    # a table can page through them without nested loops (#400).
+    finding_rows: list[dict] = field(default_factory=list)
     finding_count: int = 0
     framework_rows: list[dict] = field(default_factory=list)
     stakes_rows: list[dict] = field(default_factory=list)
@@ -211,6 +230,11 @@ def build(repo: RunRepository) -> ResponsibleAiDashboard:
         if stakes in {"high", "moderate", "low"}:
             stakes_counter[stakes] += 1
     dash.findings_by_dimension = dict(grouped)
+    dash.finding_rows = [
+        {**finding, "dimension": dimension}
+        for dimension, rows in grouped.items()
+        for finding in rows
+    ]
     dash.finding_count = sum(len(rows) for rows in grouped.values())
     dash.framework_rows = [
         {"framework": name, "count": count} for name, count in framework_counter.most_common()
@@ -232,3 +256,77 @@ def build(repo: RunRepository) -> ResponsibleAiDashboard:
             dash.bom_diff_rows.append({"system": system["project_display_name"], **diff})
 
     return dash
+
+
+def paginate_dashboard(
+    dash: ResponsibleAiDashboard,
+    *,
+    base_url: str,
+    query_params: Iterable[tuple[str, object]] | Mapping[str, object] | None,
+    page_values: Mapping[str, str | None] | None = None,
+) -> dict[str, object]:
+    """Slice every dashboard table to the shared page size for rendering.
+
+    The builder still computes the whole dashboard -- the stat cards sum
+    across every system -- and this turns each list widget into a `Page`
+    plus the rows for the current page. Templates render at most ten rows
+    (and ten system columns on the heatmap) and link to the next page
+    instead of scrolling a box that grows with every system (#400).
+    """
+    requested = dict(page_values or {})
+
+    def _page(key: str, total: int) -> Page:
+        param, anchor = _RAI_PAGE_PARAMS[key]
+        return paginate(
+            total,
+            requested.get(param),
+            base_url=base_url,
+            query_params=query_params,
+            param=param,
+            anchor=anchor,
+        )
+
+    def _slice(items: list, page: Page) -> list:
+        return items[page.offset : page.offset + page.limit]
+
+    columns_page = _page("heatmap", len(dash.systems))
+    columns = _slice(dash.systems, columns_page)
+    heatmap_rows = [
+        {"dimension": row["dimension"], "cells": _slice(row["cells"], columns_page)}
+        for row in dash.heatmap
+    ]
+    systems_page = _page("systems", len(dash.systems))
+    findings_page = _page("findings", len(dash.finding_rows))
+    frameworks_page = _page("frameworks", len(dash.framework_rows))
+    bom_page = _page("bom", len(dash.bom_diff_rows))
+    dim_rows_page = _page("dimension_rows", len(dash.dimension_rows))
+    all_findings_page = _page("all_findings", len(dash.finding_rows))
+    stakes_page = _page("stakes", len(dash.stakes_rows))
+
+    system_rows = _slice(dash.systems, systems_page)
+    finding_rows = _slice(dash.finding_rows, findings_page)
+    framework_rows = _slice(dash.framework_rows, frameworks_page)
+    bom_rows = _slice(dash.bom_diff_rows, bom_page)
+    dim_rows = _slice(dash.dimension_rows, dim_rows_page)
+    all_finding_rows = _slice(dash.finding_rows, all_findings_page)
+    stakes_rows = _slice(dash.stakes_rows, stakes_page)
+
+    return {
+        "rai_heatmap_page": columns_page.with_items(columns),
+        "rai_heatmap_columns": columns,
+        "rai_heatmap_rows": heatmap_rows,
+        "rai_systems_page": systems_page.with_items(system_rows),
+        "rai_system_rows": system_rows,
+        "rai_findings_page": findings_page.with_items(finding_rows),
+        "rai_finding_rows": finding_rows,
+        "rai_frameworks_page": frameworks_page.with_items(framework_rows),
+        "rai_framework_rows": framework_rows,
+        "rai_bom_page": bom_page.with_items(bom_rows),
+        "rai_bom_rows": bom_rows,
+        "rai_dim_rows_page": dim_rows_page.with_items(dim_rows),
+        "rai_dim_rows": dim_rows,
+        "rai_all_findings_page": all_findings_page.with_items(all_finding_rows),
+        "rai_all_finding_rows": all_finding_rows,
+        "rai_stakes_page": stakes_page.with_items(stakes_rows),
+        "rai_stakes_rows": stakes_rows,
+    }

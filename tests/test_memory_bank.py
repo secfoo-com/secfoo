@@ -476,3 +476,101 @@ def test_collect_files_never_follows_symlinks(tmp_path):
     assert '===== FILE: "app.py" =====' in text
     assert "PRIVATE KEY MATERIAL" not in text
     assert "gone.py" not in text
+
+
+# -- SECFOO-80 (E2E verification bugs) ----------------------------------------
+
+
+def test_an_incremental_runs_counts_and_fail_on_gate_cover_findings_still_open(repo, target, model):
+    from secfoo.cli import _findings_at_or_above
+
+    _scan(repo, target)
+    (target / "app" / "views.py").write_text(
+        "from flask import request\nreturn '<p>' + request.args['q']\n# touched\n"
+    )
+    _commit_all(target, "touch views only")
+    [outcome] = _scan(repo, target)
+
+    assert '===== FILE: "app/db.py"' not in model.prompts[-1]  # really incremental
+    # The report only covers views.py (Medium), but the High in the unchanged
+    # db.py is still open -- the run must say so, or --fail-on high passes.
+    assert (outcome.high_count, outcome.medium_count) == (1, 1)
+    assert _findings_at_or_above(outcome, "high") == (1, 0)
+    record = repo.get_run(outcome.run_uuid)
+    assert (record.high_count, record.medium_count) == (1, 1)
+
+
+def test_an_incremental_run_does_not_count_findings_it_closed(repo, target, model):
+    _scan(repo, target)
+    (target / "app" / "views.py").write_text("from flask import request\nfrom markupsafe import escape\n")
+    _commit_all(target, "fix xss")
+    original = model.completion
+
+    def _completion(**kwargs):
+        response = original(**kwargs)
+        message = response.choices[0].message
+        message.content = message.content.replace(_ROWS["app/views.py"], "")
+        return response
+
+    model.completion = _completion
+    [outcome] = _scan(repo, target)
+
+    assert (outcome.high_count, outcome.medium_count) == (1, 0)
+
+
+def test_a_scan_of_uncommitted_edits_is_not_a_baseline(repo, target, model):
+    _scan(repo, target)
+    # Fix the XSS without committing: the incremental scan closes it.
+    (target / "app" / "views.py").write_text("from flask import request\nfrom markupsafe import escape\n")
+    original = model.completion
+
+    def _fixed(**kwargs):
+        response = original(**kwargs)
+        message = response.choices[0].message
+        message.content = message.content.replace(_ROWS["app/views.py"], "")
+        return response
+
+    model.completion = _fixed
+    [dirty_run] = _scan(repo, target)
+    assert _status(repo)["app/views.py"] == "closed"
+    assert repo.get_run(dirty_run.run_uuid).target_commit is None
+
+    # Undo the fix (vulnerable again), change another file, commit, rescan.
+    model.completion = original
+    _git(target, "checkout", "--", "app/views.py")
+    (target / "app" / "util.py").write_text("x = 1\n")
+    _commit_all(target, "add util")
+    _scan(repo, target)
+
+    # A full scan, so the undone fix is seen and the XSS is open again.
+    assert "incremental scan" not in model.prompts[-1]
+    assert '===== FILE: "app/views.py"' in model.prompts[-1]
+    assert _status(repo)["app/views.py"] == "open"
+
+
+def test_get_last_commit_only_trusts_the_latest_successful_run(repo):
+    project_id = repo.upsert_project("p", "P", "local")
+    for commit in ("abc", None):
+        run_uuid = repo.create_run(
+            project_id=project_id, skill_id="sast", skill_name="SAST", agent_id="api", confluence_urls=[]
+        )
+        repo.complete_run(
+            run_uuid, status="success", exit_code=0, duration_seconds=1.0, report_path=None, prompt_path=None,
+            stderr_excerpt=None, critical_count=0, high_count=0, medium_count=0, low_count=0, info_count=0,
+            target_commit=commit,
+        )
+    # The newest run scanned uncommitted edits (no commit): full scan next,
+    # not a diff against the older "abc" that would miss those edits.
+    assert repo.get_last_commit(project_id=project_id, skill_id="sast") is None
+
+
+@pytest.mark.parametrize("skill_id", ["threat-modeling", "sca-reachability", "deployment-readiness"])
+def test_whole_project_skills_always_get_a_full_scan(repo, target, model, skill_id):
+    execute_runs(skill_ids=[skill_id], target=str(target), confluence_urls=[], agent_id="api", repo=repo)
+    (target / "app" / "views.py").write_text("from flask import request\n# touched\n")
+    _commit_all(target, "touch views only")
+    [outcome] = execute_runs(skill_ids=[skill_id], target=str(target), confluence_urls=[], agent_id="api", repo=repo)
+
+    assert "incremental scan" not in model.prompts[-1]
+    assert '===== FILE: "app/db.py"' in model.prompts[-1]
+    assert repo.get_run(outcome.run_uuid).scan_scope is None

@@ -143,30 +143,8 @@ _NON_GENERIC_OUTPUTS = frozenset(
 )
 
 
-def _filter_generic_findings(
-    findings: list,
-    *,
-    project_id: int | None,
-    severity: str,
-    verdict: str,
-    search: str,
-) -> list:
-    needle = search.lower()
-    result = []
-    for f in findings:
-        if project_id is not None and f.project_id != project_id:
-            continue
-        if severity and normalize_generic_severity(f.severity) != severity:
-            continue
-        if verdict and f.verdict.lower() != verdict.lower():
-            continue
-        if needle and not any(
-            needle in field.lower()
-            for field in (f.title, f.cwe, f.verdict, f.finding_ref, f.project_display_name or "")
-        ):
-            continue
-        result.append(f)
-    return result
+def _generic_finding_filters_active(filters: dict[str, object]) -> bool:
+    return any(v not in (None, "") for v in filters.values())
 
 
 @router.get("/activities/{skill_id}")
@@ -337,9 +315,9 @@ def activity_detail(
     if secret_dash is not None:
         context["secret_severity_gradient"] = _donut_gradient(secret_dash.severity_counts, _SCA_SEVERITY_COLORS)
     if dash is None:
-        # Shared "By project" table on every non-architecture activity page:
-        # 10 rows per page with the common pager, keeping every other widget's
-        # query params and returning via #by-project (#389, #398).
+        # Shared "By project" table on every activity page: 10 rows per page
+        # with the common pager, keeping every other widget's query params
+        # and returning to the table via #by-project (#389, #398, #400).
         by_project_page = pagination.paginate(
             len(projects),
             projects_page,
@@ -351,26 +329,79 @@ def activity_detail(
         by_project_rows = projects[by_project_page.offset : by_project_page.offset + by_project_page.limit]
         context["by_project_rows"] = by_project_rows
         context["by_project_page"] = by_project_page.with_items(by_project_rows)
+    if rai_dash is not None:
+        # The program dashboard partial is shared with the dimensions page;
+        # every table in it is paged with the shared 10-row pager (#400).
+        context.update(
+            rai_dashboard.paginate_dashboard(
+                rai_dash,
+                base_url=f"/activities/{skill_id}",
+                query_params=request.query_params.multi_items(),
+                page_values=request.query_params,
+            )
+        )
     if generic_dash is not None:
         selected_status = "closed" if status == "closed" else "open"
         selected_project_id = finding_filters.parse_project_id(project_id)
         selected_severity = normalize_generic_severity(severity) if severity else ""
         selected_verdict = (verdict or "").strip()
         search = (q or "").strip()
-        filtered_open = _filter_generic_findings(
-            generic_dash.open_findings,
-            project_id=selected_project_id,
-            severity=selected_severity,
-            verdict=selected_verdict,
-            search=search,
+        filter_kwargs: dict[str, object] = {
+            "skill_id": skill_id,
+            "project_id": selected_project_id,
+            "severity": selected_severity or None,
+            "verdict": selected_verdict or None,
+            "search": search or None,
+        }
+        # The register is filtered and paged in SQL: LIMIT/OFFSET plus a
+        # count, instead of loading up to 5,000 findings and slicing in
+        # Python (#400).
+        with RunRepository() as repo:
+            open_total = repo.count_generic_findings(status="open", **filter_kwargs)
+            closed_total = repo.count_generic_findings(status="closed", **filter_kwargs)
+            findings_total = closed_total if selected_status == "closed" else open_total
+            findings_page = pagination.paginate(
+                findings_total,
+                request.query_params.get("findings_page"),
+                base_url=f"/activities/{skill_id}",
+                query_params=request.query_params.multi_items(),
+                param="findings_page",
+                anchor="findings",
+            )
+            findings = repo.list_generic_findings(
+                status=selected_status,
+                limit=findings_page.limit,
+                offset=findings_page.offset,
+                **filter_kwargs,
+            )
+        findings_page = findings_page.with_items(findings)
+
+        warnings_page = pagination.paginate(
+            len(generic_dash.contract_warnings),
+            request.query_params.get("warnings_page"),
+            base_url=f"/activities/{skill_id}",
+            query_params=request.query_params.multi_items(),
+            param="warnings_page",
+            anchor="contract-warnings",
         )
-        filtered_closed = _filter_generic_findings(
-            generic_dash.closed_findings,
-            project_id=selected_project_id,
-            severity=selected_severity,
-            verdict=selected_verdict,
-            search=search,
+        warning_rows = generic_dash.contract_warnings[
+            warnings_page.offset : warnings_page.offset + warnings_page.limit
+        ]
+        warnings_page = warnings_page.with_items(warning_rows)
+
+        ratings_page = pagination.paginate(
+            len(generic_dash.rating_distribution),
+            request.query_params.get("ratings_page"),
+            base_url=f"/activities/{skill_id}",
+            query_params=request.query_params.multi_items(),
+            param="ratings_page",
+            anchor="ratings",
         )
+        rating_rows = generic_dash.rating_distribution[
+            ratings_page.offset : ratings_page.offset + ratings_page.limit
+        ]
+        ratings_page = ratings_page.with_items(rating_rows)
+
         generic_filters = {
             "project_id": selected_project_id,
             "severity": selected_severity,
@@ -387,12 +418,17 @@ def activity_detail(
                 "generic_selected_severity": selected_severity,
                 "generic_selected_verdict": selected_verdict,
                 "generic_search": search,
-                "generic_open_count": len(filtered_open),
-                "generic_closed_count": len(filtered_closed),
-                "generic_findings": filtered_closed if selected_status == "closed" else filtered_open,
+                "generic_open_count": open_total,
+                "generic_closed_count": closed_total,
+                "generic_findings": findings,
+                "generic_findings_page": findings_page,
+                "generic_contract_warnings": warning_rows,
+                "generic_warnings_page": warnings_page,
+                "generic_rating_rows": rating_rows,
+                "generic_ratings_page": ratings_page,
                 "generic_open_query": finding_filters.query_string(status="open", **generic_filters),
                 "generic_closed_query": finding_filters.query_string(status="closed", **generic_filters),
-                "generic_filters_active": any(v not in (None, "") for v in generic_filters.values()),
+                "generic_filters_active": _generic_finding_filters_active(generic_filters),
             }
         )
 
@@ -406,10 +442,19 @@ def responsible_ai_dimensions(request: Request):
     """
     with RunRepository() as repo:
         dash = rai_dashboard.build(repo)
+    context: dict[str, object] = {"dash": dash, "skill_id": rai_dashboard.SKILL_ID}
+    context.update(
+        rai_dashboard.paginate_dashboard(
+            dash,
+            base_url=f"/activities/{rai_dashboard.SKILL_ID}/dimensions",
+            query_params=request.query_params.multi_items(),
+            page_values=request.query_params,
+        )
+    )
     return templates.TemplateResponse(
         request,
         "activities/responsible_ai_dimensions.html",
-        {"dash": dash, "skill_id": rai_dashboard.SKILL_ID},
+        context,
     )
 
 

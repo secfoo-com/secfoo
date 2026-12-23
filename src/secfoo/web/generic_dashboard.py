@@ -17,7 +17,6 @@ from secfoo.report.generic import (
     extract_generic_report,
     normalize_generic_severity,
 )
-from secfoo.storage.models import GenericFindingRecord
 from secfoo.storage.repository import RunRepository
 from secfoo.web.dashboard_common import read_report
 
@@ -53,8 +52,8 @@ class SeverityBucket:
 @dataclass(frozen=True)
 class GenericDashboard:
     skill_id: str
-    open_findings: list[GenericFindingRecord]
-    closed_findings: list[GenericFindingRecord]
+    open_count: int
+    closed_count: int
     severity_counts: dict[str, int]
     severity_color_map: dict[str, str]
     severity_buckets: list[SeverityBucket]
@@ -65,14 +64,6 @@ class GenericDashboard:
     run_trend: list[dict[str, object]]
     contract_warnings: list[dict[str, str]]
 
-    @property
-    def open_count(self) -> int:
-        return len(self.open_findings)
-
-    @property
-    def closed_count(self) -> int:
-        return len(self.closed_findings)
-
 
 def style_for_severity(severity: str, *, custom_index: int = 0) -> tuple[str, str, str]:
     norm = normalize_generic_severity(severity)
@@ -82,13 +73,26 @@ def style_for_severity(severity: str, *, custom_index: int = 0) -> tuple[str, st
 
 
 def build(repo: RunRepository, skill_id: str) -> GenericDashboard:
-    """Builds the dynamic dashboard state for `skill_id`."""
-    all_findings = repo.list_generic_findings(skill_id=skill_id, limit=5000)
-    open_findings = [f for f in all_findings if f.status == "open"]
-    closed_findings = [f for f in all_findings if f.status == "closed"]
+    """Builds the dynamic dashboard state for `skill_id`.
 
-    open_sev_counter: Counter[str] = Counter(normalize_generic_severity(f.severity) for f in open_findings)
-    all_sev_keys = {normalize_generic_severity(f.severity) for f in all_findings}
+    Severity buckets, open/closed counters and verdict options come from SQL
+    aggregates, not from loading every finding: the register itself is
+    paged in SQL by the route (#400), so this builder stays the same cost
+    whether a skill has ten findings or fifty thousand.
+    """
+    severity_rows = repo.generic_finding_severity_counts(skill_id)
+    open_sev_counter: Counter[str] = Counter()
+    all_sev_keys: set[str] = set()
+    open_count = 0
+    closed_count = 0
+    for raw_severity, status, count in severity_rows:
+        key = normalize_generic_severity(raw_severity)
+        all_sev_keys.add(key)
+        if status == "open":
+            open_sev_counter[key] += count
+            open_count += count
+        elif status == "closed":
+            closed_count += count
 
     # Include canonical severities plus any custom/non-standard severity words
     # observed in findings so custom scales get their own distinct buckets.
@@ -125,7 +129,7 @@ def build(repo: RunRepository, skill_id: str) -> GenericDashboard:
             )
         severity_filter_options.append((key, label))
 
-    verdict_filter_options = sorted({f.verdict for f in all_findings if f.verdict})
+    verdict_filter_options = repo.generic_finding_verdicts(skill_id)
 
     projects = repo.activity_summary_by_project(skill_id)
     rating_counter: Counter[str] = Counter()
@@ -186,8 +190,8 @@ def build(repo: RunRepository, skill_id: str) -> GenericDashboard:
 
     return GenericDashboard(
         skill_id=skill_id,
-        open_findings=open_findings,
-        closed_findings=closed_findings,
+        open_count=open_count,
+        closed_count=closed_count,
         severity_counts=severity_counts,
         severity_color_map=severity_color_map,
         severity_buckets=severity_buckets,
