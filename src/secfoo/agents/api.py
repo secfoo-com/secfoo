@@ -118,11 +118,14 @@ class _State(TypedDict):
     timeout: int
     max_input_tokens: int | None  # #32: refuse before sending if the prompt is larger
     prev_commit: str | None  # Memory Bank: SHA of the last scanned commit; None = full scan.
+    # The user's exclusions (--exclude, [defaults].exclude, the web form): never sent to the model.
+    exclude_paths: list[str]
     # Memory Bank: paths an incremental scan covered (files sent + files
     # deleted); None = full scan. The runner only closes findings in these.
     scan_scope: list[str] | None
     messages: list[dict]
     report: str
+    truncated: bool  # the model stopped at its output limit: `report` is only the beginning
     attempts: int
     input_tokens: int
     output_tokens: int
@@ -145,6 +148,47 @@ class _State(TypedDict):
 
 def _matches(name: str, patterns: list[str]) -> bool:
     return any(fnmatch.fnmatch(name, p) for p in patterns)
+
+
+def _normalize_excludes(patterns: list[str] | None, workdir: Path) -> list[str]:
+    """Turn user exclusions into patterns relative to `workdir`, in the forms
+    people type: `app/views.py`, `./vendor/`, `vendor`, `*.pem`,
+    `tests\\fixtures`, or an absolute path inside the target."""
+    root = workdir.resolve()
+    cleaned: list[str] = []
+    for raw in patterns or []:
+        pattern = raw.strip().replace("\\", "/")
+        if not pattern:
+            continue
+        if Path(pattern).is_absolute():
+            try:
+                pattern = Path(pattern).resolve().relative_to(root).as_posix()
+            except ValueError:
+                continue  # outside the target: nothing here to exclude
+        while pattern.startswith("./"):
+            pattern = pattern[2:]
+        pattern = pattern.strip("/")
+        if pattern and pattern != "." and pattern not in cleaned:
+            cleaned.append(pattern)
+    return cleaned
+
+
+def _is_excluded(rel: str, patterns: list[str]) -> bool:
+    """True if `rel` (a path relative to the target) is, or is inside, a user
+    exclusion. A pattern with a `/` is matched from the target root; one
+    without (`secrets`, `*.pem`) matches that name at any depth, like
+    .gitignore -- erring towards not sending a file the user meant to skip."""
+    parts = rel.split("/")
+    for pattern in patterns:
+        if "/" in pattern:
+            if rel == pattern or rel.startswith(pattern + "/") or fnmatch.fnmatch(rel, pattern):
+                return True
+            # A glob for a directory (`tests/*/fixtures`) also covers what's inside it.
+            if any(fnmatch.fnmatch("/".join(parts[:i]), pattern) for i in range(1, len(parts))):
+                return True
+        elif any(fnmatch.fnmatch(part, pattern) for part in parts):
+            return True
+    return False
 
 
 def _git(workdir: Path, *args: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
@@ -196,18 +240,33 @@ def _git_changed_files(workdir: Path, prev_commit: str) -> tuple[list[str], list
     return sorted(changed), sorted(deleted)
 
 
-def _read_files(workdir: Path, *, changed_only: list[str] | None = None, boundaries: list[str] | None = None) -> tuple[str, list[str]]:
+def _read_files(
+    workdir: Path,
+    *,
+    changed_only: list[str] | None = None,
+    boundaries: list[str] | None = None,
+    exclude_paths: list[str] | None = None,
+) -> tuple[str, list[str]]:
     """collect_files, plus the relative paths that actually made it into the
     text (after exclusions, size limits and binary detection)."""
     allowed = set(changed_only) if changed_only is not None else None
+    excludes = _normalize_excludes(exclude_paths, workdir)
     chunks: list[str] = []
     included: list[str] = []
     total = 0
     for root, dirs, files in os.walk(workdir):
-        dirs[:] = sorted(d for d in dirs if not _matches(d, DIR_PATTERNS))
+        root_rel = Path(root).relative_to(workdir).as_posix()
+        dirs[:] = sorted(
+            d
+            for d in dirs
+            if not _matches(d, DIR_PATTERNS)
+            and not _is_excluded(d if root_rel == "." else f"{root_rel}/{d}", excludes)
+        )
         for name in sorted(files):
             path = Path(root) / name
             rel = path.relative_to(workdir).as_posix()
+            if _is_excluded(rel, excludes):
+                continue  # the user excluded it: never send it to the model provider
             if allowed is not None and rel not in allowed:
                 continue  # incremental scan: unchanged file
             # Never follow symlinks: a target repo could point one at a file
@@ -243,10 +302,13 @@ def _read_files(workdir: Path, *, changed_only: list[str] | None = None, boundar
     return "".join(chunks), included
 
 
-def collect_files(workdir: Path, *, changed_only: list[str] | None = None) -> str:
+def collect_files(
+    workdir: Path, *, changed_only: list[str] | None = None, exclude_paths: list[str] | None = None
+) -> str:
     """Return readable text files under `workdir` as one labelled string.
-    If `changed_only` is given, only those paths are included (incremental scan)."""
-    return _read_files(workdir, changed_only=changed_only)[0]
+    If `changed_only` is given, only those paths are included (incremental scan).
+    Files matching `exclude_paths` (the user's --exclude list) are left out."""
+    return _read_files(workdir, changed_only=changed_only, exclude_paths=exclude_paths)[0]
 
 
 def _tool_calls(message) -> list[dict]:
@@ -366,6 +428,7 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
     def collect(state: _State) -> dict:
         workdir = Path(state["workdir"])
         prev_commit = state["prev_commit"]
+        exclude_paths = state.get("exclude_paths") or []
         scan_scope: list[str] | None = None
         scope_note = ""
         code = ""
@@ -374,7 +437,11 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
             diff = _git_changed_files(workdir, prev_commit)
             if diff is not None:
                 changed, deleted = diff
-                code, included = _read_files(workdir, changed_only=changed, boundaries=boundaries)
+                excludes = _normalize_excludes(exclude_paths, workdir)
+                deleted = [f for f in deleted if not _is_excluded(f, excludes)]
+                code, included = _read_files(
+                    workdir, changed_only=changed, boundaries=boundaries, exclude_paths=exclude_paths
+                )
                 # Go incremental only if at least one changed file is actually
                 # scannable. A commit touching only images, lock files or
                 # excluded directories would otherwise send the model no
@@ -394,7 +461,7 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
         if scan_scope is None:
             # First scan, nothing scannable changed, or git couldn't diff: full scan.
             boundaries.clear()
-            code, _ = _read_files(workdir, boundaries=boundaries)
+            code, _ = _read_files(workdir, boundaries=boundaries, exclude_paths=exclude_paths)
         content = (
             f"{scope_note}"
             f"## Source files\nYou cannot open files. "
@@ -440,6 +507,8 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
             "unpriced": state["unpriced"] or usage.cost_usd is None,
         }
         message = response.choices[0].message
+        if getattr(response.choices[0], "finish_reason", None) == "length":
+            return {**totals, "report": message.content or "", "truncated": True}
         calls = _tool_calls(message) if mode == "open" else []
         if calls:
             assistant = {"role": "assistant", "content": message.content or None, "tool_calls": calls}
@@ -511,6 +580,10 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
         ]}
 
     def next_step(state: _State) -> str:
+        if state["truncated"]:
+            # Not request_fix: reformatting half a report makes it look whole,
+            # and every finding it lost would be closed as fixed.
+            return END
         last = state["messages"][-1] if state["messages"] else {}
         if last.get("role") == "assistant" and last.get("tool_calls"):
             return "tool"
@@ -538,6 +611,9 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
 class ApiAdapter(AgentAdapter):
     name = "api"
     binary = "API key"  # label only: shown in `secfoo agents`
+    # This adapter builds the model's input from the target itself, so it is
+    # handed the user's --exclude list and drops those files (SECFOO-81).
+    collects_files = True
 
     def is_available(self) -> bool:
         return any(os.environ.get(k) for k in KEY_VARS)
@@ -590,7 +666,15 @@ class ApiAdapter(AgentAdapter):
             items.append(ModelInfo(id=model_id, display_name=model_id, source="litellm"))
         return sorted(items, key=lambda m: m.id)
 
-    def run(self, prompt: str, *, workdir: Path, timeout: int | None = None, prev_commit: str | None = None) -> AgentResult:  # Memory Bank: prev_commit triggers incremental diff scan.
+    def run(
+        self,
+        prompt: str,
+        *,
+        workdir: Path,
+        timeout: int | None = None,
+        prev_commit: str | None = None,  # Memory Bank: triggers an incremental diff scan.
+        exclude_paths: list[str] | None = None,
+    ) -> AgentResult:
         started = time.monotonic()
         _strip_key_whitespace()
         if not self.is_available():
@@ -626,9 +710,11 @@ class ApiAdapter(AgentAdapter):
                 "timeout": timeout or self.default_timeout_seconds,
                 "max_input_tokens": self.max_input_tokens,
                 "prev_commit": prev_commit,  # Memory Bank: None = full scan, SHA = incremental diff.
+                "exclude_paths": list(exclude_paths or []),
                 "scan_scope": None,
                 "messages": [],
                 "report": "",
+                "truncated": False,
                 "attempts": 0,
                 "input_tokens": 0,
                 "output_tokens": 0,
@@ -659,6 +745,9 @@ class ApiAdapter(AgentAdapter):
             cost_usd=None if final["unpriced"] else final["cost_usd"],
         )
         report = final["report"]
+        if final["truncated"]:
+            return self._result("failed", started, stdout=report, report=report, usage=usage,
+                                stderr="\n".join([*notes, "The model reached its output limit before the report was finished"]))
         try:
             valid = extract_overall_risk_rating(report) is not None
         except MalformedReportError:
