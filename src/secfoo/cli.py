@@ -5,6 +5,7 @@ import os
 import platform
 import shutil
 import sys
+from dataclasses import asdict
 from datetime import date, datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -30,6 +31,15 @@ from secfoo.config import CLOUD_CONFIG_PATH, STORE_DIR, attachment_dir
 from secfoo.context_run import resolve_run_context
 from secfoo.context_sources import ContextSourceError
 from secfoo.cost import format_cost, format_tokens, sum_optional
+from secfoo.profile import (
+    PROFILE_DIR,
+    ProfileError,
+    build_profile,
+    check_overwrite,
+    check_profile,
+    load_profile,
+    write_profile,
+)
 from secfoo.report.baseline import (
     BaselineError,
     check_baseline,
@@ -83,6 +93,8 @@ app.add_typer(assessment_app, name="assessment")
 app.add_typer(exception_app, name="exception")
 app.add_typer(miss_app, name="miss")
 app.add_typer(accept_app, name="accept")
+profile_app = typer.Typer(name="profile", help="Build one file with the security context Secfoo has for a project.")
+app.add_typer(profile_app, name="profile")
 app.add_typer(cloud_app, name="cloud")
 app.add_typer(vendor_app, name="vendor")
 skills_app = typer.Typer(name="skills", help="List, create, validate and preview skills, including your own.")
@@ -1894,6 +1906,95 @@ def accept_delete(acceptance_id: int) -> None:
             raise typer.Exit(code=1)
         repo.delete_threat_acceptance(acceptance_id)
     console.print(f"Deleted threat acceptance [bold]{acceptance_id}[/].")
+
+
+ProfileProject = Annotated[str | None, typer.Option(
+    "--project", "-p", help="Local directory or repository URL, as it was scanned. Defaults to the current directory.",
+)]
+ProfileOutput = Annotated[Path | None, typer.Option(
+    "--output", "-o", help="Folder that holds the profile. Defaults to .secfoo in the project; required for a URL.",
+)]
+
+
+def _fresh_profile(repo: RunRepository, project: str | None, output: Path | None) -> tuple[dict, int | None, Path | None, Path]:
+    """The project's profile built now, its id (None if never scanned), its
+    checkout (None for a URL) and the folder the profile is kept in. Reading
+    never registers a project."""
+    resolved = resolve_target(project)
+    if output is None and resolved.path is None:
+        # Not the current directory: that is usually some other project.
+        raise ProfileError("a repository URL has no folder of its own; say where to keep its profile with --output")
+    folder = output or resolved.path / PROFILE_DIR
+    project_id = repo.find_project_id(resolved.display_name)
+    record = repo.get_project(project_id) if project_id is not None else None
+    name = record.display_name if record else _project_display_name(resolved)
+    return build_profile(repo, project_id=project_id, name=name, root=resolved.path), project_id, resolved.path, folder
+
+
+@profile_app.command(name="build")
+def profile_build(
+    project: ProfileProject = None,
+    output: ProfileOutput = None,
+    force: Annotated[bool, typer.Option(
+        "--force", help="Replace a saved profile that is unreadable, another project's, or built from records this store lacks.",
+    )] = False,
+) -> None:
+    """Write .secfoo/security-profile.json (and .md) from what Secfoo already knows.
+
+    Reads the local store only: no agent runs and nothing leaves the machine.
+    The file names open weaknesses and where they are, so think before
+    committing it to a public repository.
+    """
+    try:
+        with RunRepository() as repo:
+            profile, project_id, _, folder = _fresh_profile(repo, project, output)
+            if not force:
+                check_overwrite(repo, folder, profile, project_id=project_id, own_folder=output is None)
+        changed = write_profile(folder, profile)
+    except (ProfileError, TargetResolutionError) as exc:
+        err_console.print(f"[red]Error:[/] {escape(str(exc))}")
+        raise typer.Exit(code=1) from None
+    console.print(f"{'Wrote' if changed else 'Already up to date:'} {escape(str(folder))}/security-profile.json and .md")
+    sections = ("entry_points", "trust_boundaries", "threats", "weaknesses", "accepted_risks")
+    console.print("  " + ", ".join(f"{name.replace('_', ' ')}: {len(profile[name])}" for name in sections))
+    for item in profile["missing"]:
+        fix = f" Run `{item['fix']}`." if item["fix"] else ""
+        console.print(f"[yellow]Missing:[/] {escape(item['source'] + ': ' + item['reason'] + '.' + fix)}")
+
+
+@profile_app.command(name="status")
+def profile_status(
+    project: ProfileProject = None,
+    output: ProfileOutput = None,
+    json_output: Annotated[bool, typer.Option("--json", help="Print the result as JSON.")] = False,
+) -> None:
+    """Say whether the profile is older than the code or the latest runs.
+
+    Exit codes: 0 current, or unverified when the code or the runs can't be
+    compared here; 1 no readable profile; 2 stale. Code is compared as
+    committed, so uncommitted edits don't count.
+    """
+    try:
+        with RunRepository() as repo:
+            fresh, project_id, root, folder = _fresh_profile(repo, project, output)
+            status = check_profile(repo, project_id=project_id, saved=load_profile(folder), fresh=fresh, root=root)
+    except (ProfileError, TargetResolutionError) as exc:
+        if json_output:
+            typer.echo(json.dumps({"state": "error", "reasons": [str(exc)], "notes": [], "fix": None}, indent=2))
+        else:
+            err_console.print(f"[red]Error:[/] {escape(str(exc))}")
+        raise typer.Exit(code=1) from None
+    if json_output:
+        typer.echo(json.dumps(asdict(status), indent=2))
+    else:
+        style = {"current": "green", "stale": "yellow"}.get(status.state, "cyan")
+        console.print(f"Security profile: [{style}]{status.state}[/]")
+        for line in [*(f"- {reason}" for reason in status.reasons), *(f"Note: {note}" for note in status.notes)]:
+            console.print(f"  {escape(line)}")
+        if status.fix:
+            console.print(escape(status.fix))
+    if status.state == "stale":
+        raise typer.Exit(code=EXIT_GATE_FAILED)
 
 
 @cloud_app.command(name="login")

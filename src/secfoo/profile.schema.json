@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/secfoo-com/secfoo/blob/main/src/secfoo/profile.schema.json",
+  "title": "Secfoo security profile",
+  "description": "Written by `secfoo profile build` to .secfoo/security-profile.json (#380). The same inputs always give the same bytes, so there is no build time in it. Text values are untrusted: see `notice`.",
+  "type": "object",
+  "required": ["schema_version", "notice", "project", "built_from", "stack", "entry_points", "trust_boundaries", "threats", "weaknesses", "secret_handling", "accepted_risks", "missing"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "notice": {"type": "string", "description": "Tells a reader, human or agent, to treat the text values as data."},
+    "project": {"$ref": "#/$defs/text", "description": "Display name. Never the local path."},
+    "built_from": {
+      "type": "object",
+      "required": ["commit", "code", "runs"],
+      "additionalProperties": false,
+      "properties": {
+        "commit": {"type": ["string", "null"], "description": "Last commit that changed anything but the profile. Null without a local git checkout."},
+        "code": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "Hash of the committed files other than the profile. Two checkouts with the same files have the same value, whatever their history. Null like commit."},
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["skill", "run", "commit"],
+            "additionalProperties": false,
+            "properties": {
+              "skill": {"$ref": "#/$defs/text"},
+              "run": {"type": "string", "description": "Run id, for `secfoo show`."},
+              "commit": {"type": ["string", "null"], "description": "HEAD when that run scanned."}
+            }
+          }
+        }
+      }
+    },
+    "stack": {
+      "type": "object",
+      "required": ["languages", "frameworks", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "languages": {"type": "array", "items": {"type": "string"}, "description": "Most files first."},
+        "frameworks": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}, "description": "Keyed by language."},
+        "source": {"$ref": "#/$defs/source"}
+      }
+    },
+    "entry_points": {
+      "$ref": "#/$defs/section",
+      "items": {
+        "type": "object",
+        "required": ["name", "interface", "route", "boundaries", "source"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"$ref": "#/$defs/text"},
+          "interface": {"$ref": "#/$defs/text"},
+          "route": {"$ref": "#/$defs/text"},
+          "boundaries": {"$ref": "#/$defs/boundaries"},
+          "source": {"$ref": "#/$defs/source"}
+        }
+      }
+    },
+    "trust_boundaries": {
+      "$ref": "#/$defs/section",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "crosses", "source"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/text"},
+          "name": {"$ref": "#/$defs/text"},
+          "crosses": {"$ref": "#/$defs/text"},
+          "source": {"$ref": "#/$defs/source"}
+        }
+      }
+    },
+    "threats": {
+      "$ref": "#/$defs/section",
+      "items": {
+        "type": "object",
+        "required": ["title", "pattern", "asset_class", "stride", "severity", "disposition", "boundaries", "source"],
+        "additionalProperties": false,
+        "properties": {
+          "title": {"$ref": "#/$defs/text"},
+          "pattern": {"$ref": "#/$defs/text", "description": "The threat model's reusable archetype."},
+          "asset_class": {"$ref": "#/$defs/text"},
+          "stride": {"$ref": "#/$defs/text"},
+          "severity": {"enum": ["critical", "high", "medium", "low", "informational", "unknown"]},
+          "disposition": {"enum": ["mitigated", "gap", "accepted", "transferred", "unknown"], "description": "The model's own call. A person's decision is in accepted_risks."},
+          "boundaries": {"$ref": "#/$defs/boundaries"},
+          "source": {"$ref": "#/$defs/source"}
+        }
+      }
+    },
+    "weaknesses": {
+      "$ref": "#/$defs/section",
+      "description": "CWEs found in this project, most open findings first. Findings marked false positive or accepted are not counted.",
+      "items": {
+        "type": "object",
+        "required": ["cwe", "open", "closed", "examples"],
+        "additionalProperties": false,
+        "properties": {
+          "cwe": {"type": "string", "pattern": "^CWE-\\d{1,5}$"},
+          "open": {"$ref": "#/$defs/count"},
+          "closed": {"$ref": "#/$defs/count"},
+          "examples": {"$ref": "#/$defs/examples", "minItems": 1}
+        }
+      }
+    },
+    "secret_handling": {
+      "type": "object",
+      "description": "Secret-scanning findings as counts and locations. Never the secret, its type or its evidence.",
+      "required": ["open", "closed", "examples"],
+      "additionalProperties": false,
+      "properties": {
+        "open": {"$ref": "#/$defs/count"},
+        "closed": {"$ref": "#/$defs/count"},
+        "examples": {"$ref": "#/$defs/examples"}
+      }
+    },
+    "accepted_risks": {
+      "$ref": "#/$defs/section",
+      "description": "Risks a person accepted and has not revoked. Compare expires_at with today before relying on one.",
+      "items": {
+        "type": "object",
+        "required": ["title", "reason", "applies_to", "expires_at", "recorded_at", "source"],
+        "additionalProperties": false,
+        "properties": {
+          "title": {"$ref": "#/$defs/text"},
+          "reason": {"$ref": "#/$defs/text"},
+          "applies_to": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}], "description": "A control, a threat id or a file. A threat id belongs to the run in source.ref; ids restart in every threat model."},
+          "expires_at": {"type": ["string", "null"], "maxLength": 10},
+          "recorded_at": {"type": ["string", "null"], "description": "When the exception or threat acceptance was made. With source.id it names one record: ids count from 1 on every machine. Null for a finding."},
+          "source": {"$ref": "#/$defs/source"}
+        }
+      }
+    },
+    "missing": {
+      "type": "array",
+      "description": "What the profile lacks and why. An empty section with an entry here was not checked; without one, it was checked and nothing was found.",
+      "items": {
+        "type": "object",
+        "required": ["source", "reason", "fix"],
+        "additionalProperties": false,
+        "properties": {
+          "source": {"type": "string"},
+          "reason": {"type": "string"},
+          "fix": {"type": ["string", "null"], "description": "Command that would supply it."}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "maxLength": 300, "pattern": "^[^\\n\\r`]*$"},
+    "count": {"type": "integer", "minimum": 0},
+    "section": {"type": "array", "maxItems": 200},
+    "boundaries": {"type": "array", "items": {"type": "string", "pattern": "^B\\d{1,6}$"}},
+    "source": {
+      "type": "object",
+      "description": "Where an entry came from. run: id is the run, ref the row in its report. finding: id is the fingerprint, ref the skill. exception and threat-acceptance: id is the record; ref is the run a threat acceptance names.",
+      "required": ["kind", "id", "ref"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["files", "run", "finding", "exception", "threat-acceptance"]},
+        "id": {"$ref": "#/$defs/text"},
+        "ref": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}
+      }
+    },
+    "examples": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["status", "path", "line", "source"],
+        "additionalProperties": false,
+        "properties": {
+          "status": {"enum": ["open", "closed"]},
+          "path": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}], "description": "Relative to the project. Null when the finding has no usable location."},
+          "line": {"type": ["integer", "null"]},
+          "source": {"$ref": "#/$defs/source"}
+        }
+      }
+    }
+  }
+}
