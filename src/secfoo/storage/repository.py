@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from secfoo.config import DB_PATH, ensure_store_dirs
+from secfoo.package_versions import is_exact_version
 from secfoo.report.markdown import read_stored_report
 
 if TYPE_CHECKING:
@@ -1902,11 +1903,16 @@ class RunRepository:
         stays small (bounded by distinct dependency triples ever flagged,
         not by run count), matching the "recompute fresh every request"
         philosophy the other dashboards already use for report parsing.
+
+        Leaves out rows for a version range or placeholder, which older
+        releases cached: they hold the package's whole advisory history.
         """
         rows = self._conn.execute("SELECT * FROM osv_lookups").fetchall()
         result = {}
         for row in rows:
             data = dict(row)
+            if not is_exact_version(data["version"]):
+                continue
             vulns = json.loads(data.pop("vulns_json"))
             data.pop("id", None)
             record = OsvLookupRecord(vulns=vulns, **data)
