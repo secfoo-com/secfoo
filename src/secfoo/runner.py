@@ -40,7 +40,7 @@ from secfoo.report.markdown import (
 from secfoo.report.responsible_ai import SKILL_ID as RESPONSIBLE_AI_SKILL_ID
 from secfoo.report.responsible_ai import parse_responsible_ai_report
 from secfoo.report.sast import SKILL_ID as SAST_SKILL_ID
-from secfoo.report.sast import findings_with_fingerprints
+from secfoo.report.sast import findings_with_fingerprints, parse_locations
 from secfoo.report.sca import SKILL_ID as SCA_SKILL_ID
 from secfoo.report.sca import osv_keys_for_report
 from secfoo.report.secret_scanning import SKILL_ID as SECRET_SKILL_ID
@@ -516,12 +516,23 @@ def _target_workdir(resolved: ResolvedTarget) -> Iterator[Path]:
 _DETAIL_SEV_HEADING_RE = re.compile(
     r"^###\s*\[(?P<severity>[^\]]+)\]\s*(?:(?P<id>[A-Za-z]+\d+)\s*:\s*)?(?P<title>.+?)\s*$"
 )
-_LOCATION_FIELD_RE = re.compile(r"\*\*Location:\*\*\s*`?([^`\n:]+)")
+_LOCATION_FIELD_RE = re.compile(r"\*\*Location:\*\*\s*(?P<cell>`?(?P<first>[^`\n:]+)[^\n]*)")
+_CODE_SPAN_RE = re.compile(r"`([^`]+)`")
 
 
 def _normalize_sev_word(value: str | None) -> str:
     v = (value or "").strip().lower()
     return "info" if v == "informational" else v
+
+
+def _finding_paths(first: str, location: str) -> list[str]:
+    """Every path in a finding's location, so a change to any of its files is seen.
+
+    Without a readable first path there is no location, and the finding stays in scope.
+    """
+    if not normalize_scope_path(first):
+        return []
+    return [first, *(site.path for site in parse_locations(location))]
 
 
 def _extract_run_findings(
@@ -549,7 +560,7 @@ def _extract_run_findings(
     extracted: list[dict[str, str]] = []
     if output_type == SAST_SKILL_ID:
         for row in findings_with_fingerprints(report_text, workdir=workdir):
-            paths = [row["location_file"]] if row.get("location_file") else []
+            paths = _finding_paths(row["location_file"], row["location"])
             scope = classify_finding_scope(paths, changed_files, explicit_scope=scope_by_id.get(row["id"]))
             extracted.append(
                 {
@@ -563,7 +574,7 @@ def _extract_run_findings(
             row_ids.add(row["id"])
     elif output_type == SECRET_SKILL_ID:
         for row in secret_report.findings_with_fingerprints(report_text, workdir=workdir):
-            paths = [row["location_file"]] if row.get("location_file") else []
+            paths = _finding_paths(row["location_file"], row["location"])
             scope = classify_finding_scope(paths, changed_files, explicit_scope=scope_by_id.get(row["id"]))
             extracted.append(
                 {
@@ -594,7 +605,11 @@ def _extract_run_findings(
         if not m:
             continue
         loc_m = _LOCATION_FIELD_RE.search(body)
-        paths = [loc_m.group(1).strip()] if loc_m else []
+        paths = []
+        if loc_m:
+            cell = " ".join(loc_m.group("cell").split())
+            # Prose may follow the sites, so prefer the backticked parts.
+            paths = _finding_paths(loc_m.group("first").strip(), ", ".join(_CODE_SPAN_RE.findall(cell)) or cell)
         fid = (m.group("id") or "").strip()
         # A heading without an id may repeat a row, so it counts only when
         # the report has no rows.

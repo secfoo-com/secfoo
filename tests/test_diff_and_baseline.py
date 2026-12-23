@@ -452,6 +452,51 @@ def test_model_scope_tag_cannot_downgrade_a_finding_in_a_changed_file():
     assert classify_finding_scope(["app/b.py"], None, explicit_scope="context") == "changed"
 
 
+@pytest.mark.parametrize(
+    ("skill_id", "row"),
+    [
+        ("sast", "| F1 | SQLi | High | CWE-89 | A03:2021 | n/a | {location} | Confirmed |"),
+        ("secret-scanning", "| S1 | API token | {location} | code | Looks live | High |"),
+        ("prompt-review", "### [High] Missing check\n- **Location:** {location} (both callers)"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("location", "scope"),
+    [
+        ("`app/b.py:4`, `app/a.py:9`", "changed"),
+        ("`app/a.py:9`, `app/b.py:4`", "changed"),
+        ("`app/b.py:4`, `app/c.py:9`", "context"),
+        ("`app/b.py:4`", "context"),
+    ],
+)
+def test_scope_considers_every_location_of_a_finding(skill_id, row, location, scope):
+    from secfoo.runner import _extract_run_findings
+
+    report = f"## Findings Register\n\n{row.format(location=location)}\n"
+    findings = _extract_run_findings(
+        output_type=skill_id,
+        skill_id=skill_id,
+        report_text=report,
+        workdir=None,
+        changed_files=["app/a.py"],
+    )
+    assert [finding["scope"] for finding in findings] == [scope]
+
+
+@pytest.mark.parametrize("location", [":app/a.py:4", "\\:app/a.py:4"])
+def test_finding_without_a_readable_path_stays_in_scope(location):
+    from secfoo.runner import _extract_run_findings
+
+    findings = _extract_run_findings(
+        output_type="prompt-review",
+        skill_id="prompt-review",
+        report_text=f"### [High] Missing check\n- **Location:** {location}\n",
+        workdir=None,
+        changed_files=["app/a.py"],
+    )
+    assert [finding["scope"] for finding in findings] == ["changed"]
+
+
 @pytest.mark.parametrize("version", ["abc", [1], {"v": 1}])
 def test_load_baseline_rejects_non_integer_version(tmp_path, version):
     path = tmp_path / "baseline.json"
