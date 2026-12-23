@@ -6,7 +6,7 @@ One hook system works across Copilot CLI, VS Code agent mode, and the Copilot cl
 |---|---|---|
 | `commit-guard` | `preToolUse` | Returns `permissionDecision: "deny"` when findings exceed threshold (`timeoutSec` set above recipe budget because 30s default fails open). |
 | `secret-on-edit` | `postToolUse` | Non-blocking secret scan; returns `additionalContext` when findings are ready. |
-| `pr-security-review` | `agentStop` | Returns `decision: "block"` with findings, loop-guarded. |
+| `pr-security-review` | `preToolUse` | On `git push` / `gh pr create`, scans the outgoing changes (`@{upstream}...HEAD`, falling back to the remote default branch) and returns `permissionDecision: "deny"` when findings exceed the threshold. |
 
 ## Setup
 

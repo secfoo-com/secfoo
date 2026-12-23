@@ -8,7 +8,7 @@
 |---|---|---|
 | `commit-guard` | `beforeShellExecution` | Denies `git commit` / `git push` / `gh pr create` with `permission: "deny"` + `user_message` + `agent_message`. |
 | `secret-on-edit` | `afterFileEdit` | Non-blocking secret check on edited files. |
-| `pr-security-review` | `stop` (`status == "completed"`) | Sends `[secfoo]` `followup_message` with findings; capped with `loop_limit: 2`. |
+| `pr-security-review` | `beforeShellExecution` | On `git push` / `gh pr create`, scans the outgoing changes (`@{upstream}...HEAD`, falling back to the remote default branch) and denies with `permission: "deny"` when findings exceed the threshold. |
 
 ## Setup
 

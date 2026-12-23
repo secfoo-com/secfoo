@@ -10,7 +10,7 @@ Secfoo integrates with Claude Code across five hook lifecycle events and three s
 |---|---|---|
 | `commit-guard` | `PreToolUse` (`Bash`) | Denies `git commit` / `git push` / `gh pr create` when findings at or above `--fail-on` exist (`permissionDecision: "deny"`). Backgrounds cleanly if over budget. |
 | `secret-on-edit` | `PostToolUse` (`Write\|Edit`) | Non-blocking secret scan on edited files (`async: true` in both the plugin `hooks.json` and `secfoo automations enable --host claude`). |
-| `pr-security-review` | `PreToolUse` (`Bash`) | Runs quick SAST and reachability checks on changed files before `gh pr create` or `git push`; denies if findings exceed threshold. |
+| `pr-security-review` | `PreToolUse` (`Bash`) | Scans outgoing changed files (`@{upstream}...HEAD`, falling back to `origin/main` or `origin/master`) on `git push` / `gh pr create`; blocks when findings exceed `--fail-on`. |
 
 ### Enable / disable by scope
 

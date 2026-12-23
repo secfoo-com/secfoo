@@ -766,11 +766,13 @@ def execute_hook(
         cwd = event.workspace_roots[0] if event.workspace_roots else "."
         if event.event == "pre_shell":
             cwd = recipe.resolve_shell_cwd(event.command, base_cwd=cwd)
-        changed = (
-            _files_for_staged_scope(cwd, event.command)
-            if recipe.scope == "staged"
-            else list(event.edited_paths)
-        )
+        if recipe.scope == "staged":
+            changed = _files_for_staged_scope(cwd, event.command)
+        elif event.event == "pre_shell" and not event.edited_paths:
+            # A shell event carries no edited paths: scan what the push or PR sends (#345).
+            changed = _push_diff_files(cwd)
+        else:
+            changed = list(event.edited_paths)
         diff_hash = _compute_diff_hash(cwd, changed, event.command, scope=recipe.scope)
         active_dedup_dir = _default_dedup_dir() if dedup_dir is None else dedup_dir
         session_ref = event.session_id or "default"

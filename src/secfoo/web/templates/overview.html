@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import findings_badges, info_tip %}
+{% from "_macros.html" import findings_badges, info_tip, pager, view_all, widget_heading %}
 {% block title %}secfoo — Dashboard{% endblock %}
 {% block content %}
 {% from "_icons.html" import icon %}
@@ -113,7 +113,7 @@
   </div>
 </div>
 
-<h2 class="u-mt-10" id="top-findings">Top findings across the program</h2>
+<h2 class="u-mt-10" id="top-findings">{{ widget_heading("Top findings across the program", top_findings_total) }}</h2>
 <p class="ds-body u-color-text-muted u-max-w-44rem">
   The highest-severity items across every activity — SAST, SCA, third-party vendor assessments,
   secret scanning, past-due architecture exceptions, and unmitigated threat-model gaps — not just this activity's own coverage.
@@ -121,7 +121,7 @@
   in a report can appear here as Critical.
 </p>
 {% if top_findings %}
-<div class="table-wrap widget-scroll u-mt-4" data-scroll-rows="10">
+<div class="table-wrap u-mt-4">
   <table class="table">
     <thead><tr><th>Severity</th><th>Source</th><th>Finding</th><th>Project</th><th>Detail</th></tr></thead>
     <tbody>
@@ -137,6 +137,7 @@
     </tbody>
   </table>
 </div>
+{{ view_all(top_findings | length, top_findings_total, "/top-findings", "View all findings") }}
 {% else %}
 <div class="alert alert--info u-mt-4">
   <div>No Critical/High findings across any activity right now.</div>
@@ -164,14 +165,14 @@
     {% endfor %}
   </div>
 
-  <div class="card card--wide has-info">
+  <div class="card card--wide has-info" id="activity-coverage">
     {% call info_tip("Activity coverage") %}
     <p>How many applications have at least one successful run of each activity.</p>
     <p>The total is every application in this store, including ones that have never been scanned with that activity.</p>
     {% endcall %}
-    <h4 class="card__title">Activity coverage</h4>
+    <h4 class="card__title">{{ widget_heading("Activity coverage", skill_coverage_page.total) }}</h4>
     <p class="card__body u-mb-4">Projects with at least one successful run of each activity.</p>
-    <div class="coverage-grid widget-scroll" data-scroll-rows="10">
+    <div class="coverage-grid">
     {% for skill in skill_coverage %}
     <a class="coverage-item" href="/activities/{{ skill.id }}">
       <div class="u-d-flex u-justify-space-between u-mb-1">
@@ -184,6 +185,7 @@
     </a>
     {% endfor %}
     </div>
+    {{ pager(skill_coverage_page) }}
   </div>
 
   <div class="card has-info">
@@ -207,13 +209,12 @@
     <div class="u-d-flex u-justify-space-between u-items-center u-gap-3 u-flex-wrap u-mb-3">
       <h4 class="card__title u-m-0">{{ 'AI spend by model' if spend_by == 'model' else 'AI spend by agent' }}</h4>
       <nav class="segmented" aria-label="Group AI spend">
-        <a class="segmented__option" href="/?spend=agent" aria-selected="{{ 'true' if spend_by == 'agent' else 'false' }}">By agent</a>
-        <a class="segmented__option" href="/?spend=model" aria-selected="{{ 'true' if spend_by == 'model' else 'false' }}">By model</a>
+        <a class="segmented__option" href="{{ spend_agent_url }}" aria-selected="{{ 'true' if spend_by == 'agent' else 'false' }}">By agent</a>
+        <a class="segmented__option" href="{{ spend_model_url }}" aria-selected="{{ 'true' if spend_by == 'model' else 'false' }}">By model</a>
       </nav>
     </div>
     {% if spend_by == 'model' %}
     {% if cost_by_model %}
-    <div class="widget-scroll" data-scroll-rows="10">
     <table class="table">
       <thead><tr><th>Model</th><th>Runs</th><th>Tokens</th><th>Cost</th></tr></thead>
       <tbody>
@@ -229,31 +230,27 @@
         {% endfor %}
       </tbody>
     </table>
-    </div>
     {% else %}
     <p class="card__body">No runs yet.</p>
     {% endif %}
     {% elif cost_by_agent %}
-    <div class="widget-scroll" data-scroll-rows="10">
     <table class="table">
       <thead><tr><th>Agent</th><th>Runs</th><th>Tokens</th><th>Cost</th></tr></thead>
       <tbody>
         {% for row in cost_by_agent %}
         {% set metered = row.label in cost_reporting_agents %}
         {% set priced = row.unpriced_runs < row.runs %}
+        {# A priced run can still have no token counts (e.g. cost-only agents), so don't add None. #}
+        {% set tokens_known = row.input_tokens is not none or row.output_tokens is not none %}
         <tr>
-          <td>{{ row.label }}<br>{% if metered %}<span class="badge badge--neutral">Metered</span>{% else %}<span class="badge badge--teal">Subscription</span>{% endif %}</td>
+          <td>{% if row.is_other %}{{ row.label }}{% else %}{{ row.label }}<br>{% if metered %}<span class="badge badge--neutral">Metered</span>{% else %}<span class="badge badge--teal">Subscription</span>{% endif %}{% endif %}</td>
           <td>{{ row.runs }}</td>
-          {% set priced = row.unpriced_runs < row.runs %}
-          {# A priced run can still have no token counts (e.g. cost-only agents), so don't add None. #}
-          {% set tokens_known = row.input_tokens is not none or row.output_tokens is not none %}
           <td>{{ (((row.input_tokens or 0) + (row.output_tokens or 0)) | fmt_tokens) if tokens_known else '-' }}</td>
           <td>{{ (row.cost_usd | fmt_cost) if priced else '-' }}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
-    </div>
     <p class="ds-caption u-mt-3">Subscription agents run on your own plan and don't report their cost to secfoo.</p>
     {% else %}
     <p class="card__body">No runs yet.</p>
@@ -261,9 +258,9 @@
   </div>
 
   <div class="card card--wide">
-    <h4 class="card__title">Recent runs</h4>
+    <h4 class="card__title">{{ widget_heading("Recent runs", run_count) }}</h4>
     {% if recent_runs %}
-    <ul class="feed widget-scroll" data-scroll-rows="10">
+    <ul class="feed">
       {% for r in recent_runs %}
       {% set blocked = r.status in ('binary_not_found', 'failed', 'timeout') %}
       <li>
@@ -279,17 +276,18 @@
       </li>
       {% endfor %}
     </ul>
+    {{ view_all(recent_runs | length, run_count, "/runs", "View all runs") }}
     {% else %}
     <p class="card__body">No runs yet. Start one from <a href="/assessments/new">New assessment</a>.</p>
     {% endif %}
   </div>
 
-  <div class="card card--full">
+  <div class="card card--full" id="agents">
     <div class="u-d-flex u-justify-space-between u-items-baseline u-gap-3">
-      <h4 class="card__title">Agents</h4>
+      <h4 class="card__title">{{ widget_heading("Agents", agents_page.total) }}</h4>
       <a class="ds-caption" href="/agents">All agents &rarr;</a>
     </div>
-    <ul class="agent-list widget-scroll" data-scroll-rows="10">
+    <ul class="agent-list">
       {% for a in agents %}
       <li class="agent-list__item">
         <span>{{ a.label }} <span class="agent-card__id">{{ a.id }}</span></span>
@@ -299,12 +297,13 @@
       </li>
       {% endfor %}
     </ul>
+    {{ pager(agents_page) }}
   </div>
 </div>
 
-<h2 class="u-mt-12">Recent assessments</h2>
+<h2 class="u-mt-12">{{ widget_heading("Recent assessments", assessment_count) }}</h2>
 {% if assessments %}
-<div class="table-wrap widget-scroll" data-scroll-rows="10">
+<div class="table-wrap">
   <table class="table">
     <thead><tr><th>Project</th><th>Type</th><th>Status</th><th>Findings</th><th>Reviewed</th></tr></thead>
     <tbody>
@@ -320,6 +319,7 @@
     </tbody>
   </table>
 </div>
+{{ view_all(assessments | length, assessment_count, "/assessments", "View all assessments") }}
 {% else %}
 <div class="alert alert--info">
   <div>No assessments yet. Run <code>secfoo assessment create --type internal</code>, or use the "New Assessment" button on the <a href="/assessments">Assessments</a> page.</div>
