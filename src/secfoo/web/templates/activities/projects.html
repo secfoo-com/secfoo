@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_macros.html" import findings_badges, pager %}
+{% block title %}{{ skill.nav_label }} projects — secfoo{% endblock %}
+{% block content %}
+<a href="/activities/{{ skill.id }}" class="ds-caption">&larr; Back to {{ skill.nav_label }}</a>
+<span class="ds-overline u-d-block u-mt-4">{{ skill.name }}</span>
+<h1>Projects</h1>
+
+{% if projects %}
+<div class="table-wrap u-mt-6">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Project</th><th>Runs</th><th>Latest</th><th>Status</th>
+        {% if has_verdict_projects %}<th>Boundaries</th>{% endif %}
+        <th>Findings</th><th></th>
+        {% if review_states is not none %}<th>Review status</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in projects %}
+      <tr class="run-row" data-href="/runs/{{ p.latest_run_uuid }}" tabindex="0">
+        <td>
+          {{ p.project_display_name }}
+          <br><span class="ds-caption">{{ p.project_kind }}</span>
+        </td>
+        <td>{{ p.run_count }}</td>
+        <td>{{ p.latest_started_at | fmt_time }}</td>
+        <td><span class="badge {{ p.latest_status | status_badge }}">{{ p.latest_status }}</span></td>
+        {% if has_verdict_projects %}<td>{{ p.boundary_count or "-" }}</td>{% endif %}
+        <td><div class="findings-cell">{{ findings_badges(p) }}</div></td>
+        <td>
+          {% if p.latest_assessment_id %}
+          <a class="btn btn--ghost btn--sm" href="/assessments/{{ p.latest_assessment_id }}">Assessment</a>
+          {% endif %}
+        </td>
+        {% if review_states is not none %}
+        {% set rs = review_states.get(p.project_id) %}
+        <td class="u-ws-nowrap">
+          {% if not p.latest_success_run_uuid %}<span class="badge badge--error">No successful review</span>
+          {% elif rs and rs.state == "boundary_changed" %}<span class="badge badge--warning">Trust boundary changed</span>
+          {% elif rs and rs.state == "stale" %}<span class="badge badge--warning">Stale ({{ rs.days_since_review }}d)</span>
+          {% else %}<span class="badge badge--success">Current</span>{% endif %}
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{{ pager(page) }}
+{% else %}
+<div class="alert alert--info u-mt-6"><div>No project has been scanned with this activity yet.</div></div>
+{% endif %}
+{% endblock %}

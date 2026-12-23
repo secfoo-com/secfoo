@@ -37,6 +37,7 @@ from secfoo.report.markdown import (
     parse_report,
     strip_preamble,
 )
+from secfoo.report.markdown import section as report_section
 from secfoo.report.responsible_ai import SKILL_ID as RESPONSIBLE_AI_SKILL_ID
 from secfoo.report.responsible_ai import parse_responsible_ai_report
 from secfoo.report.sast import SKILL_ID as SAST_SKILL_ID
@@ -459,6 +460,15 @@ def update_generic_findings(
         )
 
 
+# The report section each of the STRUCTURED_FINDINGS_SKILLS lists its findings in. The output contracts
+# require it even when there is nothing to report.
+_REGISTER_SECTIONS = {
+    SAST_SKILL_ID: "Findings Register",
+    SCA_SKILL_ID: "Risk Register",
+    SECRET_SKILL_ID: "Findings Register",
+}
+
+
 def update_structured_findings(
     repo: RunRepository,
     *,
@@ -481,6 +491,11 @@ def update_structured_findings(
     passes "sast" here, with close_stale=False -- its report covers only
     what that custom review looked at, so it must never close findings
     the built-in scan recorded."""
+    register = _REGISTER_SECTIONS.get(skill_id)
+    if register and not report_section(report_text, register).strip():
+        # A report that never got to its register says nothing about the open
+        # findings (update_generic_findings has the same rule).
+        close_stale = False
     if skill_id == SAST_SKILL_ID:
         update_sast_findings(
             repo, project_id=project_id, run_id=run_id, report_text=report_text, workdir=workdir, stack=stack,
