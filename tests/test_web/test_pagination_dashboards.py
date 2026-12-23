@@ -177,6 +177,58 @@ def test_generic_register_is_paged_and_filtered_in_sql(env):
     assert count_rows(underscore.text) == 0
 
 
+def test_generic_activity_by_project_table_pages_at_ten(env):
+    """The shared By project table is capped at 10 rows on custom-skill pages."""
+    _write_custom_skill(env["home"], CUSTOM_SKILL_ID)
+    with RunRepository() as repo:
+        for i in range(13):
+            pid = repo.upsert_project(
+                f"https://github.com/acme/proj-{i:02d}", f"acme/proj-{i:02d}", "github"
+            )
+            run_uuid = repo.create_run(
+                project_id=pid, skill_id=CUSTOM_SKILL_ID, skill_name="Api Hygiene",
+                agent_id="claude", confluence_urls=[],
+            )
+            repo.complete_run(
+                run_uuid, status="success", exit_code=0, duration_seconds=1.0,
+                report_path=None, prompt_path=None, stderr_excerpt=None,
+            )
+    client = TestClient(create_app())
+    url = f"/activities/{CUSTOM_SKILL_ID}"
+
+    first = client.get(url)
+    assert first.status_code == 200
+    assert "data-scroll-rows" not in first.text
+    by_project = first.text[first.text.index('id="by-project"'):]
+    assert "(13)" in by_project
+    assert by_project.count('class="run-row"') == PAGE_SIZE
+    assert "Showing 1&ndash;10 of 13" in by_project
+    assert "projects_page=2#by-project" in by_project
+    names_1 = set(re.findall(r"acme/proj-\d{2}", by_project))
+    assert len(names_1) == 10
+
+    second = client.get(url, params={"projects_page": "2"})
+    assert second.status_code == 200
+    by_project_2 = second.text[second.text.index('id="by-project"'):]
+    assert by_project_2.count('class="run-row"') == 3
+    assert "Showing 11&ndash;13 of 13" in by_project_2
+    names_2 = set(re.findall(r"acme/proj-\d{2}", by_project_2))
+    assert len(names_2) == 3
+    assert names_1.isdisjoint(names_2)
+
+    clamped = client.get(url, params={"projects_page": "99"})
+    assert clamped.status_code == 200
+    by_project_clamped = clamped.text[clamped.text.index('id="by-project"'):]
+    assert "Showing 11&ndash;13 of 13" in by_project_clamped
+    assert set(re.findall(r"acme/proj-\d{2}", by_project_clamped)) == names_2
+
+    # Another widget's page parameter leaves the By project table on page one.
+    findings_paged = client.get(url, params={"findings_page": "2"})
+    by_project_other = findings_paged.text[findings_paged.text.index('id="by-project"'):]
+    assert by_project_other.count('class="run-row"') == PAGE_SIZE
+    assert "Showing 1&ndash;10 of 13" in by_project_other
+
+
 def test_rai_dashboard_pager_reads_its_named_query_params():
     """A shared partial has many pagers; each must read its *own* parameter."""
     dash = responsible_ai_dashboard.ResponsibleAiDashboard()
