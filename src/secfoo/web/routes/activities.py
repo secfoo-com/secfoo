@@ -552,7 +552,11 @@ def sast_finding_review(
 
 @router.get("/activities/{skill_id}/vulnerabilities")
 def sca_vulnerabilities_list(
-    request: Request, skill_id: str, project_id: str | None = None, severity: str | None = None
+    request: Request,
+    skill_id: str,
+    project_id: str | None = None,
+    severity: str | None = None,
+    page: str | None = None,
 ):
     """The full SCA vulnerability register, filterable by project -- what
     the program dashboard's "Top vulnerabilities" preview links out to.
@@ -578,13 +582,28 @@ def sca_vulnerabilities_list(
     selected_severity = finding_filters.normalize_severity(severity)
     vulnerabilities = [v for v in vulnerabilities if finding_filters.matches_severity(v.severity, selected_severity)]
 
+    query_params: dict[str, object] = {}
+    if project_id is not None:
+        query_params["project_id"] = project_id
+    if selected_severity:
+        query_params["severity"] = selected_severity
+    page_obj = pagination.paginate(
+        len(vulnerabilities),
+        page,
+        base_url=f"/activities/{skill_id}/vulnerabilities",
+        query_params=query_params,
+    )
+    page_vulnerabilities = vulnerabilities[page_obj.offset : page_obj.offset + page_obj.limit]
+    page_obj = page_obj.with_items(page_vulnerabilities)
+
     return templates.TemplateResponse(
         request,
         "activities/sca_vulnerabilities_list.html",
         {
             "skill_id": skill_id,
             "projects": projects,
-            "vulnerabilities": vulnerabilities,
+            "vulnerabilities": page_vulnerabilities,
+            "page": page_obj,
             "selected_project_id": project_id,
             "severity_options": finding_filters.SEVERITY_OPTIONS,
             "selected_severity": selected_severity,
