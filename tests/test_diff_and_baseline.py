@@ -4,6 +4,7 @@ and findings baselines (--baseline, baseline write/check, SARIF, JSONL, dashboar
 from __future__ import annotations
 
 import json
+import locale
 import subprocess
 from datetime import date, timedelta
 from pathlib import Path
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft7Validator, FormatChecker
 from typer.testing import CliRunner
 
+from secfoo.agents.api import _git_changed_files
 from secfoo.agents.base import AgentResult
 from secfoo.cli import EXIT_GATE_FAILED, app
 from secfoo.report.baseline import (
@@ -145,6 +147,29 @@ def test_resolve_changed_since_is_relative_to_a_subdirectory_target(tmp_path):
     (repo / "app" / "new.py").write_text("untracked\n", encoding="utf-8")
 
     assert resolve_changed_since(repo / "app", "main") == ["a.py", "new.py"]
+
+
+@pytest.fixture
+def ascii_locale():
+    """A locale whose encoding is not UTF-8, like the Windows default."""
+    previous = locale.setlocale(locale.LC_CTYPE)
+    locale.setlocale(locale.LC_CTYPE, "C")
+    yield
+    locale.setlocale(locale.LC_CTYPE, previous)
+
+
+def test_resolve_changed_since_reads_git_paths_as_utf8(tmp_path, ascii_locale):
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    _git(repo, "checkout", "-b", "feat")
+    (repo / "app" / "café.py").write_text("x = 1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "add a file with a non-ASCII name")
+    (repo / "app" / "naïve.py").write_text("y = 1\n", encoding="utf-8")
+
+    expected = ["app/café.py", "app/naïve.py"]
+    assert resolve_changed_since(repo, "main") == expected
+    assert _git_changed_files(repo, "main") == (expected, [])
 
 
 def test_load_changed_files_and_render_prompt(tmp_path):
