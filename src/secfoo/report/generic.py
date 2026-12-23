@@ -17,6 +17,7 @@ from secfoo.report.markdown import (
     example_finding_ids,
     parse_report,
     prose_source,
+    table_rows,
 )
 from secfoo.report.markdown import section as _extract_section
 from secfoo.report.severity import extract_overall_risk_rating
@@ -103,13 +104,13 @@ def _extract_register_rows(report_markdown: str) -> list[dict[str, str]]:
     if not reg_section.strip():
         return []
     rows: list[dict[str, str]] = []
-    for match in _REGISTER_5COL_RE.finditer(reg_section):
-        d = {k: _clean_cell(v) for k, v in match.groupdict().items()}
+    for row in table_rows(_REGISTER_5COL_RE, reg_section):
+        d = {k: _clean_cell(v) for k, v in row.items()}
         rows.append(d)
     if rows:
         return rows
-    for match in _REGISTER_4COL_RE.finditer(reg_section):
-        d = {k: _clean_cell(v) for k, v in match.groupdict().items()}
+    for row in table_rows(_REGISTER_4COL_RE, reg_section):
+        d = {k: _clean_cell(v) for k, v in row.items()}
         d["cwe"] = ""
         rows.append(d)
     return rows
