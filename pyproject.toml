@@ -64,6 +64,11 @@ dependencies = [
   "pypdf>=7.1.1",
   "python-docx>=1.2.0",
   "python-pptx>=1.0.2",
+  # Pulled in by python-pptx, which reads uploaded .pptx documents. 13.0.0
+  # fixes heap overflows and DoS bugs that 12.x has in image decoding,
+  # reachable from Image.open (CVE-2026-96778, CVE-2026-128066/128067,
+  # GHSA-78g4-xqwv-q3g8). 13.x needs Python 3.11+, so 3.10 keeps 12.x.
+  "pillow>=13.0.0; python_version >= '3.11'",
   "langgraph>=1.2.24",
   "litellm>=1.110.2",
   # MCP client for the `api` agent's tool loop (agents/mcp_tools.py, #123).
