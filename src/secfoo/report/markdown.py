@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 from html import unescape
@@ -351,6 +352,23 @@ def prose_source(report: str) -> str:
     """Blank examples without changing source offsets or re-parsing sections."""
     report = parse_report(report)
     return _blank(report, report.parsed.excluded)
+
+
+# Stands in for an escaped pipe while a row pattern runs. A Unicode
+# noncharacter, so it never appears in real report text.
+_ESCAPED_PIPE = "\ufdd0"
+
+
+def table_rows(pattern: re.Pattern[str], text: str) -> Iterator[dict[str, str]]:
+    """The named groups of each table row `pattern` matches, stripped.
+
+    Row patterns read a cell as `[^|]*`, but a pipe inside a Markdown table
+    cell is written `\\|`. Such a row would have one cell too many and be
+    skipped, or have its columns shifted. Here `\\|` is part of the cell and
+    comes back as a plain `|`.
+    """
+    for match in pattern.finditer(text.replace("\\|", _ESCAPED_PIPE)):
+        yield {key: value.replace(_ESCAPED_PIPE, "|").strip() for key, value in match.groupdict().items()}
 
 
 def text_outside_code(report: str) -> str:

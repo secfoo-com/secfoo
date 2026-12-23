@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 from secfoo.report.markdown import section as _extract_section
+from secfoo.report.markdown import table_rows
 
 _MERMAID_BLOCK_RE = re.compile(r"```mermaid\n(.*?)```", re.DOTALL)
 _DESIGN_VERDICT_RE = re.compile(r"\*\*Design verdict:\*\*\s*([^\n]+)", re.IGNORECASE)
@@ -125,8 +126,8 @@ def extract_verdict_counts(report_markdown: str) -> dict[str, int]:
     """
     section = _extract_section(report_markdown, "Findings Register")
     counts = {"confirmed": 0, "conditional": 0, "latent": 0}
-    for match in _FINDINGS_REGISTER_ROW_RE.finditer(section):
-        verdict = match.group("verdict").strip().lower()
+    for row in table_rows(_FINDINGS_REGISTER_ROW_RE, section):
+        verdict = row["verdict"].lower()
         if verdict in counts:
             counts[verdict] += 1
     return counts
@@ -138,11 +139,7 @@ def extract_root_causes(report_markdown: str) -> list[str]:
     (Authentication, Authorization, Secrets Management, ...).
     """
     section = _extract_section(report_markdown, "Findings Register")
-    return [
-        match.group("category").strip()
-        for match in _FINDINGS_REGISTER_ROW_RE.finditer(section)
-        if match.group("category").strip()
-    ]
+    return [row["category"] for row in table_rows(_FINDINGS_REGISTER_ROW_RE, section) if row["category"]]
 
 
 def extract_standards_deviated(report_markdown: str) -> list[str]:
@@ -152,8 +149,8 @@ def extract_standards_deviated(report_markdown: str) -> list[str]:
     """
     section = _extract_section(report_markdown, "Findings Register")
     values = []
-    for match in _FINDINGS_REGISTER_ROW_RE.finditer(section):
-        standard = match.group("standard").strip()
+    for row in table_rows(_FINDINGS_REGISTER_ROW_RE, section):
+        standard = row["standard"]
         if standard.lower() not in _EXCLUDED_STANDARD_VALUES:
             values.append(standard)
     return values
@@ -168,10 +165,9 @@ def extract_ccm_conformance(report_markdown: str) -> dict[str, str]:
     """
     section = _extract_section(report_markdown, "CCM Domain Conformance")
     result: dict[str, str] = {}
-    for match in _CCM_ROW_RE.finditer(section):
-        code = match.group("code").strip()
-        if code in _CCM_CODES:
-            result[code] = match.group("conformance").strip()
+    for row in table_rows(_CCM_ROW_RE, section):
+        if row["code"] in _CCM_CODES:
+            result[row["code"]] = row["conformance"]
     return result
 
 
@@ -200,10 +196,7 @@ def extract_threat_register_rows(report_markdown: str) -> list[dict[str, str]]:
     version, simply yield an empty list.
     """
     section = _extract_section(report_markdown, "Threat Register")
-    rows = []
-    for match in _THREAT_REGISTER_ROW_RE.finditer(section):
-        rows.append({key: value.strip() for key, value in match.groupdict().items()})
-    return rows
+    return list(table_rows(_THREAT_REGISTER_ROW_RE, section))
 
 
 def extract_entry_points(report_markdown: str) -> list[dict[str, str]]:
@@ -215,8 +208,8 @@ def extract_entry_points(report_markdown: str) -> list[dict[str, str]]:
     if not section:
         return []
     rows: list[dict[str, str]] = []
-    for match in _ENTRY_POINT_ROW_RE.finditer(section):
-        d = {key: value.strip().strip("`").strip() for key, value in match.groupdict().items()}
+    for row in table_rows(_ENTRY_POINT_ROW_RE, section):
+        d = {key: value.strip("`").strip() for key, value in row.items()}
         rows.append(d)
     return rows
 
@@ -227,8 +220,8 @@ def extract_trust_boundaries(report_markdown: str) -> dict[str, dict[str, str]]:
     if not section:
         return {}
     result: dict[str, dict[str, str]] = {}
-    for match in _TRUST_BOUNDARY_ROW_RE.finditer(section):
-        d = {key: value.strip().strip("`").strip() for key, value in match.groupdict().items()}
+    for row in table_rows(_TRUST_BOUNDARY_ROW_RE, section):
+        d = {key: value.strip("`").strip() for key, value in row.items()}
         result[d["id"]] = d
     return result
 
@@ -257,8 +250,8 @@ def extract_assumption_validity_counts(report_markdown: str) -> dict[str, int]:
     """Holds/Falsified/Unverified counts from the Assumptions table."""
     section = _extract_section(report_markdown, "Assumptions")
     counts = {"holds": 0, "falsified": 0, "unverified": 0}
-    for match in _ASSUMPTION_ROW_RE.finditer(section):
-        validity = match.group("validity").strip().lower()
+    for row in table_rows(_ASSUMPTION_ROW_RE, section):
+        validity = row["validity"].lower()
         if validity in counts:
             counts[validity] += 1
     return counts
@@ -270,9 +263,9 @@ def extract_falsified_assumptions(report_markdown: str) -> list[str]:
     """
     section = _extract_section(report_markdown, "Assumptions")
     return [
-        match.group("assumption").strip()
-        for match in _ASSUMPTION_ROW_RE.finditer(section)
-        if match.group("validity").strip().lower() == "falsified"
+        row["assumption"]
+        for row in table_rows(_ASSUMPTION_ROW_RE, section)
+        if row["validity"].lower() == "falsified"
     ]
 
 
