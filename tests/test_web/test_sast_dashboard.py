@@ -114,6 +114,53 @@ def test_build_top_cwe_counts_excludes_unverified(tmp_path):
 
     dash = sast_dashboard.build(repo)
     assert dash.top_cwe_counts == [("CWE-89", 2), ("CWE-79", 1)]
+    assert (dash.other_cwe_types, dash.other_cwe_findings) == (0, 0)
+
+
+def test_build_exact_ten_cwes_has_no_other_bucket(tmp_path):
+    repo = _repo(tmp_path)
+    project_id = repo.upsert_project("id-1", "P1", "local")
+    run_id = _seed_run(repo, project_id)
+    for n in range(1, 11):
+        _seed_finding(repo, project_id=project_id, run_id=run_id, fingerprint=f"fp-{n}", cwe=f"CWE-{n}")
+
+    dash = sast_dashboard.build(repo)
+    assert len(dash.top_cwe_counts) == 10
+    assert (dash.other_cwe_types, dash.other_cwe_findings) == (0, 0)
+    repo.close()
+
+
+def test_build_caps_top_cwes_at_ten_and_groups_the_rest(tmp_path):
+    repo = _repo(tmp_path)
+    project_id = repo.upsert_project("id-1", "P1", "local")
+    run_id = _seed_run(repo, project_id)
+    # Ten CWEs with three findings each, then three tail CWEs with 2, 1, 1 findings
+    # so other_cwe_types (3) and other_cwe_findings (4) are distinct.
+    cwes = (
+        [f"CWE-{n}" for n in range(1, 11) for _ in range(3)]
+        + ["CWE-901", "CWE-901", "CWE-902", "CWE-903"]
+    )
+    for i, cwe in enumerate(cwes):
+        _seed_finding(repo, project_id=project_id, run_id=run_id, fingerprint=f"fp-{i}", cwe=cwe)
+
+    dash = sast_dashboard.build(repo)
+    assert len(dash.top_cwe_counts) == 10
+    assert {cwe for cwe, _ in dash.top_cwe_counts} == {f"CWE-{n}" for n in range(1, 11)}
+    assert (dash.other_cwe_types, dash.other_cwe_findings) == (3, 4)
+    repo.close()
+
+
+def test_build_caps_top_findings_at_the_ten_highest_cvss(tmp_path):
+    repo = _repo(tmp_path)
+    project_id = repo.upsert_project("id-1", "P1", "local")
+    run_id = _seed_run(repo, project_id)
+    for i in range(12):
+        _seed_finding(repo, project_id=project_id, run_id=run_id, fingerprint=f"fp-{i:02d}", cvss_score=9.9 - i * 0.1)
+
+    dash = sast_dashboard.build(repo)
+    assert len(dash.open_findings) == 12
+    assert [f.fingerprint for f in dash.top_findings] == [f"fp-{i:02d}" for i in range(10)]
+    repo.close()
 
 
 def test_build_open_findings_by_key_matches_the_list(tmp_path):

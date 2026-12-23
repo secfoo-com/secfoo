@@ -293,6 +293,7 @@ def activity_detail(
         context["sast_cvss_gradient"] = _donut_gradient(sast_dash.cvss_band_counts, _SAST_CVSS_COLORS)
     if secret_dash is not None:
         context["secret_severity_gradient"] = _donut_gradient(secret_dash.severity_counts, _SCA_SEVERITY_COLORS)
+    if sast_dash is not None or secret_dash is not None:
         by_project_page = pagination.paginate(
             len(projects),
             projects_page,
