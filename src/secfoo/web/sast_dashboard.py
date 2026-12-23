@@ -18,8 +18,11 @@ from secfoo.report.sast import (
 )
 from secfoo.storage.models import SastFindingRecord
 from secfoo.storage.repository import RunRepository
+from secfoo.web.pagination import PAGE_SIZE
 
 _CVSS_BANDS = ("critical", "high", "medium", "low", "none")
+TOP_CWE_LIMIT = PAGE_SIZE
+TOP_FINDINGS_LIMIT = PAGE_SIZE
 
 
 @dataclass
@@ -27,7 +30,11 @@ class SastDashboard:
     funnel: dict[str, int] = field(default_factory=dict)
     cvss_band_counts: dict[str, int] = field(default_factory=dict)
     top_cwe_counts: list[tuple[str, int]] = field(default_factory=list)
+    # CWEs past the top TOP_CWE_LIMIT, folded into one "Other CWEs" row.
+    other_cwe_types: int = 0
+    other_cwe_findings: int = 0
     open_findings: list[SastFindingRecord] = field(default_factory=list)
+    top_findings: list[SastFindingRecord] = field(default_factory=list)
     closed_findings: list[SastFindingRecord] = field(default_factory=list)
     open_findings_by_key: dict[str, SastFindingRecord] = field(default_factory=dict)
 
@@ -52,6 +59,8 @@ def build(repo: RunRepository) -> SastDashboard:
     dash.open_findings = repo.list_sast_findings(status="open")
     dash.closed_findings = repo.list_sast_findings(status="closed")
     dash.open_findings_by_key = {f.fingerprint: f for f in dash.open_findings}
+    # list_sast_findings orders by CVSS score, highest first.
+    dash.top_findings = dash.open_findings[:TOP_FINDINGS_LIMIT]
 
     band_counter: Counter[str] = Counter()
     cwe_counter: Counter[str] = Counter()
@@ -75,7 +84,11 @@ def build(repo: RunRepository) -> SastDashboard:
             exploitable_count += 1
 
     dash.cvss_band_counts = {band: band_counter.get(band, 0) for band in _CVSS_BANDS}
-    dash.top_cwe_counts = cwe_counter.most_common()
+    ranked_cwes = cwe_counter.most_common()
+    dash.top_cwe_counts = ranked_cwes[:TOP_CWE_LIMIT]
+    other_cwes = ranked_cwes[TOP_CWE_LIMIT:]
+    dash.other_cwe_types = len(other_cwes)
+    dash.other_cwe_findings = sum(count for _, count in other_cwes)
     dash.funnel = {
         "findings": len(dash.open_findings),
         "exploitable": exploitable_count,

@@ -125,6 +125,7 @@ class _State(TypedDict):
     scan_scope: list[str] | None
     messages: list[dict]
     report: str
+    truncated: bool  # the model stopped at its output limit: `report` is only the beginning
     attempts: int
     input_tokens: int
     output_tokens: int
@@ -192,7 +193,8 @@ def _is_excluded(rel: str, patterns: list[str]) -> bool:
 
 def _git(workdir: Path, *args: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # nosec B603 B607 -- fixed git argv, no shell
-        ["git", "-C", str(workdir), *args], capture_output=True, text=True, timeout=timeout, check=False
+        ["git", "-C", str(workdir), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=timeout, check=False,
     )
 
 
@@ -505,6 +507,8 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
             "unpriced": state["unpriced"] or usage.cost_usd is None,
         }
         message = response.choices[0].message
+        if getattr(response.choices[0], "finish_reason", None) == "length":
+            return {**totals, "report": message.content or "", "truncated": True}
         calls = _tool_calls(message) if mode == "open" else []
         if calls:
             assistant = {"role": "assistant", "content": message.content or None, "tool_calls": calls}
@@ -576,6 +580,10 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
         ]}
 
     def next_step(state: _State) -> str:
+        if state["truncated"]:
+            # Not request_fix: reformatting half a report makes it look whole,
+            # and every finding it lost would be closed as fixed.
+            return END
         last = state["messages"][-1] if state["messages"] else {}
         if last.get("role") == "assistant" and last.get("tool_calls"):
             return "tool"
@@ -706,6 +714,7 @@ class ApiAdapter(AgentAdapter):
                 "scan_scope": None,
                 "messages": [],
                 "report": "",
+                "truncated": False,
                 "attempts": 0,
                 "input_tokens": 0,
                 "output_tokens": 0,
@@ -736,6 +745,9 @@ class ApiAdapter(AgentAdapter):
             cost_usd=None if final["unpriced"] else final["cost_usd"],
         )
         report = final["report"]
+        if final["truncated"]:
+            return self._result("failed", started, stdout=report, report=report, usage=usage,
+                                stderr="\n".join([*notes, "The model reached its output limit before the report was finished"]))
         try:
             valid = extract_overall_risk_rating(report) is not None
         except MalformedReportError:

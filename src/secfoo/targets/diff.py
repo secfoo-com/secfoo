@@ -31,6 +31,10 @@ def _run_git(workdir: Path, *args: str) -> subprocess.CompletedProcess[str]:
             ["git", "-C", str(workdir), *args],
             capture_output=True,
             text=True,
+            # Paths come out as UTF-8 with -z; the Windows locale default
+            # (cp1252) would garble non-ASCII names so they match no file.
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
             check=False,
         )
