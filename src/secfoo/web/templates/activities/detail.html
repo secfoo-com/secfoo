@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import findings_badges, empty_state, info_tip, pager, widget_heading %}
+{% from "_macros.html" import findings_badges, empty_state, info_tip, pager, view_all, widget_heading %}
 {% set verdict_projects = projects | selectattr("design_verdict") | list %}
 {% block title %}{{ skill.nav_label }} — secfoo{% endblock %}
 {% block content %}
@@ -108,7 +108,7 @@
       {% if verdict_count > recent_verdicts | length %}Latest {{ recent_verdicts | length }} of {{ verdict_count }} projects{% else %}Latest review per project{% endif %}
     </span>
   </div>
-  <div class="table-wrap widget-scroll u-mt-4" data-scroll-rows="10">
+  <div class="table-wrap u-mt-4">
     <table class="table verdict-table">
       <thead>
         <tr><th>Project</th><th>Verdict</th><th>Why</th><th>Reviewed</th></tr>
@@ -154,11 +154,11 @@
 {% endif %}
 
 {% if diagrams_available and skill.id != "threat-modeling" %}
-<h2 class="u-mt-12">Architecture diagram</h2>
+<h2 class="u-mt-12" id="architecture-diagram">Architecture diagram</h2>
 <p class="ds-body u-color-text-muted u-max-w-44rem">
   Data flow diagram from the selected project's most recent successful review.
 </p>
-{% if diagram_projects | length > 1 %}
+{% if diagram_projects_total > 1 %}
 <form method="get" action="/activities/{{ skill.id }}" class="u-mt-4 u-max-w-20rem">
   <select class="select" name="diagram_project" data-autosubmit>
     {% for p in diagram_projects %}
@@ -166,6 +166,9 @@
     {% endfor %}
   </select>
 </form>
+{% if diagram_projects_page.pages > 1 %}
+<div class="u-mt-3">{{ pager(diagram_projects_page) }}</div>
+{% endif %}
 {% endif %}
 {% if selected_diagram_project %}
 <a href="/runs/{{ selected_diagram_project.latest_run_uuid }}" class="card u-decoration-none u-color-inherit u-d-block u-mt-6 u-max-w-48rem">
@@ -195,17 +198,10 @@
 {% endif %}
 
 <div class="u-d-flex u-justify-space-between u-items-baseline u-gap-3 u-flex-wrap u-mt-12">
-  {% if by_project_page %}
   <h2 class="u-m-0" id="by-project">{{ widget_heading("By project", by_project_total) }}</h2>
-  {% else %}
-  <h2 class="u-m-0" id="by-project">By project</h2>
-  {% if by_project_total > by_project_rows | length %}
-  <span class="ds-caption u-color-text-muted">Latest {{ by_project_rows | length }} of {{ by_project_total }}</span>
-  {% endif %}
-  {% endif %}
 </div>
 {% if by_project_rows %}
-<div class="table-wrap{% if not by_project_page %} widget-scroll{% endif %}"{% if not by_project_page %} data-scroll-rows="10"{% endif %}>
+<div class="table-wrap">
   <table class="table">
     <thead>
       <tr>
@@ -248,6 +244,8 @@
 </div>
 {% if by_project_page %}
 {{ pager(by_project_page) }}
+{% else %}
+{{ view_all(by_project_rows | length, by_project_total, "/activities/" ~ skill.id ~ "/projects", "View all projects") }}
 {% endif %}
 {% else %}
 <div class="alert alert--info">

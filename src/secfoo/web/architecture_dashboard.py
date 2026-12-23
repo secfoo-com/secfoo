@@ -80,11 +80,9 @@ class ArchitectureDashboard:
 
 RECENT_STALE_LIMIT = 5
 
-# The card shows the top of the ranking. The page behind the click shows
-# more, but still only the head of the list — a long tail of one-off
-# citations is not useful here.
+# The card shows the top of the ranking. The standards page behind the
+# click paginates the full ranking.
 STANDARDS_PREVIEW_LIMIT = 5
-STANDARDS_LIST_LIMIT = 15
 
 
 def build(repo: RunRepository) -> ArchitectureDashboard:
@@ -190,7 +188,7 @@ def build(repo: RunRepository) -> ArchitectureDashboard:
     dash.root_causes = root_cause_counter.most_common()
     ranked_standards = standards_counter.most_common()
     dash.standards_total = len(ranked_standards)
-    dash.top_standards = ranked_standards[:STANDARDS_LIST_LIMIT]
+    dash.top_standards = ranked_standards
     dash.top_standards_preview = ranked_standards[:STANDARDS_PREVIEW_LIMIT]
     dash.gate_mix = {
         "approve": gate_counter.get("approve", 0),

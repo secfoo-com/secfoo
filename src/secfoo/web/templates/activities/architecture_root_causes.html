@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pager %}
+{% block title %}Recurring root causes — secfoo{% endblock %}
+{% block content %}
+<a href="/activities/security-architecture-review" class="ds-caption">&larr; Back to Security Architecture</a>
+<span class="ds-overline u-d-block u-mt-4">Security Architecture</span>
+<h1>Top recurring root causes</h1>
+<p class="ds-body u-color-text-muted u-max-w-44rem">
+  The most common root causes cited across architecture reviews, including older ones.
+  {% if root_causes_total %}
+  {{ root_causes_total }} root cause{{ "s" if root_causes_total != 1 else "" }} cited.
+  {% endif %}
+</p>
+
+{% if root_causes %}
+<div class="card u-mt-6">
+  {% for cause, count in root_causes %}
+  <div class="severity-bar">
+    <span class="severity-bar__dot severity-bar__dot--low"></span>
+    <span class="severity-bar__label u-w-12rem">{{ cause }}</span>
+    <div class="severity-bar__track"><div class="severity-bar__fill severity-bar__fill--low" data-bar-width="{{ (count / root_causes_max_count * 100) }}"></div></div>
+    <span class="severity-bar__count">{{ count }}</span>
+  </div>
+  {% endfor %}
+  {{ pager(page) }}
+</div>
+{% else %}
+<div class="alert alert--info u-mt-6"><div>No findings yet to aggregate.</div></div>
+{% endif %}
+{% endblock %}

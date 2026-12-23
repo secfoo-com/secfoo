@@ -150,9 +150,9 @@ def test_dashboard_shows_standard_from_findings_register(client, tmp_path):
     assert "ISO 27001 A.10" in resp.text
 
 
-def test_most_deviated_standards_shows_five_and_links_to_a_capped_list(client, tmp_path):
-    """The card keeps the top five. The page behind the click keeps going,
-    but only through the top fifteen."""
+def test_most_deviated_standards_shows_five_and_links_to_a_paginated_list(client, tmp_path):
+    """The card keeps the top five. The page behind the click paginates the
+    full ranking at ten per page."""
     rows = []
     row_id = 1
     for n in range(1, 19):
@@ -173,13 +173,19 @@ def test_most_deviated_standards_shows_five_and_links_to_a_capped_list(client, t
     card = page[page.index(">Most-deviated standards</h4>"):page.index(">Uncovered CCM domains</h4>")]
     assert "STD 01" in card and "STD 05" in card
     assert "STD 06" not in card
-    assert "View top 15" in card
+    assert "View all 18" in card
 
-    full = client.get("/activities/security-architecture-review/standards")
-    assert full.status_code == 200
-    assert "STD 15" in full.text
-    assert "STD 16" not in full.text
-    assert "Showing the top 15 of 18" in full.text
+    p1 = client.get("/activities/security-architecture-review/standards")
+    assert p1.status_code == 200
+    assert "STD 01" in p1.text and "STD 10" in p1.text
+    assert "STD 11" not in p1.text
+    assert "Showing 1&ndash;10 of 18" in p1.text
+
+    p2 = client.get("/activities/security-architecture-review/standards?page=2")
+    assert p2.status_code == 200
+    assert "STD 11" in p2.text and "STD 18" in p2.text
+    assert "STD 10" not in p2.text
+    assert "Showing 11&ndash;18 of 18" in p2.text
 
 
 def test_dashboard_shows_exceptions_past_expiry(client, tmp_path):

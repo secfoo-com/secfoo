@@ -47,10 +47,9 @@ from secfoo.web.templating import severity_rows, templates
 router = APIRouter()
 
 
-# Design verdicts and the architecture "By project" table show only the
-# newest reviews. Stat cards above them still count every project.
+# Design verdicts show only the newest reviews. Stat cards above them
+# still count every project.
 RECENT_VERDICTS_LIMIT = 5
-BY_PROJECT_RECENT_LIMIT = 6
 
 _GATE_MIX_COLORS = {
     "approve": "var(--color-success)",
@@ -181,6 +180,8 @@ def activity_detail(
     project_id: str | None = None,
     q: str | None = None,
     projects_page: str | None = None,
+    ccm_page: str | None = None,
+    diagram_page: str | None = None,
 ):
     try:
         skill = load_skill(skill_id)
@@ -233,10 +234,26 @@ def activity_detail(
     # a `?diagram_project=` query param (a plain GET <select>, same pattern
     # as the Assessments list filters), defaulting to the first project
     # that actually has a diagram.
-    diagram_projects = [p for p in projects if p.get("diagram_source")]
+    all_diagram_projects = [p for p in projects if p.get("diagram_source")]
     selected_diagram_project = next(
-        (p for p in diagram_projects if p["project_id"] == diagram_project), None
-    ) or (diagram_projects[0] if diagram_projects else None)
+        (p for p in all_diagram_projects if p["project_id"] == diagram_project), None
+    ) or (all_diagram_projects[0] if all_diagram_projects else None)
+    effective_diagram_page: str | int | None = diagram_page
+    if effective_diagram_page is None and selected_diagram_project is not None:
+        selected_idx = all_diagram_projects.index(selected_diagram_project)
+        effective_diagram_page = (selected_idx // pagination.PAGE_SIZE) + 1
+    diagram_projects_page = pagination.paginate(
+        len(all_diagram_projects),
+        effective_diagram_page,
+        base_url=f"/activities/{skill_id}",
+        query_params=request.query_params.multi_items(),
+        param="diagram_page",
+        anchor="architecture-diagram",
+    )
+    diagram_projects = all_diagram_projects[
+        diagram_projects_page.offset : diagram_projects_page.offset + diagram_projects_page.limit
+    ]
+    diagram_projects_page = diagram_projects_page.with_items(diagram_projects)
 
     # Deferred import: secfoo.web.app imports this module's router, so a
     # top-level import here would be circular.
@@ -260,12 +277,14 @@ def activity_detail(
         # activities keep the full list. Review state (stale / boundary
         # changed) is still resolved for every project, so the rows that
         # are shown can be labelled.
-        "by_project_rows": projects[:BY_PROJECT_RECENT_LIMIT] if dash is not None else projects,
+        "by_project_rows": projects[: pagination.PAGE_SIZE],
         "by_project_total": len(projects),
         "by_project_page": None,
         "review_states": {p["project_id"]: p for p in dash.stale_projects} if dash else None,
         "verdict_count": verdict_count,
         "diagram_projects": diagram_projects,
+        "diagram_projects_total": len(all_diagram_projects),
+        "diagram_projects_page": diagram_projects_page,
         "selected_diagram_project": selected_diagram_project,
         "mermaid_available": mermaid_bundle_available(),
         "dash": dash,
@@ -279,6 +298,19 @@ def activity_detail(
     if dash is not None:
         context["gate_mix_gradient"] = _donut_gradient(dash.gate_mix, _GATE_MIX_COLORS)
         context["past_due_sla_days"] = arch_dashboard.PAST_DUE_SLA_DAYS
+        ccm_rows_page = pagination.paginate(
+            len(dash.ccm_rows),
+            ccm_page,
+            base_url=f"/activities/{skill_id}",
+            query_params=request.query_params.multi_items(),
+            param="ccm_page",
+            anchor="ccm-conformance",
+        )
+        ccm_rows = dash.ccm_rows[ccm_rows_page.offset : ccm_rows_page.offset + ccm_rows_page.limit]
+        context["ccm_rows"] = ccm_rows
+        context["ccm_rows_page"] = ccm_rows_page.with_items(ccm_rows)
+        context["root_causes_preview"] = dash.root_causes[: pagination.PAGE_SIZE]
+        context["uncovered_domains_preview"] = dash.uncovered_ccm_domains[: pagination.PAGE_SIZE]
     if tm_dash is not None:
         context["past_due_sla_days"] = tm_dashboard.PAST_DUE_SLA_DAYS
         # One project's STRIDE matrix at a time. The portfolio total above
@@ -367,18 +399,112 @@ def responsible_ai_dimensions(request: Request):
 
 
 @router.get("/activities/security-architecture-review/standards")
-def architecture_standards(request: Request):
-    """The longer most-deviated-standards ranking. Capped, so the page
-    stays a short list rather than every standard ever cited. The
-    dashboard card shows only the top five."""
+def architecture_standards(request: Request, page: str | None = None):
+    """The paginated most-deviated-standards ranking. The dashboard card
+    shows only the top five."""
     with RunRepository() as repo:
         dash = arch_dashboard.build(repo)
+    page_obj = pagination.paginate(
+        len(dash.top_standards),
+        page,
+        base_url="/activities/security-architecture-review/standards",
+    )
+    standards = dash.top_standards[page_obj.offset : page_obj.offset + page_obj.limit]
+    page_obj = page_obj.with_items(standards)
     return templates.TemplateResponse(
         request,
         "activities/architecture_standards.html",
         {
-            "standards": dash.top_standards,
+            "standards": standards,
             "standards_total": dash.standards_total,
+            "standards_max_count": dash.top_standards[0][1] if dash.top_standards else 1,
+            "page": page_obj,
+        },
+    )
+
+
+@router.get("/activities/security-architecture-review/root-causes")
+def architecture_root_causes(request: Request, page: str | None = None):
+    """Full paginated list of recurring root causes across architecture reviews."""
+    with RunRepository() as repo:
+        dash = arch_dashboard.build(repo)
+    page_obj = pagination.paginate(
+        len(dash.root_causes),
+        page,
+        base_url="/activities/security-architecture-review/root-causes",
+    )
+    root_causes = dash.root_causes[page_obj.offset : page_obj.offset + page_obj.limit]
+    page_obj = page_obj.with_items(root_causes)
+    return templates.TemplateResponse(
+        request,
+        "activities/architecture_root_causes.html",
+        {
+            "root_causes": root_causes,
+            "root_causes_total": len(dash.root_causes),
+            "root_causes_max_count": dash.root_causes[0][1] if dash.root_causes else 1,
+            "page": page_obj,
+        },
+    )
+
+
+@router.get("/activities/security-architecture-review/uncovered-domains")
+def architecture_uncovered_domains(request: Request, page: str | None = None):
+    """Full paginated list of uncovered CCM domains."""
+    with RunRepository() as repo:
+        dash = arch_dashboard.build(repo)
+    page_obj = pagination.paginate(
+        len(dash.uncovered_ccm_domains),
+        page,
+        base_url="/activities/security-architecture-review/uncovered-domains",
+    )
+    domains = dash.uncovered_ccm_domains[page_obj.offset : page_obj.offset + page_obj.limit]
+    page_obj = page_obj.with_items(domains)
+    return templates.TemplateResponse(
+        request,
+        "activities/architecture_uncovered_domains.html",
+        {
+            "domains": domains,
+            "domains_total": len(dash.uncovered_ccm_domains),
+            "page": page_obj,
+        },
+    )
+
+
+@router.get("/activities/{skill_id}/projects")
+def activity_projects_list(request: Request, skill_id: str, page: str | None = None):
+    """Full paginated 'By project' table for an activity."""
+    try:
+        skill = load_skill(skill_id)
+    except SkillLoadError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    with RunRepository() as repo:
+        projects = repo.activity_summary_by_project(skill_id)
+        review_states = (
+            {p["project_id"]: p for p in arch_dashboard.build(repo).stale_projects}
+            if skill_id == arch_dashboard.SKILL_ID
+            else None
+        )
+
+    _attach_architecture_signals(projects)
+    verdict_projects = any(p.get("design_verdict") for p in projects)
+    page_obj = pagination.paginate(
+        len(projects),
+        page,
+        base_url=f"/activities/{skill_id}/projects",
+    )
+    rows = projects[page_obj.offset : page_obj.offset + page_obj.limit]
+    page_obj = page_obj.with_items(rows)
+    return templates.TemplateResponse(
+        request,
+        "activities/projects_list.html",
+        {
+            "skill": skill,
+            "projects": rows,
+            "projects_total": len(projects),
+            "page": page_obj,
+            "verdict_projects": verdict_projects,
+            "review_states": review_states,
         },
     )
 
