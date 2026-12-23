@@ -212,3 +212,34 @@ def test_threat_modeling_sub_pages_paginate_at_ten(env, path, marker, labels):
     second = client.get(path, params={"page": "2"})
     assert second.text.count(f"{marker}") == 2
     assert "Showing 11&ndash;12 of 12" in second.text
+
+
+def test_by_project_table_pages_at_ten(env):
+    """The shared By project table keeps its own pager and no scroll box."""
+    with RunRepository() as repo:
+        for i in range(1, 16):
+            _seed_model(env, repo, f"acme/sys-{i:02d}", archetype=f"Archetype {i:02d}")
+    client = TestClient(create_app())
+
+    first = client.get("/activities/threat-modeling")
+    assert first.status_code == 200
+    assert "data-scroll-rows" not in first.text
+    by_project = first.text[first.text.index('id="by-project"'):]
+    assert "(15)" in by_project
+    assert by_project.count('class="run-row"') == PAGE_SIZE
+    assert "Showing 1&ndash;10 of 15" in by_project
+    assert "projects_page=2#by-project" in by_project
+
+    second = client.get("/activities/threat-modeling", params={"projects_page": "2"})
+    assert second.status_code == 200
+    by_project_2 = second.text[second.text.index('id="by-project"'):]
+    assert by_project_2.count('class="run-row"') == 5
+    assert "Showing 11&ndash;15 of 15" in by_project_2
+
+    # The pager keeps the other widgets' page parameters.
+    paged = client.get(
+        "/activities/threat-modeling", params={"tm_stride_page": "2", "projects_page": "1"}
+    )
+    by_project_paged = paged.text[paged.text.index('id="by-project"'):]
+    assert "tm_stride_page=2" in by_project_paged
+    assert "projects_page=2#by-project" in by_project_paged

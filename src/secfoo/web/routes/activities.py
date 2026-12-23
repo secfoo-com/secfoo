@@ -258,10 +258,12 @@ def activity_detail(
         "run_count": sum(p["run_count"] for p in projects),
         "diagrams_available": diagrams_available,
         "recent_verdicts": recent_verdicts,
-        # Architecture only: the table shows the newest projects. Other
-        # activities keep the full list. Review state (stale / boundary
-        # changed) is still resolved for every project, so the rows that
-        # are shown can be labelled.
+        # Architecture only: the table shows the newest six projects with no
+        # pager. Every other activity (threat modeling, SAST, SCA, secret
+        # scanning, Responsible AI, generic) pages the full list below at
+        # PAGE_SIZE rows. Review state (stale / boundary changed) is still
+        # resolved for every project, so the rows that are shown can be
+        # labelled.
         "by_project_rows": projects[:BY_PROJECT_RECENT_LIMIT] if dash is not None else projects,
         "by_project_total": len(projects),
         "by_project_page": None,
@@ -304,6 +306,10 @@ def activity_detail(
         context["sast_cvss_gradient"] = _donut_gradient(sast_dash.cvss_band_counts, _SAST_CVSS_COLORS)
     if secret_dash is not None:
         context["secret_severity_gradient"] = _donut_gradient(secret_dash.severity_counts, _SCA_SEVERITY_COLORS)
+    if dash is None:
+        # Shared "By project" table on every activity page: 10 rows per page
+        # with the common pager, keeping every other widget's query params
+        # and returning to the table via #by-project (#389, #398, #400).
         by_project_page = pagination.paginate(
             len(projects),
             projects_page,
