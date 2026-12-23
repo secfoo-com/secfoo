@@ -95,6 +95,25 @@ def test_build_llm_only_finding_when_no_osv_match(tmp_path, monkeypatch):
     repo.close()
 
 
+def test_build_ignores_advisories_cached_for_a_version_range(tmp_path, monkeypatch):
+    """Older releases asked OSV.dev about ranges and cached the reply, which
+    lists every advisory the package ever had."""
+    _no_op_enrich(monkeypatch)
+    repo = _repo(tmp_path)
+    repo.upsert_osv_lookup(
+        ecosystem="PyPI", package="requests", version=">=2.33.0", vulns=[{"id": "OLD-1"}, {"id": "OLD-2"}],
+    )
+    report = _report(
+        rows="| D1 | requests | >=2.33.0 | Unbounded range | Low | Reachable | n/a |\n",
+        inventory="| requests | >=2.33.0 | Direct | Python | requirements.txt |\n",
+    )
+    _seed(tmp_path, repo, project_name="acme/app", report_text=report)
+
+    dash = sca_dashboard.build(repo)
+    assert [(v.package, v.cve_id, v.is_llm_reported) for v in dash.vulnerabilities] == [("requests", None, True)]
+    repo.close()
+
+
 def test_build_dedupes_same_cve_across_two_projects(tmp_path, monkeypatch):
     _no_op_enrich(monkeypatch)
     repo = _repo(tmp_path)
