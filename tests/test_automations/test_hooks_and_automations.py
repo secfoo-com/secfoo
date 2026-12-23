@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -37,6 +38,74 @@ def test_builtin_recipes_load_and_never_from_repo(tmp_path: Path):
     assert "pr-security-review" in recipes
     assert recipes["commit-guard"].matches_shell("git commit -m 'ok'")
     assert not recipes["commit-guard"].matches_shell("ls -la")
+
+
+def test_cli_enables_and_runs_a_user_recipe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    user_recipes = tmp_path / "automations"
+    user_recipes.mkdir()
+    (user_recipes / "my-guard.toml").write_text(
+        'id = "my-guard"\nskills = ["secret-scanning"]\nevents = ["pre_shell"]\nshell_match = "^git commit"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("secfoo.automations.recipes.DEFAULT_USER_RECIPES_DIR", user_recipes)
+    payload = json.dumps(
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": str(tmp_path)}
+    )
+
+    enabled = runner.invoke(app, ["automations", "enable", "my-guard", "--project-dir", str(tmp_path)])
+    hook = runner.invoke(app, ["hook", "my-guard"], input=payload)
+
+    assert enabled.exit_code == 0, enabled.output
+    assert "secfoo hook my-guard" in (tmp_path / ".claude" / "settings.json").read_text(encoding="utf-8")
+    assert hook.exit_code == 0
+    assert "unknown automation recipe" not in hook.output
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "id = ",
+        "version = 1",
+        'id = "commit-guard"\nversion = "one"',
+        'id = "commit-guard"\nskills = 1',
+        'id = "commit-guard"\nbudget_seconds = inf',
+        'id = "commit-guard"\nbudget_seconds = -1',
+        'id = "commit-guard"\nbudget_seconds = 0',
+        'id = "commit-guard"\nbudget_seconds = 1.5',
+        'id = "commit-guard"\nbudget_seconds = true',
+        'id = "commit-guard"\nblocking = 0',
+        'id = "commit-guard"\nshell_match = "("',
+        'id = "commit-guard"\nshell_match = 1',
+        'id = "commit-guard"\nskills = []',
+        'id = "commit-guard"\nskills = "sast"',
+        'id = "commit-guard"\nskills = ["secret-scaning"]',
+        'id = "commit-guard"\nagent = "claud"',
+        'id = "commit-guard"\nscope = "stagd"',
+        'id = "commit-guard"\nevents = "pre_shell"',
+        'id = "commit-guard"\nevents = ["pre-shell"]',
+        'id = "commit-guard"\nfail_on = "medum"',
+        pytest.param("id = " + "[" * 5000, id="deep-nesting"),
+    ],
+)
+def test_broken_user_recipe_does_not_disable_the_others(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, text: str
+) -> None:
+    (tmp_path / "commit-guard.toml").write_text(text, encoding="utf-8")
+
+    recipes = load_recipes(user_dir=tmp_path)
+
+    assert recipes == load_recipes(user_dir=None)
+    assert "commit-guard.toml" in caplog.text
+
+
+def test_user_copy_of_a_builtin_keeps_the_keys_it_leaves_out(tmp_path: Path) -> None:
+    path = tmp_path / "commit-guard.toml"
+    path.write_text('id = "commit-guard"\nfail_on = "MEDIUM"', encoding="utf-8")
+    builtin = load_recipes(user_dir=None)["commit-guard"]
+
+    recipe = load_recipes(user_dir=tmp_path)["commit-guard"]
+
+    assert recipe == replace(builtin, fail_on="medium", source_path=path)
 
 
 @pytest.mark.parametrize(
@@ -150,16 +219,16 @@ def test_host_mismatch_recursion_loop_dedup_nonblocking_budget_and_fail_open(tmp
     )
     assert len(calls) == 1
 
-    # 5. Non-blocking budget expiry: returns immediately (<0.3s) and spawns detached background scan
+    # 5. Non-blocking budget expiry: returns once the 1s budget is over and spawns detached background scan
     user_recipes = tmp_path / "user-recipes"
     user_recipes.mkdir()
     (user_recipes / "fast-timeout.toml").write_text(
-        'id = "fast-timeout"\nversion = 1\nevents = ["pre_shell"]\nbudget_seconds = 0\nskills = ["sast"]\n',
+        'id = "fast-timeout"\nversion = 1\nevents = ["pre_shell"]\nbudget_seconds = 1\nskills = ["sast"]\n',
         encoding="utf-8",
     )
 
     def slow_scan(_recipe: Recipe, _event, _files) -> DelegateOutcome:
-        time.sleep(0.8)
+        time.sleep(3)
         return DelegateOutcome(passed=True)
 
     with patch("secfoo.automations.engine._spawn_background_scan") as spawn_mock:
@@ -174,7 +243,7 @@ def test_host_mismatch_recursion_loop_dedup_nonblocking_budget_and_fail_open(tmp
             delegate_fn=slow_scan,
         )
         elapsed = time.monotonic() - started
-    assert elapsed < 0.4
+    assert elapsed < 2.5
     assert spawn_mock.called
     assert "background" in out5
 
