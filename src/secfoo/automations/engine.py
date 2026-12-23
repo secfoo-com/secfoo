@@ -381,6 +381,12 @@ def _acquire_dedup_slot(
     return _DedupSlot(False, lock_file, result_file, "", now, now + ttl_seconds)
 
 
+def _lock_owned_by(slot: _DedupSlot) -> bool:
+    """Return True if *slot.lock_file* still carries *slot.token*."""
+    current_token, _, _ = _read_lock_metadata(slot.lock_file)
+    return bool(slot.token) and current_token == slot.token
+
+
 def _store_dedup_result(
     slot: _DedupSlot,
     result: HookResult,
@@ -388,6 +394,8 @@ def _store_dedup_result(
     replay_ttl_seconds: float = DEDUP_TTL_SECONDS,
 ) -> None:
     """Persist the completed HookResult atomically and shorten the lock to the replay TTL."""
+    if not _lock_owned_by(slot):
+        return
     payload = {
         "token": slot.token,
         "decision": result.decision,
@@ -402,6 +410,9 @@ def _store_dedup_result(
     tmp_lock = slot.lock_file.with_name(f".{slot.lock_file.name}.{uuid.uuid4().hex}.tmp")
     try:
         tmp_result.write_text(json.dumps(payload), encoding="utf-8")
+        if not _lock_owned_by(slot):
+            tmp_result.unlink(missing_ok=True)
+            return
         os.replace(tmp_result, slot.result_file)
         completed_at = time.time()
         lock_payload = {
@@ -413,6 +424,9 @@ def _store_dedup_result(
             "pid": os.getpid(),
         }
         tmp_lock.write_text(json.dumps(lock_payload), encoding="utf-8")
+        if not _lock_owned_by(slot):
+            tmp_lock.unlink(missing_ok=True)
+            return
         os.replace(tmp_lock, slot.lock_file)
     except OSError as exc:
         logger.debug("dedup result write skipped: %s", exc)
@@ -950,7 +964,7 @@ def execute_hook(
 
             return _finish(HookResult(decision="allow", event=event.event, message=outcome.summary))
         finally:
-            if not stored:
+            if not stored and _lock_owned_by(slot):
                 slot.lock_file.unlink(missing_ok=True)
     except Exception as exc:  # noqa: BLE001 -- fail-open by contract
         print(f"[secfoo hook] fail-open error: {exc}", file=sys.stderr)

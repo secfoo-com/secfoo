@@ -1330,3 +1330,53 @@ def test_dedup_expired_in_flight_lock_is_reclaimed(tmp_path: Path):
     parsed = json.loads(out)
     assert parsed["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert "reclaimed scan" in parsed["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_dedup_late_finish_does_not_clobber_reclaimed_lock(tmp_path: Path):
+    from secfoo.automations.engine import (
+        _acquire_dedup_slot,
+        _read_dedup_result,
+        _store_dedup_result,
+    )
+
+    dedup_dir = tmp_path / "dedup"
+    slot_a = _acquire_dedup_slot(
+        dedup_dir,
+        recipe_id="commit-guard",
+        session_ref="s-race",
+        diff_hash="abcd1234",
+        ttl_seconds=30.0,
+        in_flight_ttl_seconds=135.0,
+    )
+    assert slot_a.acquired is True
+
+    # Expire run A's lock and reclaim the slot as run B.
+    slot_a.lock_file.write_text(
+        json.dumps(
+            {
+                "token": slot_a.token,
+                "started_at": time.time() - 200.0,
+                "expires_at": time.time() - 1.0,
+                "state": "in_flight",
+                "pid": 111111,
+            }
+        ),
+        encoding="utf-8",
+    )
+    slot_b = _acquire_dedup_slot(
+        dedup_dir,
+        recipe_id="commit-guard",
+        session_ref="s-race",
+        diff_hash="abcd1234",
+        ttl_seconds=30.0,
+        in_flight_ttl_seconds=135.0,
+    )
+    assert slot_b.acquired is True
+    assert slot_b.token != slot_a.token
+    b_lock_before = slot_b.lock_file.read_text(encoding="utf-8")
+
+    # Run A finishes late; it must leave run B's lock and result slot untouched.
+    _store_dedup_result(slot_a, HookResult(decision="deny", event="pre_shell", reason="stale A"))
+    assert slot_b.lock_file.read_text(encoding="utf-8") == b_lock_before
+    assert not slot_b.result_file.exists()
+    assert _read_dedup_result(slot_b) is None
