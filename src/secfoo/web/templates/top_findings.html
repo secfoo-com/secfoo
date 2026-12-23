@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pager, widget_heading %}
+{% block title %}Top findings — secfoo{% endblock %}
+{% block content %}
+<a href="/" class="ds-caption">&larr; Back to Dashboard</a>
+<span class="ds-overline u-d-block u-mt-4">Dashboard</span>
+<h1>{{ widget_heading("Top findings across the program", page.total) }}</h1>
+
+{% if findings %}
+<div class="table-wrap u-mt-4">
+  <table class="table">
+    <thead><tr><th>Severity</th><th>Source</th><th>Finding</th><th>Project</th><th>Detail</th></tr></thead>
+    <tbody>
+      {% for f in findings %}
+      <tr class="run-row" data-href="{{ f.url }}" data-sev="{{ f.severity | lower }}" tabindex="0">
+        <td><span class="badge {{ f.severity | severity_badge }}">{{ f.severity | capitalize }}</span></td>
+        <td><span class="badge badge--neutral">{{ f.source }}</span></td>
+        <td>{{ f.title }}</td>
+        <td>{{ f.project }}</td>
+        <td class="ds-caption">{{ f.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{{ pager(page) }}
+{% else %}
+<div class="alert alert--info u-mt-4" role="status">
+  <div>No Critical/High findings across any activity right now.</div>
+</div>
+{% endif %}
+{% endblock %}

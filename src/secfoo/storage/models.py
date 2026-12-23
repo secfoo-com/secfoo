@@ -292,6 +292,7 @@ class CostRow:
     output_tokens: int | None
     cost_usd: float | None
     unpriced_runs: int
+    is_other: bool = False
 
 
 def _sites(locations: str | None, location_file: str, location_line: str | None) -> list[dict]:
