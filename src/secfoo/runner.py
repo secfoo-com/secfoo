@@ -543,8 +543,20 @@ def _extract_run_findings(
     workdir: Path | None,
     changed_files: list[str] | None,
 ) -> list[dict[str, str]]:
-    """Extract per-finding identity + diff scope for `--baseline` and `--fail-scope` (#109)."""
+    """Extract per-finding identity + diff scope for `--baseline` and `--fail-scope` (#109).
+
+    The severity counts, and so a plain `--fail-on`, come from the finding
+    headings. A finding whose register row is missing, unreadable or has a
+    severity cell like `**High**` must not pass the gate only because one of
+    these options is set, so the heading decides here too.
+    """
     scope_by_id = extract_scope_by_id(report_text)
+    severity_by_id: dict[str, str] = {}
+    for heading, _body in detail_blocks(report_text):
+        m = _DETAIL_SEV_HEADING_RE.match(heading)
+        if m and m.group("id"):
+            severity_by_id.setdefault(m.group("id"), m.group("severity"))
+    row_ids: set[str] = set()
     extracted: list[dict[str, str]] = []
     if output_type == SAST_SKILL_ID:
         for row in findings_with_fingerprints(report_text, workdir=workdir):
@@ -554,11 +566,12 @@ def _extract_run_findings(
                 {
                     "fingerprint": row["fingerprint"],
                     "skill_id": skill_id,
-                    "severity": _normalize_sev_word(row.get("severity")),
+                    "severity": _normalize_sev_word(severity_by_id.get(row["id"]) or row.get("severity")),
                     "title": row.get("title") or row["id"],
                     "scope": scope,
                 }
             )
+            row_ids.add(row["id"])
     elif output_type == SECRET_SKILL_ID:
         for row in secret_report.findings_with_fingerprints(report_text, workdir=workdir):
             paths = _finding_paths(row["location_file"], row["location"])
@@ -567,11 +580,12 @@ def _extract_run_findings(
                 {
                     "fingerprint": row["fingerprint"],
                     "skill_id": skill_id,
-                    "severity": _normalize_sev_word(row.get("severity")),
+                    "severity": _normalize_sev_word(severity_by_id.get(row["id"]) or row.get("severity")),
                     "title": row.get("secret_type") or row["id"],
                     "scope": scope,
                 }
             )
+            row_ids.add(row["id"])
     elif output_type == SCA_SKILL_ID:
         for row in sca_report.findings_with_fingerprints(report_text):
             scope = classify_finding_scope([], changed_files, explicit_scope=scope_by_id.get(row["id"]))
@@ -579,14 +593,12 @@ def _extract_run_findings(
                 {
                     "fingerprint": row["fingerprint"],
                     "skill_id": skill_id,
-                    "severity": _normalize_sev_word(row.get("severity")),
+                    "severity": _normalize_sev_word(severity_by_id.get(row["id"]) or row.get("severity")),
                     "title": f"{row.get('package')}@{row.get('version') or '?'}: {row.get('issue') or ''}".strip(),
                     "scope": scope,
                 }
             )
-
-    if extracted:
-        return extracted
+            row_ids.add(row["id"])
 
     for heading, body in detail_blocks(report_text):
         m = _DETAIL_SEV_HEADING_RE.match(heading)
@@ -599,6 +611,10 @@ def _extract_run_findings(
             # Prose may follow the sites, so prefer the backticked parts.
             paths = _finding_paths(loc_m.group("first").strip(), ", ".join(_CODE_SPAN_RE.findall(cell)) or cell)
         fid = (m.group("id") or "").strip()
+        # A heading without an id may repeat a row, so it counts only when
+        # the report has no rows.
+        if row_ids and (not fid or fid in row_ids):
+            continue
         explicit = extract_scope_from_block(body) or (scope_by_id.get(fid) if fid else None)
         scope = classify_finding_scope(paths, changed_files, explicit_scope=explicit)
         extracted.append(
@@ -684,7 +700,12 @@ def _run_single_skill(
                 adapter.configure_max_input_tokens(max_input_tokens)
             # Memory Bank: look up the last successful commit so the adapter can diff and send only changed files.
             prev_commit = repo.get_last_commit(project_id=project_id, skill_id=skill.id)
-            result = adapter.run(prompt, workdir=target_ctx.local_path, timeout=timeout, prev_commit=prev_commit)
+            run_kwargs: dict[str, object] = {"prev_commit": prev_commit}
+            if getattr(adapter, "collects_files", False):
+                # The api agent builds the model's input itself, so it must drop
+                # these files; CLI agents are told about them in the prompt (SECFOO-81).
+                run_kwargs["exclude_paths"] = exclude_paths
+            result = adapter.run(prompt, workdir=target_ctx.local_path, timeout=timeout, **run_kwargs)
             # Memory Bank: capture HEAD SHA so future runs can diff against this baseline.
             target_commit = _git_head_commit(target_ctx.local_path)
 

@@ -1256,3 +1256,196 @@ def test_pr_security_review_scans_outgoing_files_on_pre_shell(tmp_path, monkeypa
     assert "stop" not in cursor_hooks["hooks"]
     before_cmds = [h["command"] for h in cursor_hooks["hooks"]["beforeShellExecution"]]
     assert "secfoo hook pr-security-review --host grok-build" in before_cmds
+
+
+def test_dedup_in_flight_lock_survives_past_replay_ttl(tmp_path: Path):
+    import threading
+
+    user_recipes = tmp_path / "user-recipes"
+    user_recipes.mkdir()
+    (user_recipes / "slow-guard.toml").write_text(
+        'id = "slow-guard"\nversion = 1\nevents = ["pre_shell"]\n'
+        'budget_seconds = 5\nblocking = true\nskills = ["sast"]\n',
+        encoding="utf-8",
+    )
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -m slow"},
+            "cwd": str(tmp_path),
+            "session_id": "s-slow-inflight",
+        }
+    )
+    dedup_dir = tmp_path / "dedup"
+    started = threading.Event()
+    calls: list[str] = []
+    first_box: list[tuple[str, int, str | None]] = []
+
+    def slow_deny(_recipe, _event, _files) -> DelegateOutcome:
+        calls.append("ran")
+        started.set()
+        time.sleep(0.25)
+        return DelegateOutcome(passed=False, findings_count=1, summary="slow secret")
+
+    t1 = threading.Thread(
+        target=lambda: first_box.append(
+            execute_hook(
+                "slow-guard",
+                declared_host="claude",
+                stdin_text=stdin,
+                env={},
+                user_recipes_dir=user_recipes,
+                dedup_dir=dedup_dir,
+                delegate_fn=slow_deny,
+                dedup_ttl_seconds=0.1,
+            )
+        )
+    )
+    t1.start()
+    assert started.wait(timeout=2)
+
+    # Sleep past the short replay TTL while Run A is still well inside its budget window.
+    time.sleep(0.15)
+    out2, code2, _ = execute_hook(
+        "slow-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        user_recipes_dir=user_recipes,
+        dedup_dir=dedup_dir,
+        delegate_fn=slow_deny,
+        dedup_ttl_seconds=0.1,
+    )
+    t1.join(timeout=2)
+
+    assert code2 == 0
+    assert len(calls) == 1
+    assert json.loads(out2)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "slow secret" in json.loads(out2)["hookSpecificOutput"]["permissionDecisionReason"]
+    locks = list(dedup_dir.glob("*.lock"))
+    assert len(locks) == 1
+    lock_meta = json.loads(locks[0].read_text(encoding="utf-8"))
+    assert lock_meta["state"] == "completed"
+
+    # Once the replay TTL elapses after completion, the next invocation scans again.
+    time.sleep(0.15)
+    out3, _, _ = execute_hook(
+        "slow-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        user_recipes_dir=user_recipes,
+        dedup_dir=dedup_dir,
+        delegate_fn=slow_deny,
+        dedup_ttl_seconds=0.1,
+    )
+    assert len(calls) == 2
+    assert json.loads(out3)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_dedup_expired_in_flight_lock_is_reclaimed(tmp_path: Path):
+    from secfoo.automations.engine import _acquire_dedup_slot, _compute_diff_hash
+
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git commit -m retry"},
+            "cwd": str(tmp_path),
+            "session_id": "s-expired-inflight",
+        }
+    )
+    dedup_dir = tmp_path / "dedup"
+    diff_hash = _compute_diff_hash(str(tmp_path), [], "git commit -m retry", scope="staged")
+    slot = _acquire_dedup_slot(
+        dedup_dir,
+        recipe_id="commit-guard",
+        session_ref="s-expired-inflight",
+        diff_hash=diff_hash,
+        ttl_seconds=30.0,
+        in_flight_ttl_seconds=135.0,
+    )
+    assert slot.acquired is True
+    slot.lock_file.write_text(
+        json.dumps(
+            {
+                "token": slot.token,
+                "started_at": time.time() - 200.0,
+                "expires_at": time.time() - 1.0,
+                "state": "in_flight",
+                "pid": 999999,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    calls: list[str] = []
+
+    def fresh_scan(_recipe, _event, _files) -> DelegateOutcome:
+        calls.append("ran")
+        return DelegateOutcome(passed=False, findings_count=1, summary="reclaimed scan")
+
+    out, code, _ = execute_hook(
+        "commit-guard",
+        declared_host="claude",
+        stdin_text=stdin,
+        env={},
+        dedup_dir=dedup_dir,
+        delegate_fn=fresh_scan,
+    )
+    assert code == 0
+    assert len(calls) == 1
+    parsed = json.loads(out)
+    assert parsed["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "reclaimed scan" in parsed["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_dedup_late_finish_does_not_clobber_reclaimed_lock(tmp_path: Path):
+    from secfoo.automations.engine import (
+        _acquire_dedup_slot,
+        _read_dedup_result,
+        _store_dedup_result,
+    )
+
+    dedup_dir = tmp_path / "dedup"
+    slot_a = _acquire_dedup_slot(
+        dedup_dir,
+        recipe_id="commit-guard",
+        session_ref="s-race",
+        diff_hash="abcd1234",
+        ttl_seconds=30.0,
+        in_flight_ttl_seconds=135.0,
+    )
+    assert slot_a.acquired is True
+
+    # Expire run A's lock and reclaim the slot as run B.
+    slot_a.lock_file.write_text(
+        json.dumps(
+            {
+                "token": slot_a.token,
+                "started_at": time.time() - 200.0,
+                "expires_at": time.time() - 1.0,
+                "state": "in_flight",
+                "pid": 111111,
+            }
+        ),
+        encoding="utf-8",
+    )
+    slot_b = _acquire_dedup_slot(
+        dedup_dir,
+        recipe_id="commit-guard",
+        session_ref="s-race",
+        diff_hash="abcd1234",
+        ttl_seconds=30.0,
+        in_flight_ttl_seconds=135.0,
+    )
+    assert slot_b.acquired is True
+    assert slot_b.token != slot_a.token
+    b_lock_before = slot_b.lock_file.read_text(encoding="utf-8")
+
+    # Run A finishes late; it must leave run B's lock and result slot untouched.
+    _store_dedup_result(slot_a, HookResult(decision="deny", event="pre_shell", reason="stale A"))
+    assert slot_b.lock_file.read_text(encoding="utf-8") == b_lock_before
+    assert not slot_b.result_file.exists()
+    assert _read_dedup_result(slot_b) is None
