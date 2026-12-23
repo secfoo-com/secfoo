@@ -24,6 +24,7 @@ from secfoo.skills.loader import SkillLoadError, load_all_skills, load_skill
 from secfoo.skills.renderer import merge_excludes
 from secfoo.storage.repository import RunRepository
 from secfoo.targets.resolver import TargetResolutionError, resolve_target
+from secfoo.web.pagination import paginate, parse_page
 from secfoo.web.run_status import assessment_pipeline
 from secfoo.web.templating import (
     SIDEBAR_ACTIVITY_IDS,
@@ -171,28 +172,57 @@ def assessments_list(
     status: str | None = None,
     q: str | None = None,
     sort: str | None = None,
+    page: str | None = None,
     updated: int | None = None,
     updated_to: str | None = None,
 ):
-    """Sorting happens in Python over the rows the page already shows
-    (list_assessments' most-recently-updated cap), which keeps the
-    findings-severity sort -- computed per row, not stored -- consistent
-    with the simple column sorts."""
+    """Sorting for non-recent modes runs in Python over the full matching
+    set (sized via count_assessments so rows past 200 are never dropped),
+    keeping findings-severity order consistent with the column sorts."""
     selected_sort = sort if sort in _SORT_KEYS else "recent"
     with RunRepository() as repo:
-        assessments = repo.list_assessments(assessment_type=type or None, status=status or None, search=q)
+        filtered_total = repo.count_assessments(
+            assessment_type=type or None, status=status or None, search=q
+        )
+        query_params = {
+            "type": type or None,
+            "status": status or None,
+            "q": q or None,
+            "sort": selected_sort if selected_sort != "recent" else None,
+        }
+        assessments_page = paginate(
+            filtered_total, page, base_url="/assessments", query_params=query_params
+        )
+        if selected_sort == "recent":
+            assessments = repo.list_assessments(
+                assessment_type=type or None,
+                status=status or None,
+                search=q,
+                limit=assessments_page.limit,
+                offset=assessments_page.offset,
+            )
+        else:
+            all_matching = repo.list_assessments(
+                assessment_type=type or None,
+                status=status or None,
+                search=q,
+                limit=max(filtered_total, 1),
+            )
+            all_matching.sort(key=_SORT_KEYS[selected_sort])
+            assessments = all_matching[
+                assessments_page.offset : assessments_page.offset + assessments_page.limit
+            ]
         counts = {
             "all": repo.count_assessments(),
             "internal": repo.count_assessments(assessment_type="internal"),
             "third_party": repo.count_assessments(assessment_type="third_party"),
         }
-    if selected_sort != "recent":
-        assessments = sorted(assessments, key=_SORT_KEYS[selected_sort])
     return templates.TemplateResponse(
         request,
         "assessments/list.html",
         {
             "assessments": assessments,
+            "page": assessments_page.with_items(assessments),
             "counts": counts,
             "active_type": type or "all",
             "active_status": status or "",
@@ -215,6 +245,7 @@ def assessments_bulk_status(
     status: str = Form(""),
     q: str = Form(""),
     sort: str = Form(""),
+    page: str = Form(""),
 ):
     """Set the status of several assessments at once (status only -- bulk
     delete is deliberately not offered). Unknown ids are skipped. Redirects
@@ -229,7 +260,16 @@ def assessments_bulk_status(
             if repo.get_assessment(assessment_id) is not None:
                 repo.update_assessment(assessment_id, status=new_status)
                 changed += 1
-    query = _list_query(type=type, status=status, q=q, sort=sort, updated=changed, updated_to=new_status)
+    page_num = parse_page(page)
+    query = _list_query(
+        type=type,
+        status=status,
+        q=q,
+        sort=sort,
+        page=page_num if page_num > 1 else None,
+        updated=changed,
+        updated_to=new_status,
+    )
     return RedirectResponse(url=f"/assessments?{query}", status_code=303)
 
 
@@ -280,13 +320,50 @@ def assessments_create(
 
 
 @router.get("/assessments/{assessment_id}")
-def assessment_detail(request: Request, assessment_id: int):
+def assessment_detail(
+    request: Request,
+    assessment_id: int,
+    runs_page: str | None = None,
+    files_page: str | None = None,
+):
     with RunRepository() as repo:
         assessment = repo.get_assessment(assessment_id)
         if assessment is None:
             raise HTTPException(status_code=404, detail="Assessment not found")
-        runs = repo.list_runs(assessment_id=assessment_id, limit=200)
-        attachments = repo.list_attachments(assessment_id)
+        runs_total = repo.count_runs(assessment_id=assessment_id)
+        all_runs = repo.list_runs(assessment_id=assessment_id, limit=max(runs_total, 1))
+        files_total = repo.count_attachments(assessment_id)
+
+        base_url = f"/assessments/{assessment_id}"
+        active_params = {
+            key: str(parsed)
+            for key, raw in (("runs_page", runs_page), ("files_page", files_page))
+            if (parsed := parse_page(raw)) > 1
+        }
+        runs_paged = paginate(
+            runs_total,
+            runs_page,
+            base_url=base_url,
+            query_params=active_params,
+            param="runs_page",
+            anchor="attached-runs",
+        )
+        runs_paged = runs_paged.with_items(
+            all_runs[runs_paged.offset : runs_paged.offset + runs_paged.limit]
+        )
+        files_paged = paginate(
+            files_total,
+            files_page,
+            base_url=base_url,
+            query_params=active_params,
+            param="files_page",
+            anchor="attachments",
+        )
+        attachments_slice = repo.list_attachments(
+            assessment_id, limit=files_paged.limit, offset=files_paged.offset
+        )
+        files_paged = files_paged.with_items(attachments_slice)
+
         models_count, tools_count = repo.ai_bom_counts(assessment_id)
         ai_bom_items = repo.list_ai_bom_items(assessment_id)
         rai_profile, rai_rating = repo.latest_responsible_ai_profile(assessment_id)
@@ -305,22 +382,26 @@ def assessment_detail(request: Request, assessment_id: int):
         )
         ai_bom_check = ai_bom_diff(profile, ai_bom_items)
 
-    has_running_run = any(r.status in _ACTIVE_RUN_STATUSES for r in runs)
+    running_runs = [r for r in all_runs if r.status in _ACTIVE_RUN_STATUSES]
+    has_running_run = bool(running_runs)
 
     return templates.TemplateResponse(
         request,
         "assessments/detail.html",
         {
             "assessment": assessment,
-            "runs": runs,
-            "attachments": attachments,
+            "runs": runs_paged.items,
+            "runs_page": runs_paged,
+            "running_runs": running_runs,
+            "attachments": files_paged.items,
+            "files_page": files_paged,
             "models_count": models_count,
             "tools_count": tools_count,
             "ai_bom_check": ai_bom_check,
             "rai_profile": rai_profile,
             "rai_rating": rai_rating,
             "has_running_run": has_running_run,
-            "pipeline": assessment_pipeline(runs, _pipeline_skills(runs)),
+            "pipeline": assessment_pipeline(all_runs, _pipeline_skills(all_runs)),
             "severity_rows": severity_rows(
                 assessment.critical_count,
                 assessment.high_count,

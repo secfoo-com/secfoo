@@ -190,6 +190,26 @@ def test_enrich_lookups_queries_and_caches_uncached_keys(tmp_path, fake_urlopen)
     repo.close()
 
 
+@pytest.mark.parametrize("version", ["^4.17.0", ">=2.0", "4.x", "unknown", ""])
+def test_enrich_lookups_never_asks_about_an_inexact_version(tmp_path, fake_urlopen, version):
+    # OSV answers these with every advisory the package ever had.
+    calls = fake_urlopen(response={"vulns": [{"id": "OLD-1"}, {"id": "OLD-2"}]})
+    repo = _repo(tmp_path)
+    assert osv.enrich_lookups(repo, [("npm", "lodash", version)]) is False
+    assert calls == []
+    assert repo.osv_lookup_map() == {}
+    repo.close()
+
+
+def test_enrich_lookups_inexact_versions_do_not_use_up_the_budget(tmp_path, fake_urlopen):
+    calls = fake_urlopen(response={"vulns": []})
+    repo = _repo(tmp_path)
+    osv.enrich_lookups(repo, [("npm", "a", "^1.0.0"), ("npm", "b", "*"), ("npm", "c", "1.0.0")], budget=1)
+    assert len(calls) == 1
+    assert list(repo.osv_lookup_map()) == [("npm", "c", "1.0.0")]
+    repo.close()
+
+
 def test_enrich_lookups_skips_already_fresh_entries(tmp_path, fake_urlopen):
     calls = fake_urlopen(response={"vulns": []})
     repo = _repo(tmp_path)

@@ -18,6 +18,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+from secfoo.package_versions import is_exact_version
 from secfoo.storage.repository import RunRepository
 
 OSV_API_URL = "https://api.osv.dev/v1/query"
@@ -117,7 +118,9 @@ def enrich_lookups(
 ) -> bool:
     """Looks up and caches whichever of `keys` -- each an already-normalized
     (ecosystem, package, version) triple -- are missing from the cache or
-    older than OSV_LOOKUP_TTL_DAYS, up to `budget` queries. Stops the whole
+    older than OSV_LOOKUP_TTL_DAYS, up to `budget` queries. A key whose
+    version isn't exact (a range, "unknown") is skipped: OSV answers it with
+    every advisory the package ever had, not with a match. Stops the whole
     pass on the first connection-level failure (a timeout/URLError almost
     always means OSV is unreachable this pass, not that this one row is
     special -- spending the remaining budget re-discovering that one
@@ -135,7 +138,7 @@ def enrich_lookups(
     to_query: list[tuple[str, str, str]] = []
     seen: set[tuple[str, str, str]] = set()
     for key in keys:
-        if key in seen:
+        if key in seen or not is_exact_version(key[2]):
             continue
         seen.add(key)
         cached = lookup_map.get(key)

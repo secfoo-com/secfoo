@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -258,3 +260,71 @@ def test_sast_findings_list_paginates_ten_per_page_and_keeps_filters(client):
     assert clamped.status_code == 200
     assert "Showing 11&ndash;15 of 15" in clamped.text
     assert clamped.text.count('class="run-row"') == 5
+
+
+def test_sast_dashboard_caps_top_findings_at_ten_with_view_all(client):
+    for i in range(12):
+        _seed_finding(fingerprint=f"fp-{i:02d}", title=f"Finding #{i:02d}", cvss_score=9.9 - i * 0.1)
+
+    resp = client.get("/activities/sast")
+    assert resp.status_code == 200
+    top_section = resp.text[resp.text.index("Top findings"):resp.text.index('id="by-project"')]
+    assert top_section.count('class="run-row"') == 10
+    assert "Finding #09" in top_section
+    assert "Finding #10" not in top_section
+    assert "(12)" in top_section
+    assert "Showing 10 of 12" in top_section
+    assert 'class="widget-foot__link" href="/activities/sast/findings"' in top_section
+
+
+def test_sast_dashboard_caps_top_cwes_at_ten_with_an_other_row(client):
+    # 12 CWEs with two findings each: top 10 have 2 findings, Other CWEs (2) has 4.
+    for i in range(12):
+        for j in range(2):
+            _seed_finding(fingerprint=f"fp-{i:02d}-{j}", cwe=f"CWE-{100 + i}")
+
+    resp = client.get("/activities/sast")
+    assert resp.status_code == 200
+    assert "data-scroll-rows" not in resp.text
+    assert resp.text.count('class="severity-bar__label u-w-8rem">CWE-') == 10
+    assert "Other CWEs (2)" in resp.text
+    other_block = resp.text[resp.text.index("Other CWEs (2)"):resp.text.index("Top findings")]
+    assert '<span class="severity-bar__count">4</span>' in other_block
+    # Bars scale to the largest row, here the four findings grouped under Other.
+    assert resp.text.count('data-bar-width="50.0"') == 10
+    assert resp.text.count('data-bar-width="100.0"') == 1
+
+
+def test_sast_dashboard_paginates_by_project_in_place(client):
+    for i in range(13):
+        _seed_finding(project_name=f"acme/proj-{i:02d}", fingerprint=f"fp-{i:02d}")
+
+    p1 = client.get("/activities/sast")
+    assert p1.status_code == 200
+    assert "data-scroll-rows" not in p1.text
+    by_proj_1 = p1.text[p1.text.index('id="by-project"'):]
+    assert "(13)" in by_proj_1
+    assert by_proj_1.count('class="run-row"') == 10
+    assert "Showing 1&ndash;10 of 13" in by_proj_1
+    assert "projects_page=2#by-project" in by_proj_1
+    names_1 = set(re.findall(r"acme/proj-\d{2}", by_proj_1))
+    assert len(names_1) == 10
+
+    p2 = client.get("/activities/sast?projects_page=2")
+    by_proj_2 = p2.text[p2.text.index('id="by-project"'):]
+    assert by_proj_2.count('class="run-row"') == 3
+    assert "Showing 11&ndash;13 of 13" in by_proj_2
+    names_2 = set(re.findall(r"acme/proj-\d{2}", by_proj_2))
+    assert len(names_2) == 3
+    assert names_1.isdisjoint(names_2)
+
+    for page, shown, expected_names in (
+        ("99", "11&ndash;13", names_2),
+        ("0", "1&ndash;10", names_1),
+        ("abc", "1&ndash;10", names_1),
+    ):
+        resp = client.get(f"/activities/sast?projects_page={page}")
+        assert resp.status_code == 200
+        by_proj = resp.text[resp.text.index('id="by-project"'):]
+        assert f"Showing {shown} of 13" in by_proj
+        assert set(re.findall(r"acme/proj-\d{2}", by_proj)) == expected_names

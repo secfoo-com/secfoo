@@ -6,7 +6,7 @@
    of report text re-parsed on every request. See web/sast_dashboard.py's
    module docstring for why. #}
 
-{% from "_macros.html" import info_tip %}
+{% from "_macros.html" import info_tip, view_all, widget_heading %}
 
 <span class="ds-overline u-d-block u-mt-8">Program dashboard</span>
 
@@ -82,34 +82,38 @@
     {% call info_tip("Top vulnerability types") %}
     <p>Open findings grouped by CWE, the weakness type.</p>
     <p>Findings without a specific CWE ("unverified") are left out of this breakdown.</p>
+    <p>The ten most common CWEs are listed; the rest are grouped under "Other CWEs", with the number of CWEs in brackets.</p>
     {% endcall %}
     <h4 class="card__title">Top vulnerability types</h4>
     <p class="card__body u-mb-4">
       Open findings by CWE. Findings without a specific CWE ("unverified") are excluded from this breakdown.
     </p>
     {% if sast_dash.top_cwe_counts %}
-    <div class="widget-scroll" data-scroll-rows="10">
-    {% for cwe, count in sast_dash.top_cwe_counts %}
+    {% set cwe_rows = sast_dash.top_cwe_counts %}
+    {% if sast_dash.other_cwe_types %}
+    {% set cwe_rows = cwe_rows + [("Other CWEs (" ~ sast_dash.other_cwe_types ~ ")", sast_dash.other_cwe_findings)] %}
+    {% endif %}
+    {% set max_cwe_count = cwe_rows | map(attribute=1) | max %}
+    {% for cwe, count in cwe_rows %}
     <div class="severity-bar">
       <span class="severity-bar__dot severity-bar__dot--high"></span>
       <span class="severity-bar__label u-w-8rem">{{ cwe }}</span>
-      <div class="severity-bar__track"><div class="severity-bar__fill severity-bar__fill--high" data-bar-width="{{ (count / sast_dash.top_cwe_counts[0][1] * 100) }}"></div></div>
+      <div class="severity-bar__track"><div class="severity-bar__fill severity-bar__fill--high" data-bar-width="{{ (count / max_cwe_count * 100) }}"></div></div>
       <span class="severity-bar__count">{{ count }}</span>
     </div>
     {% endfor %}
-    </div>
     {% else %}
     <p class="ds-body u-color-text-muted">No findings with a specific CWE yet.</p>
     {% endif %}
   </div>
 </div>
 
-{% set top_findings = sast_dash.open_findings[:5] %}
+{% set top_findings = sast_dash.top_findings %}
 <div class="u-d-flex u-justify-space-between u-items-flex-end u-flex-wrap u-gap-4 u-mt-10">
   <div>
-    <h2 class="u-m-0 heading-with-info">Top findings
+    <h2 class="u-m-0 heading-with-info">{{ widget_heading("Top findings", sast_dash.open_findings | length) }}
       {% call info_tip("Top findings", inline=True) %}
-      <p>The five highest-CVSS open findings across every project.</p>
+      <p>The ten highest-CVSS open findings across every project.</p>
       <p>The full register, including closed findings and filters, is on the findings page.</p>
       {% endcall %}
     </h2>
@@ -149,6 +153,7 @@
     </tbody>
   </table>
 </div>
+{{ view_all(top_findings | length, sast_dash.open_findings | length, "/activities/sast/findings", "View all findings") }}
 {% else %}
 <div class="alert alert--info u-mt-4"><div>No open findings yet.</div></div>
 {% endif %}
