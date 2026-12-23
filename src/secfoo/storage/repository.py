@@ -747,14 +747,47 @@ class RunRepository:
     def get_last_commit(self, *, project_id: int, skill_id: str) -> str | None:
         """Return the HEAD SHA from the most recent successful run for this
         project+skill, or None if no prior run exists.
-        Used by Memory Bank to compute incremental diffs on rescans."""
+        Used by Memory Bank to compute incremental diffs on rescans.
+
+        Only the most recent successful run counts: if it has no commit (it
+        scanned uncommitted edits, or isn't a git target), this returns None
+        so the next scan is a full one. Falling back to an older run's commit
+        would miss edits that run saw and that were undone since (SECFOO-80).
+        """
         row = self._conn.execute(
             "SELECT target_commit FROM runs WHERE project_id = ? AND skill_id = ? "
-            "AND status = 'success' AND target_commit IS NOT NULL "
+            "AND status = 'success' "
             "ORDER BY rowid DESC LIMIT 1",
             (project_id, skill_id),
         ).fetchone()
         return row["target_commit"] if row else None
+
+    def open_finding_severity_counts(self, skill_id: str, *, project_id: int) -> dict[str, int]:
+        """Open findings in a skill's findings register, by severity tier
+        (critical/high/medium/low/info). An incremental scan's report only
+        covers the files it was sent, so its run counts come from here
+        instead: what's still open across the whole project (SECFOO-80)."""
+        table = _FINDINGS_TABLES[skill_id]
+        rows = self._conn.execute(
+            f"SELECT LOWER(TRIM(severity)) AS tier, COUNT(*) AS n FROM {table} "  # nosec B608 -- table from a fixed dict
+            "WHERE project_id = ? AND status = 'open' GROUP BY tier",
+            (project_id,),
+        ).fetchall()
+        counts = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
+        for row in rows:
+            tier = "info" if row["tier"] in ("info", "informational") else row["tier"]
+            if tier in counts:
+                counts[tier] += row["n"]
+        return counts
+
+    def set_run_severity_counts(self, run_uuid: str, counts: dict[str, int]) -> None:
+        """Overwrite a finished run's severity counts (see open_finding_severity_counts)."""
+        self._conn.execute(
+            "UPDATE runs SET critical_count = ?, high_count = ?, medium_count = ?, low_count = ?, info_count = ? "
+            "WHERE run_uuid = ?",
+            (counts["critical"], counts["high"], counts["medium"], counts["low"], counts["info"], run_uuid),
+        )
+        self._conn.commit()
 
     def mark_run_synced(self, run_uuid: str) -> None:
         """Records that this run has been pushed to the enterprise portal.
