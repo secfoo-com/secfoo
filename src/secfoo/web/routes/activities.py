@@ -161,6 +161,8 @@ def activity_detail(
     project_id: str | None = None,
     q: str | None = None,
     projects_page: str | None = None,
+    tm_stride_page: str | None = None,
+    tm_rework_page: str | None = None,
 ):
     try:
         skill = load_skill(skill_id)
@@ -297,6 +299,15 @@ def activity_detail(
             (p for p in tm_dash.stride_by_project if p["project_id"] == stride_project),
             None,
         ) or (tm_dash.stride_by_project[0] if tm_dash.stride_by_project else None)
+        context.update(
+            tm_dashboard.paginate_dashboard(
+                tm_dash,
+                base_url=f"/activities/{skill_id}",
+                query_params=request.query_params.multi_items(),
+                page_values={"tm_stride_page": tm_stride_page, "tm_rework_page": tm_rework_page},
+                stride_project=(context["selected_stride_project"] or {}).get("project_id"),
+            )
+        )
     if sca_dash is not None:
         context["sca_severity_gradient"] = _donut_gradient(sca_dash.severity_counts, _SCA_SEVERITY_COLORS)
     if sast_dash is not None:
@@ -555,36 +566,122 @@ def activity_projects(request: Request, skill_id: str, page: str | None = None):
     )
 
 
-@router.get("/activities/threat-modeling/post-build")
-def threat_modeling_post_build(request: Request):
-    """Every threat recorded with `secfoo miss`. The dashboard card shows
-    only the newest handful."""
+@router.get("/activities/threat-modeling/patterns")
+def threat_modeling_patterns(request: Request, page: str | None = None):
+    """Every recurring threat archetype, paginated. The dashboard shows the top ten."""
     with RunRepository() as repo:
-        findings = repo.list_post_build_findings()
+        patterns = tm_dashboard.build(repo).recurring_patterns
+    page_obj = pagination.paginate(
+        len(patterns),
+        page,
+        base_url="/activities/threat-modeling/patterns",
+        query_params=request.query_params.multi_items(),
+    )
+    rows = patterns[page_obj.offset : page_obj.offset + page_obj.limit]
     return templates.TemplateResponse(
-        request, "activities/threat_modeling_post_build.html", {"findings": findings}
+        request,
+        "activities/threat_modeling_patterns.html",
+        {
+            "rows": rows,
+            "page": page_obj.with_items(rows),
+            "top_count": patterns[0][1] if patterns else 0,
+        },
+    )
+
+
+@router.get("/activities/threat-modeling/gaps")
+def threat_modeling_gaps(request: Request, page: str | None = None, project_id: str | None = None):
+    """Every unmitigated (Gap) threat, production-seen first, with an optional
+    project filter. The dashboard shows the top ten."""
+    with RunRepository() as repo:
+        dash = tm_dashboard.build(repo)
+    selected_project_id = finding_filters.parse_project_id(project_id)
+    gaps = [
+        t
+        for t in dash.gap_threats
+        if selected_project_id is None or t["project_id"] == selected_project_id
+    ]
+    projects = sorted(
+        {(t["project_id"], t["project_display_name"]) for t in dash.gap_threats},
+        key=lambda pair: pair[1],
+    )
+    page_obj = pagination.paginate(
+        len(gaps),
+        page,
+        base_url="/activities/threat-modeling/gaps",
+        query_params=request.query_params.multi_items(),
+        anchor="gaps",
+    )
+    rows = gaps[page_obj.offset : page_obj.offset + page_obj.limit]
+    return templates.TemplateResponse(
+        request,
+        "activities/threat_modeling_gaps.html",
+        {
+            "rows": rows,
+            "page": page_obj.with_items(rows),
+            "projects": projects,
+            "selected_project_id": selected_project_id,
+        },
+    )
+
+
+@router.get("/activities/threat-modeling/post-build")
+def threat_modeling_post_build(request: Request, page: str | None = None):
+    """Every threat recorded with `secfoo miss`, paginated. The dashboard
+    card shows only the newest handful."""
+    with RunRepository() as repo:
+        total = repo.post_build_findings_count()
+        page_obj = pagination.paginate(
+            total,
+            page,
+            base_url="/activities/threat-modeling/post-build",
+            query_params=request.query_params.multi_items(),
+        )
+        findings = repo.list_post_build_findings(limit=page_obj.limit, offset=page_obj.offset)
+    return templates.TemplateResponse(
+        request,
+        "activities/threat_modeling_post_build.html",
+        {"findings": findings, "page": page_obj.with_items(findings)},
     )
 
 
 @router.get("/activities/threat-modeling/accepted")
-def threat_modeling_accepted(request: Request):
-    """Every accepted threat, newest first. The dashboard card shows
-    only the newest handful."""
+def threat_modeling_accepted(request: Request, page: str | None = None):
+    """Every accepted threat, newest first and paginated. The dashboard card
+    shows only the newest handful."""
     with RunRepository() as repo:
         threats = tm_dashboard.build(repo).accepted_threats
+    page_obj = pagination.paginate(
+        len(threats),
+        page,
+        base_url="/activities/threat-modeling/accepted",
+        query_params=request.query_params.multi_items(),
+    )
+    rows = threats[page_obj.offset : page_obj.offset + page_obj.limit]
     return templates.TemplateResponse(
-        request, "activities/threat_modeling_accepted.html", {"threats": threats}
+        request,
+        "activities/threat_modeling_accepted.html",
+        {"threats": rows, "page": page_obj.with_items(rows)},
     )
 
 
 @router.get("/activities/threat-modeling/assumptions")
-def threat_modeling_assumptions(request: Request):
-    """Every falsified assumption from the latest model of each project.
-    The dashboard card shows only the newest handful."""
+def threat_modeling_assumptions(request: Request, page: str | None = None):
+    """Every falsified assumption from the latest model of each project,
+    paginated. The dashboard card shows only the newest handful."""
     with RunRepository() as repo:
         assumptions = tm_dashboard.build(repo).falsified_assumptions
+    page_obj = pagination.paginate(
+        len(assumptions),
+        page,
+        base_url="/activities/threat-modeling/assumptions",
+        query_params=request.query_params.multi_items(),
+    )
+    rows = assumptions[page_obj.offset : page_obj.offset + page_obj.limit]
     return templates.TemplateResponse(
-        request, "activities/threat_modeling_assumptions.html", {"assumptions": assumptions}
+        request,
+        "activities/threat_modeling_assumptions.html",
+        {"assumptions": rows, "page": page_obj.with_items(rows)},
     )
 
 

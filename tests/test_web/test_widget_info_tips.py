@@ -110,12 +110,13 @@ def test_long_lists_scroll_after_ten_rows():
     js = STATIC_JS.read_text()
     assert "[data-scroll-rows]" in js
     assert "maxHeight" in js
+    # #398 replaced the threat-modeling dashboard's scroll boxes with real
+    # pagination / View all links. Other dashboards still use the scroll helper.
     tm = (STATIC_JS.parents[2] / "templates" / "activities" / "threat_modeling_dashboard.html").read_text()
-    for marker in ("rework-list widget-scroll", "pattern-list widget-scroll", "miss-list widget-scroll", "assume-list widget-scroll"):
-        assert marker in tm
-    assert tm.count('data-scroll-rows="10"') >= 3
-    assert 'miss-list widget-scroll" data-scroll-rows="6"' in tm
-    assert 'assume-list widget-scroll" data-scroll-rows="6"' in tm
+    assert "data-scroll-rows" not in tm
+    assert "widget-scroll" not in tm
+    assert "{{ pager(" in tm
+    assert "{{ view_all(" in tm
 
 
 def _assert_titled_tips(page: str, expected: list[str]) -> None:

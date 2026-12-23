@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import pager %}
 {% block title %}Falsified assumptions — secfoo{% endblock %}
 {% block content %}
 <a href="/activities/threat-modeling" class="ds-caption">&larr; Back to Threat Modeling</a>
@@ -24,6 +25,7 @@
     </tbody>
   </table>
 </div>
+{{ pager(page) }}
 {% else %}
 <div class="alert alert--info u-mt-6"><div>No falsified assumptions recorded yet.</div></div>
 {% endif %}
