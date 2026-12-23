@@ -26,6 +26,7 @@ datas = [
     (str(SRC / "web" / "templates"), "secfoo/web/templates"),
     (str(SRC / "web" / "static"), "secfoo/web/static"),
     (str(SRC / "skills" / "definitions"), "secfoo/skills/definitions"),
+    (str(SRC / "patterns"), "secfoo/patterns"),
     (str(SRC / "storage" / "schema.sql"), "secfoo/storage"),
     (str(SRC / "storage" / "schema_indexes.sql"), "secfoo/storage"),
     (str(SRC / "config.example.toml"), "secfoo"),
