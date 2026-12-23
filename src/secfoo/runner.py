@@ -414,6 +414,11 @@ def _mark_run_crashed(repo: RunRepository, run_uuid: str, *, duration_seconds: f
 
 
 STRUCTURED_FINDINGS_SKILLS = frozenset({SAST_SKILL_ID, SCA_SKILL_ID, SECRET_SKILL_ID})
+# Memory Bank: skills that may scan only the files changed since the last run. Their findings
+# each sit in one file, so an incremental run can tell which ones it re-checked. Everything else
+# (threat modeling, SCA, deployment readiness, ...) judges the project as a whole and always
+# gets a full scan (SECFOO-80).
+INCREMENTAL_SKILLS = frozenset({SAST_SKILL_ID, SECRET_SKILL_ID})
 
 
 def update_generic_findings(
@@ -667,11 +672,22 @@ def _run_single_skill(
                 adapter.configure_model(model)
             if max_input_tokens is not None:
                 adapter.configure_max_input_tokens(max_input_tokens)
-            # Memory Bank: look up the last successful commit so the adapter can diff and send only changed files.
-            prev_commit = repo.get_last_commit(project_id=project_id, skill_id=skill.id)
-            result = adapter.run(prompt, workdir=target_ctx.local_path, timeout=timeout, prev_commit=prev_commit)
-            # Memory Bank: capture HEAD SHA so future runs can diff against this baseline.
+            # Memory Bank: look up the last successful commit so the adapter can diff and send only
+            # changed files -- only for skills whose findings are tied to files; the rest need the
+            # whole project every time (SECFOO-80).
+            prev_commit = (
+                repo.get_last_commit(project_id=project_id, skill_id=skill.id)
+                if skill.output_type in INCREMENTAL_SKILLS
+                else None
+            )
+            # Memory Bank: this run's baseline for future diffs -- HEAD, but only if the tree is clean.
+            # A scan of uncommitted edits isn't a scan of HEAD; using HEAD as its baseline would hide
+            # those edits being undone later (SECFOO-80). Checked before the agent runs, since some
+            # agents write files into the target.
             target_commit = _git_head_commit(target_ctx.local_path)
+            if target_commit is not None and _git_tree_dirty(target_ctx.local_path):
+                target_commit = None
+            result = adapter.run(prompt, workdir=target_ctx.local_path, timeout=timeout, prev_commit=prev_commit)
 
             (report_dir / "stdout.log").write_text(result.stdout, encoding="utf-8")
             (report_dir / "stderr.log").write_text(result.stderr, encoding="utf-8")
@@ -773,7 +789,6 @@ def _run_single_skill(
                 logger.exception("Failed to record documentation coverage for run %s", run_uuid)
 
         run_findings: list[dict[str, str]] = []
-        _try_cloud_sync(repo, run_uuid)
         if result.status == "success":
             output_type = skill.output_type  # #79: a custom skill may reuse a built-in's lifecycle
             if output_type == SCA_SKILL_ID:
@@ -794,6 +809,18 @@ def _run_single_skill(
                     )
                 except Exception:
                     logger.exception("Failed to update %s finding lifecycle for run %s", skill.id, run_uuid)
+            if output_type in INCREMENTAL_SKILLS and result.scan_scope is not None and changed_files is None:
+                # Memory Bank: an incremental report only covers the changed files, so its counts
+                # would read "0 findings" while findings in unchanged files are still open -- and
+                # --fail-on would pass (SECFOO-80). Count what's open across the project instead,
+                # as a full scan would. A --changed-since / --changed-files run keeps its own
+                # counts: there, gating on the changed files only is the point.
+                try:
+                    open_counts = repo.open_finding_severity_counts(output_type, project_id=project_id)
+                    repo.set_run_severity_counts(run_uuid, open_counts)
+                    severity = SeverityCounts(**open_counts)
+                except Exception:
+                    logger.exception("Failed to recount open findings for incremental run %s", run_uuid)
             if skill.id not in SPECIALIZED_FINDINGS_OUTPUTS:
                 try:
                     completed_run = repo.get_run(run_uuid)
@@ -820,6 +847,8 @@ def _run_single_skill(
                 changed_files=changed_files,
             )
 
+        # After the lifecycle update, so the portal gets an incremental run's corrected counts.
+        _try_cloud_sync(repo, run_uuid)
         return RunOutcome(
             run_uuid=run_uuid,
             skill_id=skill.id,
