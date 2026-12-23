@@ -132,8 +132,12 @@ jobs:
         # Accepted advisories: add one `--ignore-vuln <ID>` per line below,
         # each with a comment giving the date it was accepted and why, e.g.
         #   --ignore-vuln GHSA-xxxx-xxxx-xxxx  # 2026-01-31: dev-only, no fix yet
-        # None are accepted today.
-        run: pip-audit --skip-editable
+        run: >-
+          pip-audit --skip-editable
+          --ignore-vuln CVE-2026-137940
+        # CVE-2026-137940 (pillow, every version, no fix yet), accepted
+        # 2026-12-23: it needs an ImageMath divide or modulo, which neither
+        # secfoo nor python-pptx calls. Drop the ignore when a fix ships.
 
   docs:
     name: Docs (links, version)
