@@ -70,6 +70,9 @@ def test_cli_enables_and_runs_a_user_recipe(tmp_path: Path, monkeypatch: pytest.
         'id = "commit-guard"\nskills = 1',
         'id = "commit-guard"\nbudget_seconds = inf',
         'id = "commit-guard"\nbudget_seconds = -1',
+        'id = "commit-guard"\nbudget_seconds = 0',
+        'id = "commit-guard"\nbudget_seconds = 1.5',
+        'id = "commit-guard"\nbudget_seconds = true',
         'id = "commit-guard"\nblocking = 0',
         'id = "commit-guard"\nshell_match = "("',
         'id = "commit-guard"\nshell_match = 1',
@@ -216,16 +219,16 @@ def test_host_mismatch_recursion_loop_dedup_nonblocking_budget_and_fail_open(tmp
     )
     assert len(calls) == 1
 
-    # 5. Non-blocking budget expiry: returns immediately (<0.3s) and spawns detached background scan
+    # 5. Non-blocking budget expiry: returns once the 1s budget is over and spawns detached background scan
     user_recipes = tmp_path / "user-recipes"
     user_recipes.mkdir()
     (user_recipes / "fast-timeout.toml").write_text(
-        'id = "fast-timeout"\nversion = 1\nevents = ["pre_shell"]\nbudget_seconds = 0\nskills = ["sast"]\n',
+        'id = "fast-timeout"\nversion = 1\nevents = ["pre_shell"]\nbudget_seconds = 1\nskills = ["sast"]\n',
         encoding="utf-8",
     )
 
     def slow_scan(_recipe: Recipe, _event, _files) -> DelegateOutcome:
-        time.sleep(0.8)
+        time.sleep(3)
         return DelegateOutcome(passed=True)
 
     with patch("secfoo.automations.engine._spawn_background_scan") as spawn_mock:
@@ -240,7 +243,7 @@ def test_host_mismatch_recursion_loop_dedup_nonblocking_budget_and_fail_open(tmp
             delegate_fn=slow_scan,
         )
         elapsed = time.monotonic() - started
-    assert elapsed < 0.4
+    assert elapsed < 2.5
     assert spawn_mock.called
     assert "background" in out5
 

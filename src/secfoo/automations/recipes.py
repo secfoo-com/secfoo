@@ -172,9 +172,9 @@ def _build_recipe(data: dict[str, Any], path: Path) -> Recipe:
     blocking = data.get("blocking", True)
     if not isinstance(blocking, bool):
         raise TypeError("blocking must be true or false")
-    budget_seconds = int(data.get("budget_seconds", 120))
-    if budget_seconds < 0:
-        raise ValueError("budget_seconds must not be negative")
+    budget_seconds = data.get("budget_seconds", 120)
+    if isinstance(budget_seconds, bool) or not isinstance(budget_seconds, int) or budget_seconds < 1:
+        raise ValueError("budget_seconds must be a whole number of seconds, at least 1")
     shell_match = data.get("shell_match") or None
     if shell_match is not None:
         re.compile(shell_match)
