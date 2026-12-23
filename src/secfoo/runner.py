@@ -700,7 +700,12 @@ def _run_single_skill(
                 adapter.configure_max_input_tokens(max_input_tokens)
             # Memory Bank: look up the last successful commit so the adapter can diff and send only changed files.
             prev_commit = repo.get_last_commit(project_id=project_id, skill_id=skill.id)
-            result = adapter.run(prompt, workdir=target_ctx.local_path, timeout=timeout, prev_commit=prev_commit)
+            run_kwargs: dict[str, object] = {"prev_commit": prev_commit}
+            if getattr(adapter, "collects_files", False):
+                # The api agent builds the model's input itself, so it must drop
+                # these files; CLI agents are told about them in the prompt (SECFOO-81).
+                run_kwargs["exclude_paths"] = exclude_paths
+            result = adapter.run(prompt, workdir=target_ctx.local_path, timeout=timeout, **run_kwargs)
             # Memory Bank: capture HEAD SHA so future runs can diff against this baseline.
             target_commit = _git_head_commit(target_ctx.local_path)
 
