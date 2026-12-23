@@ -1,6 +1,6 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-12-23 05:56:53 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-12-23 13:43:18 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
@@ -23,18 +23,19 @@ _Updated 2026-12-23 05:56:53 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 15 | [@AdithKB](https://github.com/AdithKB) | **6** | — | 0 | 1 | 0 | 4 |
 | 16 | [@saryeljaramany](https://github.com/saryeljaramany) | **6** | — | 0 | 1 | 0 | 2 |
 | 17 | [@Arush-Banerjee](https://github.com/Arush-Banerjee) | **6** | — | 0 | 1 | 0 | 1 |
-| 18 | [@YashJha22](https://github.com/YashJha22) | **6** | — | 0 | 1 | 0 | 1 |
-| 19 | [@vsn411](https://github.com/vsn411) | **3** | — | 0 | 0 | 1 | 43 |
-| 20 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 10 |
-| 21 | [@AyhamJo7](https://github.com/AyhamJo7) | **3** | — | 0 | 0 | 1 | 1 |
-| 22 | [@cnYui](https://github.com/cnYui) | **3** | — | 0 | 0 | 1 | 1 |
-| 23 | [@exitliqllm](https://github.com/exitliqllm) | **3** | — | 0 | 0 | 1 | 1 |
-| 24 | [@JuanMCanchala](https://github.com/JuanMCanchala) | **3** | — | 0 | 0 | 1 | 1 |
-| 25 | [@Kidkender](https://github.com/Kidkender) | **3** | — | 0 | 0 | 1 | 1 |
-| 26 | [@niharika3715](https://github.com/niharika3715) | **3** | — | 0 | 0 | 1 | 1 |
-| 27 | [@onetwothird](https://github.com/onetwothird) | **3** | — | 0 | 0 | 1 | 1 |
+| 18 | [@therajchhetri](https://github.com/therajchhetri) | **6** | — | 0 | 1 | 0 | 1 |
+| 19 | [@YashJha22](https://github.com/YashJha22) | **6** | — | 0 | 1 | 0 | 1 |
+| 20 | [@vsn411](https://github.com/vsn411) | **3** | — | 0 | 0 | 1 | 44 |
+| 21 | [@nabeelbaghoor](https://github.com/nabeelbaghoor) | **3** | — | 0 | 0 | 1 | 11 |
+| 22 | [@AyhamJo7](https://github.com/AyhamJo7) | **3** | — | 0 | 0 | 1 | 1 |
+| 23 | [@cnYui](https://github.com/cnYui) | **3** | — | 0 | 0 | 1 | 1 |
+| 24 | [@exitliqllm](https://github.com/exitliqllm) | **3** | — | 0 | 0 | 1 | 1 |
+| 25 | [@JuanMCanchala](https://github.com/JuanMCanchala) | **3** | — | 0 | 0 | 1 | 1 |
+| 26 | [@Kidkender](https://github.com/Kidkender) | **3** | — | 0 | 0 | 1 | 1 |
+| 27 | [@niharika3715](https://github.com/niharika3715) | **3** | — | 0 | 0 | 1 | 1 |
+| 28 | [@onetwothird](https://github.com/onetwothird) | **3** | — | 0 | 0 | 1 | 1 |
 
-Merged PRs but no scored issues yet: [@Varunpoojari](https://github.com/Varunpoojari), [@Manoj7ar](https://github.com/Manoj7ar), [@AmirNCI](https://github.com/AmirNCI), [@goul4rt](https://github.com/goul4rt), [@deba310984](https://github.com/deba310984), [@geet038](https://github.com/geet038), [@hemanthexe](https://github.com/hemanthexe), [@Melwinjoel20](https://github.com/Melwinjoel20), [@Theankitmishra](https://github.com/Theankitmishra).
+Merged PRs but no scored issues yet: [@Varunpoojari](https://github.com/Varunpoojari), [@Manoj7ar](https://github.com/Manoj7ar), [@AmirNCI](https://github.com/AmirNCI), [@goul4rt](https://github.com/goul4rt), [@deba310984](https://github.com/deba310984), [@geet038](https://github.com/geet038), [@hemanthexe](https://github.com/hemanthexe), [@Melwinjoel20](https://github.com/Melwinjoel20), [@RaahilRussell](https://github.com/RaahilRussell), [@Theankitmishra](https://github.com/Theankitmishra).
 
 ## How points work
 
@@ -58,6 +59,7 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-12-23 | [@therajchhetri](https://github.com/therajchhetri) | [#418](https://github.com/secfoo-com/secfoo/pull/418) | [#391](https://github.com/secfoo-com/secfoo/issues/391) Tests: fail CI when a dashboard page renders more than 10 rows in a table or list | medium | +6 |
 | 2026-12-22 | [@inanitynoupcase](https://github.com/inanitynoupcase) | [#413](https://github.com/secfoo-com/secfoo/pull/413) | [#392](https://github.com/secfoo-com/secfoo/issues/392) Dashboard home: cap top findings, skill coverage and cost tables at 10 rows | low | +3 |
 | 2026-12-20 | [@YashJha22](https://github.com/YashJha22) | [#404](https://github.com/secfoo-com/secfoo/pull/404) | [#345](https://github.com/secfoo-com/secfoo/issues/345) `pr-security-review` is a no-op on every host (no files on a shell event; plugin wires it to Stop, which it ignores) | medium | +6 |
 | 2026-12-20 | [@jastudilloi](https://github.com/jastudilloi) | [#375](https://github.com/secfoo-com/secfoo/pull/375) | [#342](https://github.com/secfoo-com/secfoo/issues/342) Security: retrying a blocked `git commit` within 30 s is allowed without a scan (dedup returns allow) | medium | +6 |
@@ -82,7 +84,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#298](https://github.com/secfoo-com/secfoo/pull/298) | [#248](https://github.com/secfoo-com/secfoo/issues/248) Automations for Devin: Devin Local hooks (ex-Windsurf) and cloud Automations | medium | +6 |
 | 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#297](https://github.com/secfoo-com/secfoo/pull/297) | [#247](https://github.com/secfoo-com/secfoo/issues/247) Automations for Gemini CLI and Antigravity (agy): extension hooks and .agents/hooks.json | medium | +6 |
 | 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#296](https://github.com/secfoo-com/secfoo/pull/296) | [#246](https://github.com/secfoo-com/secfoo/issues/246) Automations for OpenAI Codex: trusted hooks, shared skills, scheduled tasks | medium | +6 |
-| 2026-12-10 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | [#331](https://github.com/secfoo-com/secfoo/pull/331) | [#318](https://github.com/secfoo-com/secfoo/issues/318) Field tests: a rerunnable real-app harness (`field/` recipes, expected verdicts, weekly workflow) | medium | +6 |
 
 ## Needs a difficulty label
 
