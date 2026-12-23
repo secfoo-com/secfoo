@@ -41,7 +41,12 @@ from pathlib import Path
 from typing import NamedTuple
 
 from secfoo.report.code_region import hash_code_region
-from secfoo.report.markdown import detail_blocks, example_finding_ids, prose_source
+from secfoo.report.markdown import (
+    detail_blocks,
+    example_finding_ids,
+    prose_source,
+    table_rows,
+)
 from secfoo.report.markdown import section as _extract_section
 
 SKILL_ID = "sast"
@@ -115,9 +120,7 @@ def extract_findings_register_rows(report_markdown: str) -> list[dict[str, str]]
     module never falls back to guessing a vector for an older report.
     """
     section = prose_source(_extract_section(report_markdown, "Findings Register"))
-    rows = []
-    for match in _FINDINGS_REGISTER_ROW_RE.finditer(section):
-        rows.append({key: value.strip() for key, value in match.groupdict().items()})
+    rows = list(table_rows(_FINDINGS_REGISTER_ROW_RE, section))
     # Keep legacy register rows without narratives, but never persist an
     # identifier whose only detail heading belongs to a quoted/code example.
     examples = example_finding_ids(report_markdown)

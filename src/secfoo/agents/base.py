@@ -92,6 +92,11 @@ class Usage:
 
 class AgentAdapter(ABC):
     name: ClassVar[str]
+    # True for an adapter that reads the target and builds the model's input
+    # itself (the api agent): the runner then passes the user's --exclude
+    # list to run() as exclude_paths. CLI agents read files on their own and
+    # get the list in the prompt instead.
+    collects_files: ClassVar[bool] = False
     binary: ClassVar[str]
     default_timeout_seconds: ClassVar[int] = 1800
     # Send the prompt on stdin instead of argv. npm-installed CLIs are
