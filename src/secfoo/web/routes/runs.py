@@ -31,6 +31,22 @@ def _store_file(path: str) -> Path:
     return resolved
 
 
+@router.get("/runs")
+def runs_list(request: Request, page: str | None = None):
+    with RunRepository() as repo:
+        total = repo.count_runs()
+        runs_page = paginate(total, page, base_url="/runs")
+        runs = repo.list_runs(limit=runs_page.limit, offset=runs_page.offset)
+    return templates.TemplateResponse(
+        request,
+        "runs_list.html",
+        {
+            "runs": runs,
+            "page": runs_page.with_items(runs),
+        },
+    )
+
+
 @router.get("/runs/{run_uuid}")
 def run_detail(
     request: Request,
