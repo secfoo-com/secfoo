@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import findings_badges, responsible_ai_badges, empty_state %}
+{% from "_macros.html" import findings_badges, responsible_ai_badges, empty_state, pager %}
 {% block title %}secfoo — Assessments{% endblock %}
 {% block content %}
 {% from "_page.html" import page_head %}
@@ -45,6 +45,7 @@
   <input type="hidden" name="status" value="{{ active_status }}">
   <input type="hidden" name="q" value="{{ search }}">
   <input type="hidden" name="sort" value="{{ '' if selected_sort == 'recent' else selected_sort }}">
+  <input type="hidden" name="page" value="{{ page.page if page.page > 1 else '' }}">
   <label class="ds-caption" for="bulk-new-status">Set status of selected assessments to</label>
   <select class="select" id="bulk-new-status" name="new_status">
     {%- for value in status_options %}
@@ -85,6 +86,7 @@
     </tbody>
   </table>
 </div>
+{{ pager(page) }}
 {% elif counts.all == 0 %}
 {% call empty_state("No assessments yet", "/assessments/new", "New Assessment", "u-mt-6") %}
   An assessment groups the security checks for one application. Create one,

@@ -73,6 +73,7 @@ class ArchitectureDashboard:
     gate_mix: dict[str, int] = field(default_factory=dict)
     top_standards: list[tuple[str, int]] = field(default_factory=list)
     top_standards_preview: list[tuple[str, int]] = field(default_factory=list)
+    standards: list[tuple[str, int]] = field(default_factory=list)
     standards_total: int = 0
     # Stored reports that could not be parsed (shown as a warning: not a clean scan).
     unparsable_reports: list[str] = field(default_factory=list)
@@ -189,6 +190,7 @@ def build(repo: RunRepository) -> ArchitectureDashboard:
 
     dash.root_causes = root_cause_counter.most_common()
     ranked_standards = standards_counter.most_common()
+    dash.standards = ranked_standards
     dash.standards_total = len(ranked_standards)
     dash.top_standards = ranked_standards[:STANDARDS_LIST_LIMIT]
     dash.top_standards_preview = ranked_standards[:STANDARDS_PREVIEW_LIMIT]

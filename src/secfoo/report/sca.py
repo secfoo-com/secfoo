@@ -23,7 +23,12 @@ import hashlib
 import re
 
 from secfoo import osv
-from secfoo.report.markdown import detail_blocks, example_finding_ids, prose_source
+from secfoo.report.markdown import (
+    detail_blocks,
+    example_finding_ids,
+    prose_source,
+    table_rows,
+)
 from secfoo.report.markdown import section as _extract_section
 
 SKILL_ID = "sca-reachability"
@@ -89,8 +94,7 @@ def extract_dependency_inventory_rows(report_markdown: str) -> list[dict[str, st
     """
     section = prose_source(_extract_section(report_markdown, "Dependency Inventory"))
     rows = []
-    for match in _DEPENDENCY_INVENTORY_ROW_RE.finditer(section):
-        data = {key: value.strip() for key, value in match.groupdict().items()}
+    for data in table_rows(_DEPENDENCY_INVENTORY_ROW_RE, section):
         if _is_table_furniture(data["package"]):
             continue
         rows.append(data)
@@ -104,9 +108,7 @@ def extract_risk_register_rows(report_markdown: str) -> list[dict[str, str]]:
     this contract version, simply yield an empty list.
     """
     section = prose_source(_extract_section(report_markdown, "Risk Register"))
-    rows = []
-    for match in _RISK_REGISTER_ROW_RE.finditer(section):
-        rows.append({key: value.strip() for key, value in match.groupdict().items()})
+    rows = list(table_rows(_RISK_REGISTER_ROW_RE, section))
     # Keep legacy register rows without narratives, but never persist an
     # identifier whose only detail heading belongs to a quoted/code example.
     examples = example_finding_ids(report_markdown)

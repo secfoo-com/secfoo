@@ -28,6 +28,7 @@ from secfoo.automations.recipes import (
 )
 
 DEDUP_TTL_SECONDS = 30.0
+DEDUP_IN_FLIGHT_MARGIN_SECONDS = 15.0
 
 logger = logging.getLogger(__name__)
 
@@ -273,6 +274,50 @@ class _DedupSlot:
     result_file: Path
     token: str
     started_at: float
+    expires_at: float = 0.0
+
+
+def _read_lock_metadata(lock_file: Path) -> tuple[str, float | None, str]:
+    """Return `(token, expires_at, state)` from a dedup lock file."""
+    try:
+        raw = lock_file.read_text(encoding="utf-8", errors="replace")
+        loaded = json.loads(raw)
+    except (OSError, json.JSONDecodeError) as exc:
+        # Treat unreadable or legacy plain-text lock files as metadata-less.
+        logger.debug("dedup lock metadata unreadable: %s", exc)
+        return "", None, ""
+    if not isinstance(loaded, dict):
+        return "", None, ""
+    token = loaded["token"] if isinstance(loaded.get("token"), str) else ""
+    raw_expires = loaded.get("expires_at")
+    expires_at = (
+        float(raw_expires)
+        if isinstance(raw_expires, (int, float)) and not isinstance(raw_expires, bool)
+        else None
+    )
+    state = loaded["state"] if isinstance(loaded.get("state"), str) else ""
+    return token, expires_at, state
+
+
+def _is_lock_expired(
+    lock_file: Path,
+    *,
+    replay_ttl_seconds: float,
+    now: float | None = None,
+) -> bool:
+    """Return True if *lock_file* is missing or past its active window."""
+    ts = time.time() if now is None else now
+    try:
+        st = lock_file.stat()
+    except OSError:
+        return True
+    _, expires_at, state = _read_lock_metadata(lock_file)
+    if expires_at is not None:
+        if ts >= expires_at:
+            return True
+        # Honor mtime aging on completed locks (e.g. legacy tooling or tests using os.utime).
+        return state == "completed" and (ts - st.st_mtime) >= replay_ttl_seconds
+    return (ts - st.st_mtime) >= replay_ttl_seconds
 
 
 def _acquire_dedup_slot(
@@ -282,16 +327,19 @@ def _acquire_dedup_slot(
     session_ref: str,
     diff_hash: str,
     ttl_seconds: float = DEDUP_TTL_SECONDS,
+    in_flight_ttl_seconds: float | None = None,
 ) -> _DedupSlot:
     """Acquire the dedup slot atomically, or return the active slot held by another run."""
     digest = hashlib.sha256(f"{recipe_id}\0{session_ref}\0{diff_hash}".encode()).hexdigest()[:24]
     lock_file = dedup_dir / f"{digest}.lock"
     result_file = dedup_dir / f"{digest}.result.json"
     token = uuid.uuid4().hex
+    active_in_flight_ttl = ttl_seconds if in_flight_ttl_seconds is None else in_flight_ttl_seconds
     try:
         dedup_dir.mkdir(parents=True, exist_ok=True)
     except OSError:
-        return _DedupSlot(True, lock_file, result_file, token, time.time())
+        now = time.time()
+        return _DedupSlot(True, lock_file, result_file, token, now, now + active_in_flight_ttl)
 
     for _ in range(2):
         now = time.time()
@@ -302,35 +350,52 @@ def _acquire_dedup_slot(
                 st = lock_file.stat()
             except OSError:
                 continue
-            if (now - st.st_mtime) >= ttl_seconds:
+            if _is_lock_expired(lock_file, replay_ttl_seconds=ttl_seconds, now=now):
                 result_file.unlink(missing_ok=True)
                 lock_file.unlink(missing_ok=True)
                 continue
-            existing_token = ""
-            try:
-                raw = lock_file.read_text(encoding="utf-8", errors="replace")
-                loaded = json.loads(raw)
-                if isinstance(loaded, dict) and isinstance(loaded.get("token"), str):
-                    existing_token = loaded["token"]
-            except (OSError, json.JSONDecodeError):
-                pass
-            return _DedupSlot(False, lock_file, result_file, existing_token, st.st_mtime)
+            existing_token, existing_expires_at, _ = _read_lock_metadata(lock_file)
+            expires_at = existing_expires_at if existing_expires_at is not None else st.st_mtime + ttl_seconds
+            return _DedupSlot(False, lock_file, result_file, existing_token, st.st_mtime, expires_at)
         except OSError:
-            return _DedupSlot(True, lock_file, result_file, token, now)
+            return _DedupSlot(True, lock_file, result_file, token, now, now + active_in_flight_ttl)
 
+        expires_at = now + active_in_flight_ttl
         try:
-            payload = json.dumps({"token": token, "started_at": now, "pid": os.getpid()})
+            payload = json.dumps(
+                {
+                    "token": token,
+                    "started_at": now,
+                    "expires_at": expires_at,
+                    "state": "in_flight",
+                    "pid": os.getpid(),
+                }
+            )
             os.write(fd, payload.encode("utf-8"))
         finally:
             os.close(fd)
         result_file.unlink(missing_ok=True)
-        return _DedupSlot(True, lock_file, result_file, token, now)
+        return _DedupSlot(True, lock_file, result_file, token, now, expires_at)
 
-    return _DedupSlot(False, lock_file, result_file, "", time.time())
+    now = time.time()
+    return _DedupSlot(False, lock_file, result_file, "", now, now + ttl_seconds)
 
 
-def _store_dedup_result(slot: _DedupSlot, result: HookResult) -> None:
-    """Persist the completed HookResult atomically next to its lock file."""
+def _lock_owned_by(slot: _DedupSlot) -> bool:
+    """Return True if *slot.lock_file* still carries *slot.token*."""
+    current_token, _, _ = _read_lock_metadata(slot.lock_file)
+    return bool(slot.token) and current_token == slot.token
+
+
+def _store_dedup_result(
+    slot: _DedupSlot,
+    result: HookResult,
+    *,
+    replay_ttl_seconds: float = DEDUP_TTL_SECONDS,
+) -> None:
+    """Persist the completed HookResult atomically and shorten the lock to the replay TTL."""
+    if not _lock_owned_by(slot):
+        return
     payload = {
         "token": slot.token,
         "decision": result.decision,
@@ -341,14 +406,32 @@ def _store_dedup_result(slot: _DedupSlot, result: HookResult) -> None:
         "backgrounded": result.backgrounded,
         "run_id": result.run_id,
     }
-    tmp = slot.result_file.with_name(f".{slot.result_file.name}.{uuid.uuid4().hex}.tmp")
+    tmp_result = slot.result_file.with_name(f".{slot.result_file.name}.{uuid.uuid4().hex}.tmp")
+    tmp_lock = slot.lock_file.with_name(f".{slot.lock_file.name}.{uuid.uuid4().hex}.tmp")
     try:
-        tmp.write_text(json.dumps(payload), encoding="utf-8")
-        os.replace(tmp, slot.result_file)
-        os.utime(slot.lock_file, None)
+        tmp_result.write_text(json.dumps(payload), encoding="utf-8")
+        if not _lock_owned_by(slot):
+            tmp_result.unlink(missing_ok=True)
+            return
+        os.replace(tmp_result, slot.result_file)
+        completed_at = time.time()
+        lock_payload = {
+            "token": slot.token,
+            "started_at": slot.started_at,
+            "completed_at": completed_at,
+            "expires_at": completed_at + replay_ttl_seconds,
+            "state": "completed",
+            "pid": os.getpid(),
+        }
+        tmp_lock.write_text(json.dumps(lock_payload), encoding="utf-8")
+        if not _lock_owned_by(slot):
+            tmp_lock.unlink(missing_ok=True)
+            return
+        os.replace(tmp_lock, slot.lock_file)
     except OSError as exc:
         logger.debug("dedup result write skipped: %s", exc)
-        tmp.unlink(missing_ok=True)
+        tmp_result.unlink(missing_ok=True)
+        tmp_lock.unlink(missing_ok=True)
 
 
 def _read_dedup_result(slot: _DedupSlot) -> HookResult | None:
@@ -391,7 +474,7 @@ def _wait_for_dedup_result(
         try:
             if not slot.lock_file.exists():
                 return None
-            if (time.time() - slot.lock_file.stat().st_mtime) >= ttl_seconds:
+            if _is_lock_expired(slot.lock_file, replay_ttl_seconds=ttl_seconds):
                 return None
         except OSError:
             return None
@@ -776,15 +859,17 @@ def execute_hook(
         diff_hash = _compute_diff_hash(cwd, changed, event.command, scope=recipe.scope)
         active_dedup_dir = _default_dedup_dir() if dedup_dir is None else dedup_dir
         session_ref = event.session_id or "default"
+        in_flight_ttl = max(float(recipe.budget_seconds) + DEDUP_IN_FLIGHT_MARGIN_SECONDS, dedup_ttl_seconds)
         slot = _acquire_dedup_slot(
             active_dedup_dir,
             recipe_id=recipe.id,
             session_ref=session_ref,
             diff_hash=diff_hash,
             ttl_seconds=dedup_ttl_seconds,
+            in_flight_ttl_seconds=in_flight_ttl,
         )
         if not slot.acquired:
-            wait_s = min(float(recipe.budget_seconds), dedup_ttl_seconds) if dedup_wait_seconds is None else dedup_wait_seconds
+            wait_s = max(0.0, slot.expires_at - time.time()) if dedup_wait_seconds is None else dedup_wait_seconds
             cached = _wait_for_dedup_result(slot, ttl_seconds=dedup_ttl_seconds, wait_seconds=wait_s)
             if cached is not None:
                 out, code = render_for_host(effective_host, cached)
@@ -793,7 +878,7 @@ def execute_hook(
             still_active = False
             try:
                 if slot.lock_file.exists():
-                    still_active = (time.time() - slot.lock_file.stat().st_mtime) < dedup_ttl_seconds
+                    still_active = not _is_lock_expired(slot.lock_file, replay_ttl_seconds=dedup_ttl_seconds)
             except OSError:
                 still_active = False
 
@@ -804,6 +889,7 @@ def execute_hook(
                     session_ref=session_ref,
                     diff_hash=diff_hash,
                     ttl_seconds=dedup_ttl_seconds,
+                    in_flight_ttl_seconds=in_flight_ttl,
                 )
             if not slot.acquired:
                 cached = _read_dedup_result(slot)
@@ -828,7 +914,7 @@ def execute_hook(
 
         def _finish(result: HookResult) -> tuple[str, int, str | None]:
             nonlocal stored
-            _store_dedup_result(slot, result)
+            _store_dedup_result(slot, result, replay_ttl_seconds=dedup_ttl_seconds)
             stored = True
             out, code = render_for_host(effective_host, result)
             return out, code, warning
@@ -878,7 +964,7 @@ def execute_hook(
 
             return _finish(HookResult(decision="allow", event=event.event, message=outcome.summary))
         finally:
-            if not stored:
+            if not stored and _lock_owned_by(slot):
                 slot.lock_file.unlink(missing_ok=True)
     except Exception as exc:  # noqa: BLE001 -- fail-open by contract
         print(f"[secfoo hook] fail-open error: {exc}", file=sys.stderr)
