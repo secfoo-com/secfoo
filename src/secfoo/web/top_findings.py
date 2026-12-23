@@ -22,6 +22,7 @@ from secfoo import cvss
 from secfoo.report.architecture import extract_threat_register_rows
 from secfoo.report.generic import normalize_generic_severity
 from secfoo.report.markdown import section as _extract_section
+from secfoo.report.markdown import table_rows
 from secfoo.skills.loader import load_all_skills
 from secfoo.storage.repository import RunRepository
 from secfoo.web import (
@@ -60,10 +61,7 @@ class TopFinding:
 
 def _extract_third_party_findings(report_markdown: str) -> list[dict[str, str]]:
     section = _extract_section(report_markdown, "Findings")
-    rows = []
-    for match in _THIRD_PARTY_FINDING_ROW_RE.finditer(section):
-        rows.append({key: value.strip() for key, value in match.groupdict().items()})
-    return rows
+    return list(table_rows(_THIRD_PARTY_FINDING_ROW_RE, section))
 
 
 def _sast_findings(repo: RunRepository) -> list[TopFinding]:
@@ -230,7 +228,7 @@ def _generic_findings(repo: RunRepository) -> list[TopFinding]:
     return results
 
 
-def build_top_findings(repo: RunRepository, *, limit: int = 15) -> list[TopFinding]:
+def build_top_findings(repo: RunRepository, *, limit: int | None = 15) -> list[TopFinding]:
     findings = [
         *_sast_findings(repo),
         *_sca_findings(repo),
@@ -241,4 +239,4 @@ def build_top_findings(repo: RunRepository, *, limit: int = 15) -> list[TopFindi
         *_generic_findings(repo),
     ]
     findings.sort(key=lambda f: _SEVERITY_RANK.get(f.severity, 0), reverse=True)
-    return findings[:limit]
+    return findings if limit is None else findings[:limit]
