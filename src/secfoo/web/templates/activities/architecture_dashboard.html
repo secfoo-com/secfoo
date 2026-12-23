@@ -6,7 +6,7 @@
    recurring root causes, gate decisions, and standards deviation.
    See web/architecture_dashboard.py for what's real vs. approximated. #}
 
-{% from "_macros.html" import info_tip %}
+{% from "_macros.html" import info_tip, pager, view_all %}
 
 <span class="ds-overline u-d-block u-mt-8">Program dashboard</span>
 
@@ -54,7 +54,7 @@
 </div>
 
 <div class="u-d-grid u-cols-3fr-2fr u-gap-6 u-mt-8">
-  <div class="card has-info">
+  <div class="card has-info" id="ccm-domains">
     {% call info_tip("CCM domain conformance") %}
     <p>Average score per Cloud Controls Matrix domain, taken from each project's latest review.</p>
     <p>Hatched bars were not assessed (process-assured or not applicable). That is not a failing score.</p>
@@ -63,8 +63,7 @@
     <p class="card__body u-mb-4">
       Hatched = not assessed by review (process-assured or not applicable), not a failing score.
     </p>
-    <div class="widget-scroll" data-scroll-rows="10">
-    {% for row in dash.ccm_rows %}
+    {% for row in ccm_page.items %}
     <div class="conformance-bar">
       <span class="conformance-bar__label" title="{{ row.name }}">{{ row.name }}</span>
       <div class="conformance-bar__track">
@@ -77,7 +76,7 @@
       <span class="conformance-bar__value">{{ row.code }} — {% if row.hatched %}not assessed{% else %}{{ row.score }}%{% endif %}</span>
     </div>
     {% endfor %}
-    </div>
+    {{ pager(ccm_page) }}
   </div>
 
   <div>
@@ -141,7 +140,7 @@
       {% endif %}
     </div>
     {% if dash.stale_projects %}
-    <div class="table-wrap widget-scroll" data-scroll-rows="10">
+    <div class="table-wrap">
       <table class="table">
         <thead><tr><th>Project</th><th>State</th><th>Last reviewed</th></tr></thead>
         <tbody>
@@ -172,9 +171,9 @@
       {% endcall %}
     </h2>
     {% if dash.root_causes %}
+    {% set root_causes_top = dash.root_causes[:10] %}
     <div class="card">
-      <div class="widget-scroll" data-scroll-rows="10">
-      {% for cause, count in dash.root_causes %}
+      {% for cause, count in root_causes_top %}
       <div class="severity-bar">
         <span class="severity-bar__dot severity-bar__dot--low"></span>
         <span class="severity-bar__label u-w-12rem">{{ cause }}</span>
@@ -182,7 +181,7 @@
         <span class="severity-bar__count">{{ count }}</span>
       </div>
       {% endfor %}
-      </div>
+      {{ view_all(root_causes_top | length, dash.root_causes | length, "/activities/security-architecture-review/root-causes") }}
     </div>
     {% else %}
     <div class="alert alert--info"><div>No findings yet to aggregate.</div></div>
@@ -226,7 +225,7 @@
     </div>
     {% endfor %}
     {% if dash.standards_total > dash.top_standards_preview | length %}
-    <a class="ds-caption u-d-block u-mt-3" href="/activities/security-architecture-review/standards">{% if dash.standards_total > dash.top_standards | length %}View top {{ dash.top_standards | length }}{% else %}View all {{ dash.standards_total }}{% endif %} &rarr;</a>
+    {{ view_all(dash.top_standards_preview | length, dash.standards_total, "/activities/security-architecture-review/standards") }}
     {% endif %}
     {% else %}
     <p class="ds-body u-color-text-muted">No standard-specific findings cited yet.</p>
@@ -241,11 +240,13 @@
     <h4 class="card__title">Uncovered CCM domains</h4>
     <span class="stat-card__value u-d-block u-mb-3">{{ dash.uncovered_ccm_domains | length }} / 17</span>
     {% if dash.uncovered_ccm_domains %}
-    <ul class="u-m-0 u-pl-1_2rem widget-scroll" data-scroll-rows="10">
-      {% for name in dash.uncovered_ccm_domains %}
+    {% set uncovered_top = dash.uncovered_ccm_domains[:10] %}
+    <ul class="u-m-0 u-pl-1_2rem">
+      {% for name in uncovered_top %}
       <li class="ds-body u-color-text-muted">{{ name }}</li>
       {% endfor %}
     </ul>
+    {{ view_all(uncovered_top | length, dash.uncovered_ccm_domains | length, "/activities/security-architecture-review/uncovered-domains") }}
     {% else %}
     <p class="ds-body u-color-text-muted">Every domain has been assessed by at least one review.</p>
     {% endif %}

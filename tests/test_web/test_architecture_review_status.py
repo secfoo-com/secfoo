@@ -84,17 +84,18 @@ def test_by_project_ends_with_each_projects_review_status(client, tmp_path):
     assert status_of("acme/broken") == "No successful review"
 
 
-def test_by_project_shows_the_six_newest(client, tmp_path):
+def test_by_project_shows_the_ten_newest(client, tmp_path):
     repo = RunRepository()
-    for day in range(1, 9):
-        project_id = _project(repo, f"acme/svc-{day}", f"2026-11-0{day}T09:00:00+00:00")
-        _run(repo, tmp_path, project_id, status="success", started_at=f"2026-11-0{day}T09:00:00+00:00")
+    for day in range(1, 13):
+        project_id = _project(repo, f"acme/svc-{day:02d}", f"2026-11-{day:02d}T09:00:00+00:00")
+        _run(repo, tmp_path, project_id, status="success", started_at=f"2026-11-{day:02d}T09:00:00+00:00")
     repo.close()
 
     html = client.get(f"/activities/{SKILL}").text
     table = _section(html, 'id="by-project"', "</table>")
-    assert re.findall(r"acme/svc-(\d)", table) == ["8", "7", "6", "5", "4", "3"]
-    assert "Latest 6 of 8" in table
+    assert re.findall(r"acme/svc-(\d+)", table) == ["12", "11", "10", "09", "08", "07", "06", "05", "04", "03"]
+    assert "Showing 10 of 12" in html
+    assert f"/activities/{SKILL}/projects" in html
 
 
 def test_other_activities_have_no_review_status_column(client, tmp_path):
