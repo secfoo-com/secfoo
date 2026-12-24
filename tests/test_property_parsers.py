@@ -9,7 +9,7 @@ put in.
 
 from __future__ import annotations
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from secfoo.report.context_coverage import (
@@ -141,8 +141,8 @@ def test_overall_risk_rating_only_rejects_malformed_reports(text):
 # --------------------------------------------------------------------------- #
 
 frontmatter_key = st.from_regex(r"[a-z][a-z0-9_]{0,15}", fullmatch=True)
-# Values may contain ':' (the parser splits on the first one only) but not
-# newlines or '---', which would end the block.
+# Values may contain ':' (the parser splits on the first one only) and '---'
+# (only a line of its own ends the block) but not newlines.
 frontmatter_value = (
     st.text(
         alphabet=st.characters(blacklist_categories=("Cs", "Cc"), blacklist_characters="\n\r"),
@@ -150,12 +150,12 @@ frontmatter_value = (
         max_size=40,
     )
     .map(str.strip)
-    .filter(lambda v: v and "---" not in v)
+    .filter(bool)
 )
-body_text = st.text(max_size=200).filter(lambda b: "---" not in b)
 
 
-@given(fields=st.dictionaries(frontmatter_key, frontmatter_value, min_size=1, max_size=8), body=body_text)
+@given(fields=st.dictionaries(frontmatter_key, frontmatter_value, min_size=1, max_size=8), body=st.text(max_size=200))
+@example(fields={"description": "Finds eval --- and exec"}, body="First.\n\n---\n\nThen report.")
 def test_frontmatter_round_trips(fields, body):
     rendered = "---\n" + "".join(f"{k}: {v}\n" for k, v in fields.items()) + "---\n" + body
     parsed_fields, parsed_body = _parse_frontmatter(rendered, source="<test>")
