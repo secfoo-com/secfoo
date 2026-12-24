@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-24T05:59:17Z",
+  "generated_at": "2026-12-24T13:48:07Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -1325,7 +1325,7 @@
         "medium": 0,
         "low": 1
       },
-      "merged_prs": 47,
+      "merged_prs": 48,
       "awards": [
         {
           "pr": 366,
@@ -1350,7 +1350,7 @@
         "medium": 0,
         "low": 1
       },
-      "merged_prs": 11,
+      "merged_prs": 12,
       "awards": [
         {
           "pr": 182,
@@ -1645,19 +1645,6 @@
       "level": null
     },
     {
-      "login": "arjun-k047",
-      "points": 0,
-      "counts": {
-        "hard": 0,
-        "medium": 0,
-        "low": 0
-      },
-      "merged_prs": 1,
-      "awards": [],
-      "rank": 37,
-      "level": null
-    },
-    {
       "login": "Bungic",
       "points": 0,
       "counts": {
@@ -1665,13 +1652,26 @@
         "medium": 0,
         "low": 0
       },
-      "merged_prs": 1,
+      "merged_prs": 2,
+      "awards": [],
+      "rank": 37,
+      "level": null
+    },
+    {
+      "login": "paulosouza9",
+      "points": 0,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 2,
       "awards": [],
       "rank": 38,
       "level": null
     },
     {
-      "login": "dchaudhari7177",
+      "login": "arjun-k047",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1684,7 +1684,7 @@
       "level": null
     },
     {
-      "login": "deba310984",
+      "login": "dchaudhari7177",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1697,7 +1697,7 @@
       "level": null
     },
     {
-      "login": "geet038",
+      "login": "deba310984",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1710,7 +1710,7 @@
       "level": null
     },
     {
-      "login": "hemanthexe",
+      "login": "geet038",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1723,7 +1723,7 @@
       "level": null
     },
     {
-      "login": "Melwinjoel20",
+      "login": "hemanthexe",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1736,7 +1736,7 @@
       "level": null
     },
     {
-      "login": "pcaarvalho",
+      "login": "Melwinjoel20",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1749,7 +1749,7 @@
       "level": null
     },
     {
-      "login": "Theankitmishra",
+      "login": "pcaarvalho",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1762,7 +1762,7 @@
       "level": null
     },
     {
-      "login": "xfurqan0",
+      "login": "Theankitmishra",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1772,6 +1772,19 @@
       "merged_prs": 1,
       "awards": [],
       "rank": 46,
+      "level": null
+    },
+    {
+      "login": "xfurqan0",
+      "points": 0,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 1,
+      "awards": [],
+      "rank": 47,
       "level": null
     }
   ],
