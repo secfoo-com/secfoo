@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-24T13:48:07Z",
+  "generated_at": "2026-12-24T22:50:18Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -571,72 +571,14 @@
       "level": "Silver"
     },
     {
-      "login": "aaas72",
-      "points": 28,
-      "counts": {
-        "hard": 1,
-        "medium": 3,
-        "low": 0
-      },
-      "merged_prs": 4,
-      "awards": [
-        {
-          "pr": 162,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/162",
-          "issue": 153,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/153",
-          "issue_title": "Overall risk rating: accept the rating line small models actually write (30 of 32 fresh evaluation runs failed on it)",
-          "contributor": "aaas72",
-          "merged_at": "2026-11-20T18:37:06Z",
-          "difficulty": "medium",
-          "points": 6
-        },
-        {
-          "pr": 183,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/183",
-          "issue": 112,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/112",
-          "issue_title": "Bug: line ranges and multi-file locations become bogus file paths (breaks fingerprints and SARIF locations)",
-          "contributor": "aaas72",
-          "merged_at": "2026-11-21T08:48:19Z",
-          "difficulty": "medium",
-          "points": 6
-        },
-        {
-          "pr": 189,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/189",
-          "issue": 118,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/118",
-          "issue_title": "Security review of the local dashboard: CSRF on state-changing routes, DNS rebinding, and an XSS regression suite",
-          "contributor": "aaas72",
-          "merged_at": "2026-11-21T22:19:45Z",
-          "difficulty": "hard",
-          "points": 10
-        },
-        {
-          "pr": 191,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/191",
-          "issue": 113,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/113",
-          "issue_title": "Bug: sensor test fails on macOS; CI only runs on Ubuntu. Add macOS and Windows to the matrix and fix what breaks",
-          "contributor": "aaas72",
-          "merged_at": "2026-11-22T15:25:16Z",
-          "difficulty": "medium",
-          "points": 6
-        }
-      ],
-      "rank": 4,
-      "level": "Bronze"
-    },
-    {
       "login": "inanitynoupcase",
-      "points": 24,
+      "points": 30,
       "counts": {
         "hard": 0,
-        "medium": 2,
+        "medium": 3,
         "low": 4
       },
-      "merged_prs": 6,
+      "merged_prs": 7,
       "awards": [
         {
           "pr": 365,
@@ -703,10 +645,79 @@
           "merged_at": "2026-12-23T21:06:08Z",
           "difficulty": "low",
           "points": 3
+        },
+        {
+          "pr": 439,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/439",
+          "issue": 394,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/394",
+          "issue_title": "Project pages: paginate runs, activities, threat-model correlation and runtime tables",
+          "contributor": "inanitynoupcase",
+          "merged_at": "2026-12-24T15:25:02Z",
+          "difficulty": "medium",
+          "points": 6
+        }
+      ],
+      "rank": 4,
+      "level": "Bronze"
+    },
+    {
+      "login": "aaas72",
+      "points": 28,
+      "counts": {
+        "hard": 1,
+        "medium": 3,
+        "low": 0
+      },
+      "merged_prs": 4,
+      "awards": [
+        {
+          "pr": 162,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/162",
+          "issue": 153,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/153",
+          "issue_title": "Overall risk rating: accept the rating line small models actually write (30 of 32 fresh evaluation runs failed on it)",
+          "contributor": "aaas72",
+          "merged_at": "2026-11-20T18:37:06Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 183,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/183",
+          "issue": 112,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/112",
+          "issue_title": "Bug: line ranges and multi-file locations become bogus file paths (breaks fingerprints and SARIF locations)",
+          "contributor": "aaas72",
+          "merged_at": "2026-11-21T08:48:19Z",
+          "difficulty": "medium",
+          "points": 6
+        },
+        {
+          "pr": 189,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/189",
+          "issue": 118,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/118",
+          "issue_title": "Security review of the local dashboard: CSRF on state-changing routes, DNS rebinding, and an XSS regression suite",
+          "contributor": "aaas72",
+          "merged_at": "2026-11-21T22:19:45Z",
+          "difficulty": "hard",
+          "points": 10
+        },
+        {
+          "pr": 191,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/191",
+          "issue": 113,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/113",
+          "issue_title": "Bug: sensor test fails on macOS; CI only runs on Ubuntu. Add macOS and Windows to the matrix and fix what breaks",
+          "contributor": "aaas72",
+          "merged_at": "2026-11-22T15:25:16Z",
+          "difficulty": "medium",
+          "points": 6
         }
       ],
       "rank": 5,
-      "level": null
+      "level": "Bronze"
     },
     {
       "login": "kushaldave002",
@@ -1493,6 +1504,31 @@
       "level": null
     },
     {
+      "login": "kapilrc",
+      "points": 3,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 1
+      },
+      "merged_prs": 1,
+      "awards": [
+        {
+          "pr": 441,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/441",
+          "issue": 396,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/396",
+          "issue_title": "SCA: paginate the vulnerabilities list and affected projects; cap dashboard widgets at 10",
+          "contributor": "kapilrc",
+          "merged_at": "2026-12-24T15:33:55Z",
+          "difficulty": "low",
+          "points": 3
+        }
+      ],
+      "rank": 29,
+      "level": null
+    },
+    {
       "login": "Kidkender",
       "points": 3,
       "counts": {
@@ -1514,7 +1550,7 @@
           "points": 3
         }
       ],
-      "rank": 29,
+      "rank": 30,
       "level": null
     },
     {
@@ -1539,7 +1575,7 @@
           "points": 3
         }
       ],
-      "rank": 30,
+      "rank": 31,
       "level": null
     },
     {
@@ -1564,7 +1600,7 @@
           "points": 3
         }
       ],
-      "rank": 31,
+      "rank": 32,
       "level": null
     },
     {
@@ -1589,7 +1625,7 @@
           "points": 3
         }
       ],
-      "rank": 32,
+      "rank": 33,
       "level": null
     },
     {
@@ -1602,7 +1638,7 @@
       },
       "merged_prs": 9,
       "awards": [],
-      "rank": 33,
+      "rank": 34,
       "level": null
     },
     {
@@ -1615,7 +1651,7 @@
       },
       "merged_prs": 8,
       "awards": [],
-      "rank": 34,
+      "rank": 35,
       "level": null
     },
     {
@@ -1628,7 +1664,20 @@
       },
       "merged_prs": 7,
       "awards": [],
-      "rank": 35,
+      "rank": 36,
+      "level": null
+    },
+    {
+      "login": "paulosouza9",
+      "points": 0,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 4,
+      "awards": [],
+      "rank": 37,
       "level": null
     },
     {
@@ -1641,7 +1690,7 @@
       },
       "merged_prs": 3,
       "awards": [],
-      "rank": 36,
+      "rank": 38,
       "level": null
     },
     {
@@ -1654,20 +1703,7 @@
       },
       "merged_prs": 2,
       "awards": [],
-      "rank": 37,
-      "level": null
-    },
-    {
-      "login": "paulosouza9",
-      "points": 0,
-      "counts": {
-        "hard": 0,
-        "medium": 0,
-        "low": 0
-      },
-      "merged_prs": 2,
-      "awards": [],
-      "rank": 38,
+      "rank": 39,
       "level": null
     },
     {
@@ -1680,7 +1716,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 39,
+      "rank": 40,
       "level": null
     },
     {
@@ -1693,7 +1729,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 40,
+      "rank": 41,
       "level": null
     },
     {
@@ -1706,7 +1742,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 41,
+      "rank": 42,
       "level": null
     },
     {
@@ -1719,7 +1755,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 42,
+      "rank": 43,
       "level": null
     },
     {
@@ -1732,7 +1768,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 43,
+      "rank": 44,
       "level": null
     },
     {
@@ -1745,7 +1781,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 44,
+      "rank": 45,
       "level": null
     },
     {
@@ -1758,7 +1794,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 45,
+      "rank": 46,
       "level": null
     },
     {
@@ -1771,7 +1807,7 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 46,
+      "rank": 47,
       "level": null
     },
     {
@@ -1784,11 +1820,33 @@
       },
       "merged_prs": 1,
       "awards": [],
-      "rank": 47,
+      "rank": 48,
       "level": null
     }
   ],
   "awards": [
+    {
+      "pr": 441,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/441",
+      "issue": 396,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/396",
+      "issue_title": "SCA: paginate the vulnerabilities list and affected projects; cap dashboard widgets at 10",
+      "contributor": "kapilrc",
+      "merged_at": "2026-12-24T15:33:55Z",
+      "difficulty": "low",
+      "points": 3
+    },
+    {
+      "pr": 439,
+      "pr_url": "https://github.com/secfoo-com/secfoo/pull/439",
+      "issue": 394,
+      "issue_url": "https://github.com/secfoo-com/secfoo/issues/394",
+      "issue_title": "Project pages: paginate runs, activities, threat-model correlation and runtime tables",
+      "contributor": "inanitynoupcase",
+      "merged_at": "2026-12-24T15:25:02Z",
+      "difficulty": "medium",
+      "points": 6
+    },
     {
       "pr": 417,
       "pr_url": "https://github.com/secfoo-com/secfoo/pull/417",

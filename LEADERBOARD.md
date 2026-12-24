@@ -1,6 +1,6 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-12-24 13:48:07 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-12-24 22:50:18 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
@@ -9,8 +9,8 @@ _Updated 2026-12-24 13:48:07 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 1 | [@Sanjai-Gopal](https://github.com/Sanjai-Gopal) | **170** | Gold | 8 | 15 | 0 | 24 |
 | 2 | [@karthickmk2001](https://github.com/karthickmk2001) | **88** | Silver | 4 | 7 | 2 | 20 |
 | 3 | [@SriRamkunamsetty](https://github.com/SriRamkunamsetty) | **84** | Silver | 6 | 4 | 0 | 11 |
-| 4 | [@aaas72](https://github.com/aaas72) | **28** | Bronze | 1 | 3 | 0 | 4 |
-| 5 | [@inanitynoupcase](https://github.com/inanitynoupcase) | **24** | — | 0 | 2 | 4 | 6 |
+| 4 | [@inanitynoupcase](https://github.com/inanitynoupcase) | **30** | Bronze | 0 | 3 | 4 | 7 |
+| 5 | [@aaas72](https://github.com/aaas72) | **28** | Bronze | 1 | 3 | 0 | 4 |
 | 6 | [@kushaldave002](https://github.com/kushaldave002) | **18** | — | 0 | 3 | 0 | 3 |
 | 7 | [@Labu1](https://github.com/Labu1) | **18** | — | 0 | 2 | 2 | 5 |
 | 8 | [@vashisht-k](https://github.com/vashisht-k) | **18** | — | 0 | 2 | 2 | 4 |
@@ -34,12 +34,13 @@ _Updated 2026-12-24 13:48:07 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 26 | [@exitliqllm](https://github.com/exitliqllm) | **3** | — | 0 | 0 | 1 | 1 |
 | 27 | [@Gauravchaudhary76](https://github.com/Gauravchaudhary76) | **3** | — | 0 | 0 | 1 | 1 |
 | 28 | [@JuanMCanchala](https://github.com/JuanMCanchala) | **3** | — | 0 | 0 | 1 | 1 |
-| 29 | [@Kidkender](https://github.com/Kidkender) | **3** | — | 0 | 0 | 1 | 1 |
-| 30 | [@niharika3715](https://github.com/niharika3715) | **3** | — | 0 | 0 | 1 | 1 |
-| 31 | [@onetwothird](https://github.com/onetwothird) | **3** | — | 0 | 0 | 1 | 1 |
-| 32 | [@SrivarsanK](https://github.com/SrivarsanK) | **3** | — | 0 | 0 | 1 | 1 |
+| 29 | [@kapilrc](https://github.com/kapilrc) | **3** | — | 0 | 0 | 1 | 1 |
+| 30 | [@Kidkender](https://github.com/Kidkender) | **3** | — | 0 | 0 | 1 | 1 |
+| 31 | [@niharika3715](https://github.com/niharika3715) | **3** | — | 0 | 0 | 1 | 1 |
+| 32 | [@onetwothird](https://github.com/onetwothird) | **3** | — | 0 | 0 | 1 | 1 |
+| 33 | [@SrivarsanK](https://github.com/SrivarsanK) | **3** | — | 0 | 0 | 1 | 1 |
 
-Merged PRs but no scored issues yet: [@Varunpoojari](https://github.com/Varunpoojari), [@Manoj7ar](https://github.com/Manoj7ar), [@AmirNCI](https://github.com/AmirNCI), [@goul4rt](https://github.com/goul4rt), [@Bungic](https://github.com/Bungic), [@paulosouza9](https://github.com/paulosouza9), [@arjun-k047](https://github.com/arjun-k047), [@dchaudhari7177](https://github.com/dchaudhari7177), [@deba310984](https://github.com/deba310984), [@geet038](https://github.com/geet038), [@hemanthexe](https://github.com/hemanthexe), [@Melwinjoel20](https://github.com/Melwinjoel20), [@pcaarvalho](https://github.com/pcaarvalho), [@Theankitmishra](https://github.com/Theankitmishra), [@xfurqan0](https://github.com/xfurqan0).
+Merged PRs but no scored issues yet: [@Varunpoojari](https://github.com/Varunpoojari), [@Manoj7ar](https://github.com/Manoj7ar), [@AmirNCI](https://github.com/AmirNCI), [@paulosouza9](https://github.com/paulosouza9), [@goul4rt](https://github.com/goul4rt), [@Bungic](https://github.com/Bungic), [@arjun-k047](https://github.com/arjun-k047), [@dchaudhari7177](https://github.com/dchaudhari7177), [@deba310984](https://github.com/deba310984), [@geet038](https://github.com/geet038), [@hemanthexe](https://github.com/hemanthexe), [@Melwinjoel20](https://github.com/Melwinjoel20), [@pcaarvalho](https://github.com/pcaarvalho), [@Theankitmishra](https://github.com/Theankitmishra), [@xfurqan0](https://github.com/xfurqan0).
 
 ## How points work
 
@@ -63,6 +64,8 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 
 | Merged | Contributor | PR | Issue | Difficulty | Points |
 |---|---|---|---|---|---:|
+| 2026-12-24 | [@kapilrc](https://github.com/kapilrc) | [#441](https://github.com/secfoo-com/secfoo/pull/441) | [#396](https://github.com/secfoo-com/secfoo/issues/396) SCA: paginate the vulnerabilities list and affected projects; cap dashboard widgets at 10 | low | +3 |
+| 2026-12-24 | [@inanitynoupcase](https://github.com/inanitynoupcase) | [#439](https://github.com/secfoo-com/secfoo/pull/439) | [#394](https://github.com/secfoo-com/secfoo/issues/394) Project pages: paginate runs, activities, threat-model correlation and runtime tables | medium | +6 |
 | 2026-12-23 | [@R2W1cs](https://github.com/R2W1cs) | [#417](https://github.com/secfoo-com/secfoo/pull/417) | [#398](https://github.com/secfoo-com/secfoo/issues/398) Threat modeling: cap recurring patterns, gap threats and by-project tables; paginate accepted, assumptions and post-build pages | medium | +6 |
 | 2026-12-23 | [@R2W1cs](https://github.com/R2W1cs) | [#416](https://github.com/secfoo-com/secfoo/pull/416) | [#400](https://github.com/secfoo-com/secfoo/issues/400) Responsible AI, third-party and custom-skill dashboards: 10 rows (and 10 system columns) per page | medium | +6 |
 | 2026-12-23 | [@Gauravchaudhary76](https://github.com/Gauravchaudhary76) | [#412](https://github.com/secfoo-com/secfoo/pull/412) | [#399](https://github.com/secfoo-com/secfoo/issues/399) Security architecture review and shared activity pages: cap CCM, root-cause, standards and by-project tables | low | +3 |
@@ -86,8 +89,6 @@ Each issue is scored once, for the first PR merged that closes it. Bots are excl
 | 2026-12-17 | [@JuanMCanchala](https://github.com/JuanMCanchala) | [#368](https://github.com/secfoo-com/secfoo/pull/368) | [#348](https://github.com/secfoo-com/secfoo/issues/348) Codex: `secret-on-edit` never scans, because edits arrive as `apply_patch` with the patch text, not a file path | low | +3 |
 | 2026-12-17 | [@vsn411](https://github.com/vsn411) | [#366](https://github.com/secfoo-com/secfoo/pull/366) | [#341](https://github.com/secfoo-com/secfoo/issues/341) Automations never block anything: `secfoo hook` spawns `python -m secfoo`, which doesn't exist | low | +3 |
 | 2026-12-17 | [@Kidkender](https://github.com/Kidkender) | [#362](https://github.com/secfoo-com/secfoo/pull/362) | [#360](https://github.com/secfoo-com/secfoo/issues/360) Cloud Run sensor manifest: `metadata.name: {app_name}` is unquoted YAML | low | +3 |
-| 2026-12-17 | [@hedigrrr1](https://github.com/hedigrrr1) | [#357](https://github.com/secfoo-com/secfoo/pull/357) | [#346](https://github.com/secfoo-com/secfoo/issues/346) Explicit `--host` is overridden by payload sniffing: Codex, Devin, Droid and Kiro hooks are treated as Claude | medium | +6 |
-| 2026-12-17 | [@hedigrrr1](https://github.com/hedigrrr1) | [#356](https://github.com/secfoo-com/secfoo/pull/356) | [#352](https://github.com/secfoo-com/secfoo/issues/352) Hook dedup locks ignore `SECFOO_HOME` and always go to `~/.secfoo/hook-dedup` | low | +3 |
 
 ## Needs a difficulty label
 
