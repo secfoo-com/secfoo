@@ -101,6 +101,26 @@ def test_extract_text_from_real_pptx(tmp_path):
     assert "ISO 27001 certified since 2022" in text
 
 
+def test_extract_text_reads_grouped_pptx_shapes(tmp_path):
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    path = tmp_path / "vendor.pptx"
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    size = (Inches(1), Inches(1), Inches(3), Inches(1))
+    slide.shapes.add_textbox(*size).text_frame.text = "Data flow"
+    group = slide.shapes.add_group_shape()
+    group.shapes.add_textbox(*size).text_frame.text = "Customer data is stored in the US"
+    nested = group.shapes.add_group_shape()
+    nested.shapes.add_textbox(*size).text_frame.text = "Backups are not encrypted"
+    presentation.save(str(path))
+
+    assert extract_text(path) == (
+        "--- Slide 1 ---\nData flow\nCustomer data is stored in the US\nBackups are not encrypted"
+    )
+
+
 def test_extract_text_returns_empty_string_for_unsupported_extension(tmp_path):
     path = tmp_path / "notes.txt"
     path.write_text("plain text file")
