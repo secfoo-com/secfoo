@@ -86,6 +86,21 @@ def test_a_single_v8_file_works_too(tmp_path):
     assert set(_hits(events)) == {"lodash#template"}
 
 
+def test_app_functions_are_counted_once_across_processes(tmp_path):
+    def script(*functions):
+        return {"result": [{"url": "file:///app/server.js", "functions": [
+            {"functionName": name, "ranges": [{"startOffset": start, "endOffset": start + 10, "count": count}]}
+            for name, start, count in functions]}]}
+
+    # get() is defined twice in the file; each definition is its own function.
+    (tmp_path / "coverage-1-1-0.json").write_text(json.dumps(
+        script(("main", 0, 1), ("work", 20, 0), ("get", 40, 0), ("get", 60, 1))))
+    (tmp_path / "coverage-2-1-0.json").write_text(json.dumps(
+        script(("main", 0, 0), ("work", 20, 5), ("get", 40, 0), ("get", 60, 0))))
+    cov = load_coverage(tmp_path)
+    assert (cov.app_total, cov.app_executed) == (4, 3)
+
+
 def test_unrecognised_files_are_rejected(tmp_path):
     bad = tmp_path / "x.json"
     bad.write_text('{"hello": 1}')
