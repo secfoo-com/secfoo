@@ -23,6 +23,7 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
+from operator import itemgetter
 from pathlib import Path
 
 from secfoo import config
@@ -574,8 +575,10 @@ def load_profile(folder: Path) -> dict:
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
         version = saved["schema_version"]
-        built = saved["built_from"]
-        _needed = (built["commit"], built["code"], _run_ids(saved), _record_keys(saved))
+        # A profile without these must fail here, not in the functions below.
+        itemgetter("commit", "code")(saved["built_from"])
+        _run_ids(saved)
+        _record_keys(saved)
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
         version = version if isinstance(version, int) and version > SCHEMA_VERSION else None
     if isinstance(version, int) and version > SCHEMA_VERSION:

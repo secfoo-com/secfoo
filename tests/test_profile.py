@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -62,6 +61,12 @@ THREAT_MODEL = """# Threat Modeling Report
 def _git(root: Path, *args: str) -> str:
     identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
     return subprocess.run(["git", "-C", str(root), *identity, *args], check=True, capture_output=True, text=True).stdout
+
+
+def _drop_git(root: Path) -> None:
+    """Moved away, not deleted: git's object files are read-only, and Windows
+    refuses to delete those."""
+    (root / ".git").rename(root.parent / "old.git")
 
 
 def _commit(root: Path, message: str = "change") -> str:
@@ -460,7 +465,7 @@ def test_a_squash_merge_does_not_make_the_profile_stale(project):
     """The recorded commit is gone, but the same files are committed."""
     project.cli("build")
     _commit(project.root, "add profile")
-    shutil.rmtree(project.root / ".git")
+    _drop_git(project.root)
     _git(project.root, "init", "-q")
     _commit(project.root, "squashed")
     assert project.status()["state"] == "current"
@@ -499,7 +504,7 @@ def test_a_file_name_that_is_not_utf8_can_be_compared(project):
 
 
 def test_without_git_the_code_is_unverified_never_current(project):
-    shutil.rmtree(project.root / ".git")
+    _drop_git(project.root)
     project.cli("build")
     (project.root / "app.py").write_text("eval(input())\n", encoding="utf-8")
     result = project.cli("status")
