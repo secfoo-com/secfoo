@@ -880,6 +880,79 @@ def test_staged_scope_reads_commit_and_push_arguments(command: str, expected: li
         assert engine._files_for_staged_scope(".", command) == expected
 
 
+@pytest.fixture
+def monorepo(tmp_path: Path) -> Path:
+    """A repo with one pushed commit, one unpushed commit and staged changes."""
+
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+            cwd=repo, check=True, capture_output=True,
+        )
+
+    repo = tmp_path / "repo"
+    (repo / "backend").mkdir(parents=True)
+    (repo / "web").mkdir()
+    git("init", "-b", "main")
+    (repo / "README").write_text("x", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "pushed")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    (repo / "backend" / "api.py").write_text("x = 1", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "unpushed")
+    (repo / "backend" / "app.py").write_text("x = 1", encoding="utf-8")
+    (repo / "web" / "x.js").write_text("x = 1", encoding="utf-8")
+    git("add", ".")
+    return repo
+
+
+@pytest.mark.parametrize(
+    ("recipe", "folder", "command", "expected"),
+    [
+        ("commit-guard", "", "git commit -m x", ["backend/app.py", "web/x.js"]),
+        ("commit-guard", "backend", "git commit -m x", ["backend/app.py", "web/x.js"]),
+        ("commit-guard", "", "cd backend && git commit -m x", ["backend/app.py", "web/x.js"]),
+        ("commit-guard", "backend", "git commit -am x", ["backend/app.py", "web/x.js"]),
+        ("commit-guard", "backend", "git commit app.py -m x", ["backend/app.py"]),
+        ("commit-guard", "backend", "git commit ../web/x.js -m x", ["web/x.js"]),
+        ("pr-security-review", "backend", "git push", ["backend/api.py"]),
+    ],
+)
+def test_a_hook_in_a_subdirectory_scans_the_files_git_reports(
+    monorepo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    recipe: str, folder: str, command: str, expected: list[str],
+) -> None:
+    # git lists changed files from the repository root, not from the current
+    # folder, so the scan has to start there to find them.
+    scans: list[tuple[Path, list[str]]] = []
+
+    def fake_scan(_recipe, cwd, changed_files, **_kwargs):
+        scans.append((Path(cwd), changed_files))
+        return DelegateOutcome(passed=True), False
+
+    monkeypatch.setattr(engine, "_run_subprocess_with_budget", fake_scan)
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+            "cwd": str(monorepo / folder),
+            "session_id": "s-subdirectory",
+        }
+    )
+    _, _, warning = execute_hook(
+        recipe, declared_host="claude", stdin_text=stdin, env={},
+        user_recipes_dir=tmp_path / "none", dedup_dir=tmp_path / "dedup",
+    )
+
+    assert warning is None
+    [(target, changed)] = scans
+    assert target.resolve() == monorepo.resolve()
+    assert sorted(changed) == expected
+    assert all((target / name).is_file() for name in changed)
+
+
 def test_dedup_replays_cached_deny_within_ttl(tmp_path: Path):
     claude_stdin = (FIXTURES / "claude" / "v1" / "pre_shell.json").read_text(encoding="utf-8")
     calls: list[str] = []
