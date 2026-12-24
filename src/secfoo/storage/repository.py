@@ -47,7 +47,7 @@ def use_db_path(path: Path):
     finally:
         _default_db_path.reset(token)
 from secfoo.report.generic import extract_generic_report
-from secfoo.report.sast import locations_json, parse_locations
+from secfoo.report.sast import _normalize_path, locations_json, parse_locations
 from secfoo.report.severity import SeverityCounts, extract_overall_risk_rating
 from secfoo.storage.models import (
     AssessmentRecord,
@@ -2194,11 +2194,16 @@ class RunRepository:
             query += f" AND fingerprint NOT IN ({','.join('?' * len(seen_fingerprints))})"
             params.extend(seen_fingerprints)
         if only_files is not None:
-            # Same normalisation as report.sast._normalize_path, which is
-            # what the stored location_file values are matched by elsewhere.
-            scope = sorted({path.strip().lstrip("./").lower() for path in only_files})
-            query += f" AND LOWER(LTRIM(TRIM(location_file), './')) IN ({','.join('?' * len(scope))})"
-            params.extend(scope)
+            # Matched in Python, not SQL: SQLite's LOWER() only folds ASCII, so
+            # a finding in "Übersicht.py" would never match its own path.
+            scope = {_normalize_path(path) for path in only_files}
+            rows = self._conn.execute(
+                f"SELECT DISTINCT location_file FROM {table} WHERE project_id = ? AND status = 'open'",  # nosec B608 -- table from a fixed dict
+                (project_id,),
+            )
+            in_scope = [row["location_file"] for row in rows if _normalize_path(row["location_file"] or "") in scope]
+            query += f" AND location_file IN ({','.join('?' * len(in_scope))})"
+            params.extend(in_scope)
         self._conn.execute(query, params)
         self._conn.commit()
 
