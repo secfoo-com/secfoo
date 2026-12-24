@@ -153,7 +153,7 @@ def _extract_pptx(path: Path) -> str:
     parts = []
     for slide_number, slide in enumerate(presentation.slides, start=1):
         slide_parts = []
-        for shape in slide.shapes:
+        for shape in _iter_shapes(slide.shapes):
             if shape.has_text_frame and shape.text_frame.text.strip():
                 slide_parts.append(shape.text_frame.text)
             if shape.has_table:
@@ -164,3 +164,15 @@ def _extract_pptx(path: Path) -> str:
         if slide_parts:
             parts.append(f"--- Slide {slide_number} ---\n" + "\n".join(slide_parts))
     return "\n\n".join(parts)
+
+
+def _iter_shapes(shapes):
+    """Every shape in `shapes`, with a group replaced by the shapes in it: a
+    group has no text of its own."""
+    from pptx.shapes.group import GroupShape
+
+    for shape in shapes:
+        if isinstance(shape, GroupShape):
+            yield from _iter_shapes(shape.shapes)
+        else:
+            yield shape

@@ -129,6 +129,9 @@ def _node_package(url: str) -> str | None:
 def _load_v8(documents: list[dict], digest: str) -> _Coverage:
     timestamps = [d.get("timestamp") for d in documents if d.get("timestamp")]
     cov = _Coverage("node", _iso(min(timestamps) if timestamps else None), digest)
+    # Every process of the app writes its own file, so the same app function
+    # is in several documents. It counts once, and it ran if any of them ran it.
+    app_functions: dict[tuple[str, str, int], bool] = {}
     for document in documents:
         for script in document.get("result") or []:
             url = script.get("url") or ""
@@ -142,13 +145,15 @@ def _load_v8(documents: list[dict], digest: str) -> _Coverage:
                 if not name:
                     continue
                 if package is None:
-                    cov.app_total += 1
-                    cov.app_executed += 1 if count else 0
+                    app_key = (url, name, ranges[0].get("startOffset", 0) if ranges else 0)
+                    app_functions[app_key] = app_functions.get(app_key, False) or count > 0
                 else:
                     key = f"{package}#{name}"
                     cov.functions[key] = max(cov.functions.get(key, 0), count)
             if package is not None:
                 cov.dependency_files += 1
+    cov.app_total = len(app_functions)
+    cov.app_executed = sum(app_functions.values())
     return cov
 
 
