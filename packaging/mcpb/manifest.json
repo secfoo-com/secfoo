@@ -3,7 +3,7 @@
   "manifest_version": "0.4",
   "name": "secfoo",
   "display_name": "Secfoo Security Workbench",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Local-first AI security scanning, threat modeling, and findings workbench via MCP.",
   "author": {
     "name": "secfoo-com",
