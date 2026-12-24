@@ -1,7 +1,7 @@
 {
   "name": "secfoo",
   "displayName": "Secfoo Security Workbench",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "AI security engineering workflows powered by Secfoo (SAST, threat modeling, SCA reachability, secret scanning, deployment readiness, prompt review, Responsible AI, and optional cloud sync).",
   "author": {
     "name": "secfoo-com",

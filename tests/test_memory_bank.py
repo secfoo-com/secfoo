@@ -446,6 +446,23 @@ def test_close_stale_findings_with_a_scope_only_closes_inside_it(repo):
     assert status == {"in-scope": "closed", "out-of-scope": "open"}
 
 
+@pytest.mark.parametrize("path", ["app/Übersicht.py", "docs/ÉTÉ.py", "src/Главная.js"])
+def test_close_stale_findings_matches_a_path_with_non_ascii_capitals(repo, path):
+    project_id = repo.upsert_project("p", "P", "local")
+    run_id = _finding_run(repo, project_id).id
+    repo.upsert_sast_finding(
+        project_id=project_id, fingerprint="f", run_id=run_id, current_ref="F1", title="t",
+        severity="High", cwe="CWE-89", owasp=None, verdict=None, location_file=path,
+        location_line="1", cvss_vector=None, cvss_score=None,
+    )
+
+    repo.close_stale_sast_findings(
+        project_id=project_id, run_id=run_id, seen_fingerprints=[], closed_at="now", only_files=[path]
+    )
+
+    assert [f.status for f in repo.list_sast_findings(project_id=project_id)] == ["closed"]
+
+
 def test_an_incremental_run_never_closes_sca_findings(repo):
     project_id = repo.upsert_project("p", "P", "local")
     before = repo._conn.total_changes

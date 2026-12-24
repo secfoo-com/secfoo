@@ -309,6 +309,16 @@ def test_malformed_user_skill_is_skipped_and_the_cli_keeps_working(home, content
     assert "good-skill" in _out(result) and reason in _out(result)
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("bom", ["", "\ufeff"])
+def test_only_a_line_of_dashes_ends_the_frontmatter(newline, bom):
+    lines = ["---", "id: my-check", "name: x", "version: 1", "description: Finds eval --- and exec", "---",
+             "Look for eval.", "", "---", "", "Then report."]
+    skill = loader._build_skill((bom + newline.join(lines)).encode(), source="user", path=None, origin="s.md")
+    assert skill.description == "Finds eval --- and exec"
+    assert skill.body.splitlines() == ["Look for eval.", "", "---", "", "Then report."]
+
+
 def test_a_broken_builtin_still_fails_hard(tmp_path, monkeypatch):
     (tmp_path / "x.md").write_text("no frontmatter", encoding="utf-8")
     monkeypatch.setattr(loader, "DEFINITIONS_DIR", tmp_path)

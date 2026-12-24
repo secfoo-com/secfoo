@@ -45,6 +45,8 @@ class RuntimeDashboard:
     runtime_findings: list[dict[str, object]]
     reached_functions: list[dict[str, object]]
     alert_webhook_configured: bool
+    packages_total: int = 0
+    findings_total: int = 0
 
     def as_json(self) -> dict[str, object]:
         return {
@@ -71,6 +73,10 @@ def build(
     project_id: int,
     *,
     now: datetime | None = None,
+    packages_limit: int = 30,
+    packages_offset: int = 0,
+    findings_limit: int = 50,
+    findings_offset: int = 0,
 ) -> RuntimeDashboard | None:
     """Build read-only sensor health, live coverage, and recent activity state for `project_id`."""
     project = repo.get_project(project_id)
@@ -221,11 +227,18 @@ def build(
             }
         )
 
+    packages_total = int(
+        conn.execute(
+            "SELECT COUNT(*) FROM runtime_packages p JOIN runtime_sessions s ON s.id = p.session_id "
+            "WHERE p.project_id = ?",
+            (project_id,),
+        ).fetchone()[0]
+    )
     pkg_rows = conn.execute(
         "SELECT p.ecosystem, p.package, p.version, p.first_seen, s.app, s.env "
         "FROM runtime_packages p JOIN runtime_sessions s ON s.id = p.session_id "
-        "WHERE p.project_id = ? ORDER BY COALESCE(p.first_seen, '') DESC, p.id DESC LIMIT 30",
-        (project_id,),
+        "WHERE p.project_id = ? ORDER BY COALESCE(p.first_seen, '') DESC, p.id DESC LIMIT ? OFFSET ?",
+        (project_id, max(1, packages_limit), max(0, packages_offset)),
     ).fetchall()
     newly_loaded_packages = [
         {
@@ -244,10 +257,16 @@ def build(
         for r in pkg_rows
     ]
 
+    findings_total = int(
+        conn.execute(
+            "SELECT COUNT(*) FROM runtime_findings WHERE project_id = ?",
+            (project_id,),
+        ).fetchone()[0]
+    )
     rf_rows = conn.execute(
         "SELECT kind, ecosystem, package, version, advisory, scanned_versions, apps, last_seen_at "
-        "FROM runtime_findings WHERE project_id = ? ORDER BY last_seen_at DESC, id DESC LIMIT 50",
-        (project_id,),
+        "FROM runtime_findings WHERE project_id = ? ORDER BY last_seen_at DESC, id DESC LIMIT ? OFFSET ?",
+        (project_id, max(1, findings_limit), max(0, findings_offset)),
     ).fetchall()
     runtime_findings: list[dict[str, object]] = []
     for r in rf_rows:
@@ -294,4 +313,6 @@ def build(
         runtime_findings=runtime_findings,
         reached_functions=reached_functions,
         alert_webhook_configured=bool(configured_webhook_url()),
+        packages_total=packages_total,
+        findings_total=findings_total,
     )
