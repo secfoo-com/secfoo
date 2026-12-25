@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import pager, widget_heading %}
 {% block title %}{{ dash.project_display_name }} — Runtime — secfoo{% endblock %}
 {% block content %}
 <a href="/projects/{{ dash.project_id }}" class="ds-caption">&larr; Back to {{ dash.project_display_name }}</a>
@@ -27,8 +28,8 @@
   </div>
 </div>
 
-<h2 class="u-mt-8">Connected apps &amp; sensors</h2>
-{% if dash.sensors %}
+<h2 class="u-mt-8" id="runtime-sensors">{{ widget_heading("Connected apps & sensors", sensors_pager.total) }}</h2>
+{% if sensors_pager.items %}
 <div class="table-wrap u-mt-3">
   <table class="table">
     <thead>
@@ -37,7 +38,7 @@
       </tr>
     </thead>
     <tbody id="runtime-sensors-body">
-      {% for s in dash.sensors %}
+      {% for s in sensors_pager.items %}
       <tr>
         <td><strong>{{ s.app }}</strong><br><span class="ds-caption">{{ s.sensor_id }}</span></td>
         <td>{{ s.env }}</td>
@@ -56,6 +57,7 @@
     </tbody>
   </table>
 </div>
+{{ pager(sensors_pager) }}
 {% else %}
 <div class="alert alert--info u-mt-4" role="status">
   <div>No runtime sensor has connected for this project yet. Issue a runtime key with <code>secfoo serve key create</code> to stream live telemetry.</div>
@@ -63,14 +65,14 @@
 {% endif %}
 
 <div class="u-d-grid u-cols-2 u-gap-6 u-mt-8">
-  <div class="card">
-    <h4 class="card__title">Routes seen</h4>
-    {% if dash.routes_seen %}
+  <div class="card" id="runtime-routes">
+    <h4 class="card__title">{{ widget_heading("Routes seen", routes_pager.total) }}</h4>
+    {% if routes_pager.items %}
     <div class="table-wrap u-mt-3">
       <table class="table">
         <thead><tr><th>Route</th><th>Hits</th><th>Auth</th><th>Findings</th></tr></thead>
         <tbody id="runtime-routes-body">
-          {% for r in dash.routes_seen %}
+          {% for r in routes_pager.items %}
           <tr>
             <td><code>{{ r.route }}</code></td>
             <td>{{ r.hits }}</td>
@@ -81,19 +83,20 @@
         </tbody>
       </table>
     </div>
+    {{ pager(routes_pager) }}
     {% else %}
     <p class="ds-body-sm u-color-text-muted u-mt-3">No request routes recorded yet.</p>
     {% endif %}
   </div>
 
-  <div class="card">
-    <h4 class="card__title">Newly loaded packages</h4>
-    {% if dash.newly_loaded_packages %}
+  <div class="card" id="runtime-packages">
+    <h4 class="card__title">{{ widget_heading("Newly loaded packages", packages_pager.total) }}</h4>
+    {% if packages_pager.items %}
     <div class="table-wrap u-mt-3">
       <table class="table">
         <thead><tr><th>Package</th><th>Version</th><th>App / Env</th><th>First seen</th></tr></thead>
         <tbody>
-          {% for p in dash.newly_loaded_packages %}
+          {% for p in packages_pager.items %}
           <tr class="run-row" data-href="{{ p.link }}" tabindex="0">
             <td><code>{{ p.package }}</code> <span class="ds-caption">({{ p.ecosystem }})</span></td>
             <td>{{ p.version }}</td>
@@ -104,6 +107,7 @@
         </tbody>
       </table>
     </div>
+    {{ pager(packages_pager) }}
     {% else %}
     <p class="ds-body-sm u-color-text-muted u-mt-3">No loaded runtime packages reported yet.</p>
     {% endif %}
@@ -111,13 +115,13 @@
 </div>
 
 <h2 class="u-mt-8">Recent runtime activity &amp; alerts</h2>
-{% if dash.reached_functions %}
-<h3 class="u-mt-4">Newly reached vulnerable functions</h3>
+{% if functions_pager.items %}
+<h3 class="u-mt-4" id="runtime-functions">{{ widget_heading("Newly reached vulnerable functions", functions_pager.total) }}</h3>
 <div class="table-wrap u-mt-2">
   <table class="table">
     <thead><tr><th>Package</th><th>Severity</th><th>Symbol</th><th>Route</th><th>Auth</th><th>Hits</th></tr></thead>
     <tbody>
-      {% for f in dash.reached_functions %}
+      {% for f in functions_pager.items %}
       <tr class="run-row" data-href="{{ f.link }}" tabindex="0">
         <td><a href="{{ f.link }}">{{ f.package }}</a></td>
         <td><span class="badge {{ f.severity | severity_badge }}">{{ f.severity }}</span></td>
@@ -130,15 +134,16 @@
     </tbody>
   </table>
 </div>
+{{ pager(functions_pager) }}
 {% endif %}
 
-{% if dash.runtime_findings %}
-<h3 class="u-mt-6">Version drift, unscanned packages &amp; new advisories</h3>
+{% if findings_pager.items %}
+<h3 class="u-mt-6" id="runtime-findings">{{ widget_heading("Version drift, unscanned packages & new advisories", findings_pager.total) }}</h3>
 <div class="table-wrap u-mt-2">
   <table class="table">
     <thead><tr><th>Type</th><th>Package</th><th>Running</th><th>Scanned</th><th>Advisory</th><th>Apps</th></tr></thead>
     <tbody>
-      {% for rf in dash.runtime_findings %}
+      {% for rf in findings_pager.items %}
       <tr class="run-row" data-href="{{ rf.link }}" tabindex="0">
         <td>
           {% if rf.kind == "new_advisory" %}<span class="badge badge--error">New advisory</span>
@@ -155,7 +160,8 @@
     </tbody>
   </table>
 </div>
-{% elif not dash.reached_functions %}
+{{ pager(findings_pager) }}
+{% elif not functions_pager.items %}
 <div class="alert alert--info u-mt-4" role="status">
   <div>No drift, unscanned packages, new advisories, or reached vulnerable functions reported yet.</div>
 </div>

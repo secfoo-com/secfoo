@@ -109,13 +109,19 @@ class Skill:
         return self.is_builtin or self.source == "user"
 
 
+# The block ends at a line that is only `---`, not at a `---` inside a value.
+_FRONTMATTER = re.compile(r"---[ \t]*\r?\n(?P<fields>.*?)^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE)
+
+
 def _parse_frontmatter(text: str, *, source: str) -> tuple[dict[str, str], str]:
+    # Notepad and some editors on Windows write a byte order mark first.
+    text = text.removeprefix("\ufeff")
     if not text.startswith("---"):
         raise SkillLoadError(f"{source}: missing frontmatter block")
-    parts = text.split("---", 2)
-    if len(parts) < 3:
+    block = _FRONTMATTER.match(text)
+    if block is None:
         raise SkillLoadError(f"{source}: malformed frontmatter block")
-    _, raw_frontmatter, body = parts
+    raw_frontmatter, body = block["fields"], text[block.end():]
     fields: dict[str, str] = {}
     for line in raw_frontmatter.strip().splitlines():
         if not line.strip() or line.lstrip().startswith("#"):

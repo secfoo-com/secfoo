@@ -45,7 +45,8 @@ _CELL_BADGE_CLASS = {
 _FINDING_HEADING_RE = re.compile(
     r"<h3>\[(?P<severity>[A-Za-z]+)\]\s*(?P<title>.*?)</h3>", re.IGNORECASE
 )
-_TD_EXACT_RE = re.compile(r"<td>\s*([A-Za-z ]+?)\s*</td>")
+# A column with an alignment ("|:---|") renders as <td style="text-align:left">.
+_TD_EXACT_RE = re.compile(r'<td(?P<align> style="text-align:[a-z]+")?>\s*(?P<text>[A-Za-z ]+?)\s*</td>')
 _DIFF_BLOCK_RE = re.compile(
     r'(<pre><code class="language-diff">)(.*?)(</code></pre>)', re.DOTALL
 )
@@ -122,11 +123,11 @@ def _annotate_severity_badges(html: str) -> str:
 
 def _annotate_table_cell_badges(html: str) -> str:
     def replace(match: re.Match[str]) -> str:
-        text = match.group(1)
+        text = match.group("text")
         badge_class = _CELL_BADGE_CLASS.get(text.lower())
         if badge_class is None:
             return match.group(0)
-        return f'<td><span class="badge {badge_class}">{text}</span></td>'
+        return f'<td{match.group("align") or ""}><span class="badge {badge_class}">{text}</span></td>'
 
     return _TD_EXACT_RE.sub(replace, html)
 
@@ -222,6 +223,9 @@ def render_report_html(markdown_text: str) -> str:
 
 MD = MarkdownIt('commonmark').disable(['html_block', 'html_inline'])
 FINDING = re.compile(r'^ {0,3}###\s*\[(?P<severity>[A-Za-z]+)\]\s*(?P<id>[A-Za-z]\d+)?:?')
+# Models bold the heading or pad the brackets: `### [**HIGH**] F1:`, `### **[HIGH]** F1:`
+# and `### [ HIGH ] F1:`. Every reader gets them as `### [HIGH] F1:`.
+_TIER = re.compile(r'^( {0,3}###)\s*\**\[[\s*]*([A-Za-z]+)[\s*]*\]\**\s*')
 
 
 class MalformedReportError(ValueError):
@@ -289,10 +293,10 @@ def _parse_report(source: str) -> ReportText:
                 raise MalformedReportError('Unclosed Markdown code fence')
         if token.type == 'heading_open' and token.level == 0 and token.map:
             a, b = token.map
-            result.append(Heading(int(token.tag[1]), lines[a].rstrip('\r\n').lstrip(' '), offsets[a], offsets[b]))
+            result.append(Heading(int(token.tag[1]), _TIER.sub(r'\1 [\2] ', lines[a].rstrip('\r\n').lstrip(' ')), offsets[a], offsets[b]))
     real = {h.start for h in result if h.level == 3}
     for i, line in enumerate(lines):
-        if i not in ignored and FINDING.match(line) and offsets[i] not in real:
+        if i not in ignored and FINDING.match(_TIER.sub(r'\1 [\2] ', line)) and offsets[i] not in real:
             raise MalformedReportError('Finding-like text is not a valid top-level Markdown heading')
     parsed = ParsedReport(source, tuple(result), tuple(excluded), tuple(code))
     return ReportText(source, parsed)

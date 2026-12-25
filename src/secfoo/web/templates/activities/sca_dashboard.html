@@ -10,7 +10,7 @@
    doesn't (never a fabricated CVE ID -- see web/sca_dashboard.py for
    what's real vs. approximated). #}
 
-{% from "_macros.html" import info_tip %}
+{% from "_macros.html" import info_tip, view_all, widget_heading %}
 
 <span class="ds-overline u-d-block u-mt-8">Program dashboard</span>
 
@@ -95,34 +95,38 @@
     {% call info_tip("Vulnerabilities by ecosystem") %}
     <p>How the vulnerabilities above split by package ecosystem, such as npm or PyPI.</p>
     <p>This is not a count of every dependency in every manifest. Only findings are included.</p>
+    <p>The ten most common ecosystems are listed; the rest are grouped under "Other ecosystems", with the number of ecosystems in brackets.</p>
     {% endcall %}
     <h4 class="card__title">Vulnerabilities by ecosystem</h4>
     <p class="card__body u-mb-4">
       A breakdown of the findings above, not of every dependency in every manifest.
     </p>
     {% if sca_dash.ecosystem_counts %}
-    <div class="widget-scroll" data-scroll-rows="10">
-    {% for ecosystem, count in sca_dash.ecosystem_counts %}
+    {% set ecosystem_rows = sca_dash.ecosystem_counts %}
+    {% if sca_dash.other_ecosystem_types %}
+    {% set ecosystem_rows = ecosystem_rows + [("Other ecosystems (" ~ sca_dash.other_ecosystem_types ~ ")", sca_dash.other_ecosystem_findings)] %}
+    {% endif %}
+    {% set max_ecosystem_count = ecosystem_rows | map(attribute=1) | max %}
+    {% for ecosystem, count in ecosystem_rows %}
     <div class="severity-bar">
       <span class="severity-bar__dot severity-bar__dot--low"></span>
       <span class="severity-bar__label u-w-8rem">{{ ecosystem }}</span>
-      <div class="severity-bar__track"><div class="severity-bar__fill severity-bar__fill--low" data-bar-width="{{ (count / sca_dash.ecosystem_counts[0][1] * 100) }}"></div></div>
+      <div class="severity-bar__track"><div class="severity-bar__fill severity-bar__fill--low" data-bar-width="{{ (count / max_ecosystem_count * 100) }}"></div></div>
       <span class="severity-bar__count">{{ count }}</span>
     </div>
     {% endfor %}
-    </div>
     {% else %}
     <p class="ds-body u-color-text-muted">No vulnerabilities yet.</p>
     {% endif %}
   </div>
 </div>
 
-{% set top_vulnerabilities = sca_dash.vulnerabilities[:5] %}
+{% set top_vulnerabilities = sca_dash.top_vulnerabilities %}
 <div class="u-d-flex u-justify-space-between u-items-flex-end u-flex-wrap u-gap-4 u-mt-10">
   <div>
-    <h2 class="u-m-0 heading-with-info">Top vulnerabilities
+    <h2 class="u-m-0 heading-with-info">{{ widget_heading("Top vulnerabilities", sca_dash.vulnerabilities | length) }}
       {% call info_tip("Top vulnerabilities", inline=True) %}
-      <p>The five highest-severity vulnerabilities across projects.</p>
+      <p>The ten highest-severity vulnerabilities across projects.</p>
       <p>Reachability and a fixed version, when the report or OSV.dev has one, are on each row.</p>
       {% endcall %}
     </h2>
@@ -157,6 +161,7 @@
     </tbody>
   </table>
 </div>
+{{ view_all(top_vulnerabilities | length, sca_dash.vulnerabilities | length, "/activities/" ~ skill.id ~ "/vulnerabilities", "View all vulnerabilities") }}
 {% else %}
 <div class="alert alert--info u-mt-4"><div>No vulnerabilities identified yet.</div></div>
 {% endif %}
