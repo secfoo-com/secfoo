@@ -223,6 +223,9 @@ def render_report_html(markdown_text: str) -> str:
 
 MD = MarkdownIt('commonmark').disable(['html_block', 'html_inline'])
 FINDING = re.compile(r'^ {0,3}###\s*\[(?P<severity>[A-Za-z]+)\]\s*(?P<id>[A-Za-z]\d+)?:?')
+# Models bold the heading or pad the brackets: `### [**HIGH**] F1:`, `### **[HIGH]** F1:`
+# and `### [ HIGH ] F1:`. Every reader gets them as `### [HIGH] F1:`.
+_TIER = re.compile(r'^( {0,3}###)\s*\**\[[\s*]*([A-Za-z]+)[\s*]*\]\**\s*')
 
 
 class MalformedReportError(ValueError):
@@ -290,10 +293,10 @@ def _parse_report(source: str) -> ReportText:
                 raise MalformedReportError('Unclosed Markdown code fence')
         if token.type == 'heading_open' and token.level == 0 and token.map:
             a, b = token.map
-            result.append(Heading(int(token.tag[1]), lines[a].rstrip('\r\n').lstrip(' '), offsets[a], offsets[b]))
+            result.append(Heading(int(token.tag[1]), _TIER.sub(r'\1 [\2] ', lines[a].rstrip('\r\n').lstrip(' ')), offsets[a], offsets[b]))
     real = {h.start for h in result if h.level == 3}
     for i, line in enumerate(lines):
-        if i not in ignored and FINDING.match(line) and offsets[i] not in real:
+        if i not in ignored and FINDING.match(_TIER.sub(r'\1 [\2] ', line)) and offsets[i] not in real:
             raise MalformedReportError('Finding-like text is not a valid top-level Markdown heading')
     parsed = ParsedReport(source, tuple(result), tuple(excluded), tuple(code))
     return ReportText(source, parsed)

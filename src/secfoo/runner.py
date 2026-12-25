@@ -541,7 +541,7 @@ _CODE_SPAN_RE = re.compile(r"`([^`]+)`")
 
 
 def _normalize_sev_word(value: str | None) -> str:
-    v = (value or "").strip().lower()
+    v = (value or "").strip().strip("*").strip().lower()
     return "info" if v == "informational" else v
 
 

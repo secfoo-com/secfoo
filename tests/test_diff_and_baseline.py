@@ -443,20 +443,12 @@ _F1_ROW = (
 )
 
 
-@pytest.mark.parametrize("options", [["--baseline", "baseline.json"], ["--fail-scope", "changed"]], ids=["baseline", "scope"])
-@pytest.mark.parametrize(
-    "f1_row",
-    ["", _F1_ROW.replace(" High ", " **High** "), _F1_ROW.replace(" A03:2021 |", "")],
-    ids=["no-row", "bold-severity", "missing-column"],
-)
-def test_finding_without_a_readable_register_row_still_fails_the_gate(tmp_path, monkeypatch, f1_row, options):
+def _fake_sast_run(tmp_path, monkeypatch, report):
+    """The `secfoo run --fail-on high` arguments for a scan whose agent returns `report`."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("secfoo.storage.repository.DB_PATH", tmp_path / "db.sqlite")
     monkeypatch.setattr("secfoo.storage.repository.ensure_store_dirs", lambda: None)
     monkeypatch.setattr("secfoo.runner._try_cloud_sync", lambda *a, **kw: None)
-    # F1 is the only High finding; F2 has a normal row below the threshold.
-    report = _SAST_TWO_FILES.replace(_F1_ROW, f1_row)
-    report = report.replace("XSS in beta | High", "XSS in beta | Low").replace("[HIGH] F2", "[LOW] F2")
     (tmp_path / "src").mkdir()
     write_baseline(tmp_path / "baseline.json", [])
 
@@ -478,11 +470,49 @@ def test_finding_without_a_readable_register_row_still_fails_the_gate(tmp_path, 
             )
 
     monkeypatch.setattr("secfoo.runner.get_adapter", lambda _aid: FakeAdapter())
-    command = ["run", "--skill", "sast", "--agent", "claude", "--target", "src", "--fail-on", "high"]
+    return ["run", "--skill", "sast", "--agent", "claude", "--target", "src", "--fail-on", "high"]
+
+
+@pytest.mark.parametrize("options", [["--baseline", "baseline.json"], ["--fail-scope", "changed"]], ids=["baseline", "scope"])
+@pytest.mark.parametrize(
+    "f1_row",
+    ["", _F1_ROW.replace(" High ", " **High** "), _F1_ROW.replace(" A03:2021 |", "")],
+    ids=["no-row", "bold-severity", "missing-column"],
+)
+def test_finding_without_a_readable_register_row_still_fails_the_gate(tmp_path, monkeypatch, f1_row, options):
+    # F1 is the only High finding; F2 has a normal row below the threshold.
+    report = _SAST_TWO_FILES.replace(_F1_ROW, f1_row)
+    report = report.replace("XSS in beta | High", "XSS in beta | Low").replace("[HIGH] F2", "[LOW] F2")
+    command = _fake_sast_run(tmp_path, monkeypatch, report)
 
     plain = cli.invoke(app, command)
     assert plain.exit_code == EXIT_GATE_FAILED, plain.output
     result = cli.invoke(app, [*command, *options])
+    assert result.exit_code == EXIT_GATE_FAILED, result.output
+    assert "1 finding(s) at or above threshold" in result.output
+
+
+@pytest.mark.parametrize("heading", ["[**HIGH**]", "**[HIGH]**", "[ HIGH ]"])
+def test_bold_or_padded_finding_heading_fails_the_gate(tmp_path, monkeypatch, heading):
+    # F1 is the only High finding, and only its heading says so.
+    report = _SAST_TWO_FILES.replace(_F1_ROW, "").replace("[HIGH] F1", f"{heading} F1")
+    report = report.replace("XSS in beta | High", "XSS in beta | Low").replace("[HIGH] F2", "[LOW] F2")
+    command = _fake_sast_run(tmp_path, monkeypatch, report)
+
+    for options in ([], ["--fail-scope", "changed"]):
+        result = cli.invoke(app, [*command, *options])
+        assert result.exit_code == EXIT_GATE_FAILED, result.output
+        assert "1 finding(s) at or above threshold" in result.output
+
+
+def test_finding_without_a_location_does_not_take_the_next_findings(tmp_path, monkeypatch):
+    # F1 has no location, so it stays in scope. F2 is in a file that did not change.
+    report = _SAST_TWO_FILES.replace(_F1_ROW, "").replace(" | **Location:** `app/a.py:4`", "")
+    report = report.replace("XSS in beta | High", "XSS in beta | Low").replace("[HIGH] F2", "[**LOW**] F2")
+    command = _fake_sast_run(tmp_path, monkeypatch, report)
+    (tmp_path / "changed.txt").write_text("app/a.py\n")
+
+    result = cli.invoke(app, [*command, "--fail-scope", "changed", "--changed-files", "changed.txt"])
     assert result.exit_code == EXIT_GATE_FAILED, result.output
     assert "1 finding(s) at or above threshold" in result.output
 
