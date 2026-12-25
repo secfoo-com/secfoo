@@ -158,6 +158,14 @@ def _remove_tree(path: Path) -> None:
         shutil.rmtree(path, onerror=_make_writable_and_retry)
 
 
+def _resolve_ref(ref: str, *, target: Path, timeout: int) -> str:
+    """The commit `ref` names. A branch exists only as origin/<ref> in a clone."""
+    try:
+        return _run_git(["rev-parse", "--verify", f"origin/{ref}"], cwd=target, timeout=timeout)
+    except PackError:
+        return _run_git(["rev-parse", "--verify", ref], cwd=target, timeout=timeout)
+
+
 def install_pack(
     url: str, *, ref: str | None = None, name: str | None = None, timeout: int = DEFAULT_TIMEOUT
 ) -> Pack:
@@ -178,7 +186,8 @@ def install_pack(
     _run_git(["clone", "--quiet", "--", url, str(target)], timeout=timeout)
     try:
         if ref:
-            _run_git(["checkout", "--quiet", "--detach", ref], cwd=target, timeout=timeout)
+            resolved = _resolve_ref(ref, target=target, timeout=timeout)
+            _run_git(["checkout", "--quiet", "--detach", resolved], cwd=target, timeout=timeout)
         commit = _run_git(["rev-parse", "HEAD"], cwd=target, timeout=timeout)
     except PackError:
         _remove_tree(target)
@@ -199,10 +208,7 @@ def update_pack(name: str, *, timeout: int = DEFAULT_TIMEOUT) -> Pack:
     if not target.is_dir():
         raise PackError(f"{target}: missing on disk; reinstall with `secfoo skills install {pack.url} --name {name}`")
     _run_git(["fetch", "--quiet", "--tags", "origin"], cwd=target, timeout=timeout)
-    try:
-        resolved = _run_git(["rev-parse", f"origin/{pack.ref}"], cwd=target, timeout=timeout)
-    except PackError:
-        resolved = _run_git(["rev-parse", pack.ref], cwd=target, timeout=timeout)
+    resolved = _resolve_ref(pack.ref, target=target, timeout=timeout)
     _run_git(["checkout", "--quiet", "--detach", resolved], cwd=target, timeout=timeout)
     updated = Pack(name=pack.name, url=pack.url, ref=pack.ref, commit=resolved)
     packs[name] = updated

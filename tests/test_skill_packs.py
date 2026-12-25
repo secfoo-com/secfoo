@@ -83,6 +83,18 @@ def test_install_pack_from_a_local_repo_at_a_tag(home, tmp_path):
     assert skill.origin == f"pack:acme-pack@{pack.commit}"
 
 
+def test_install_pack_at_a_branch_that_is_not_the_default(home, tmp_path):
+    repo = _make_repo(tmp_path)
+    _git(["checkout", "--quiet", "-b", "beta"], repo)
+    _write_skill(repo / "skills", "pack-skill", version=2)
+    _git(["commit", "--quiet", "-am", "beta"], repo)
+    _git(["checkout", "--quiet", "main"], repo)
+
+    pack = install_pack(str(repo), ref="beta", name="acme-pack")
+    assert pack.ref == "beta"
+    assert load_skill("pack-skill").version == 2
+
+
 def test_install_pack_without_name_derives_one_from_the_url(home, tmp_path):
     org_dir = tmp_path / "acme"
     org_dir.mkdir()
