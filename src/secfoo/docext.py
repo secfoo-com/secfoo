@@ -138,8 +138,8 @@ def _extract_docx(path: Path) -> str:
     parts = [p.text for p in document.paragraphs if p.text.strip()]
     for table in document.tables:
         for row in table.rows:
-            cells = [cell.text.strip() for cell in row.cells if cell.text.strip()]
-            if cells:
+            cells = [cell.text.strip() for cell in row.cells]
+            if any(cells):
                 parts.append(" | ".join(cells))
     return "\n".join(parts)
 
@@ -158,8 +158,8 @@ def _extract_pptx(path: Path) -> str:
                 slide_parts.append(shape.text_frame.text)
             if shape.has_table:
                 for row in shape.table.rows:
-                    cells = [cell.text.strip() for cell in row.cells if cell.text.strip()]
-                    if cells:
+                    cells = [cell.text.strip() for cell in row.cells]
+                    if any(cells):
                         slide_parts.append(" | ".join(cells))
         if slide_parts:
             parts.append(f"--- Slide {slide_number} ---\n" + "\n".join(slide_parts))

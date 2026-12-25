@@ -2306,8 +2306,8 @@ def findings_list(
     for column in ("fingerprint", "skill", "project", "severity", "finding", "runtime"):
         table.add_column(column, overflow="fold")
     for skill_id, row, runtime in items:
-        table.add_row(row["fingerprint"][:10], skill_id, row.get("display_name") or "", row.get("severity") or "",
-                      _finding_title(skill_id, row), "-" if no_runtime else runtime.summary)
+        table.add_row(row["fingerprint"][:10], skill_id, escape(row.get("display_name") or ""), row.get("severity") or "",
+                      escape(_finding_title(skill_id, row)), "-" if no_runtime else escape(runtime.summary))
     console.print(table)
     for note in notes:
         err_console.print(f"[yellow]Note:[/] {note}")
@@ -2328,21 +2328,21 @@ def findings_show(
         err_console.print(f"[red]Error:[/] {len(matches)} findings match {fingerprint!r}; give more characters.")
         raise typer.Exit(code=1)
     skill_id, row, runtime = matches[0]
-    console.print(f"[bold]{_finding_title(skill_id, row)}[/]  ({skill_id}, {row.get('severity')}, {row.get('status')})")
-    console.print(f"Project: {row.get('display_name')}   Fingerprint: {row['fingerprint']}")
+    console.print(f"[bold]{escape(_finding_title(skill_id, row))}[/]  ({skill_id}, {row.get('severity')}, {row.get('status')})")
+    console.print(f"Project: {escape(row.get('display_name') or '')}   Fingerprint: {row['fingerprint']}")
     for label, key in (("Location", "location_file"), ("Reachability", "reachability"), ("Fixed in", "fixed_in"),
                        ("Recommendation", "recommendation")):
         if row.get(key):
-            console.print(f"{label}: {row[key]}")
+            console.print(f"{label}: {escape(row[key])}")
     if not no_runtime:
-        console.print(f"Runtime: {runtime.summary}" + (f"  [dim](from {runtime.source})[/]" if runtime.source != "none" else ""))
+        console.print(f"Runtime: {escape(runtime.summary)}" + (f"  [dim](from {runtime.source})[/]" if runtime.source != "none" else ""))
         for route in runtime.routes:
-            console.print(f"  {route['route']}  {route.get('auth') or ''}  {route['count']:,} hit(s)")
+            console.print(f"  {escape(route['route'])}  {route.get('auth') or ''}  {route['count']:,} hit(s)")
         if runtime.loaded_versions:
             console.print(f"  loaded: {', '.join(runtime.loaded_versions)}" + ("  (version drift)" if runtime.version_drift else ""))
         hint = remediation_hint(row, runtime)
         if hint:
-            console.print(f"[bold]Fix first:[/] {hint}")
+            console.print(f"[bold]Fix first:[/] {escape(hint)}")
     for note in notes:
         err_console.print(f"[yellow]Note:[/] {note}")
 
@@ -2377,8 +2377,8 @@ def findings_check(
         return
     console.print(f"[red]Runtime gate ({fail_on}): {len(tripped)} open finding(s) reached in production:[/]")
     for row, runtime in tripped:
-        console.print(f"  {row['fingerprint'][:10]}  {row.get('severity')}  {_finding_title('sca-reachability', row)}"
-                      f"  -- {runtime.summary}")
+        console.print(f"  {row['fingerprint'][:10]}  {row.get('severity')}  {escape(_finding_title('sca-reachability', row))}"
+                      f"  -- {escape(runtime.summary)}")
     raise typer.Exit(code=EXIT_RUNTIME_REACHED)
 
 
@@ -2430,13 +2430,13 @@ def findings_baseline_check(
     if summary["stale_closed"]:
         console.print("[yellow]Prunable (closed/missing findings):[/]")
         for item in summary["stale_closed"]:
-            console.print(f"  {item['fingerprint'][:12]}  {item['skill']}  {item['severity']}  {item['title']}")
+            console.print(f"  {item['fingerprint'][:12]}  {item['skill']}  {item['severity']}  {escape(item['title'])}")
     if summary["expired"]:
         console.print("[yellow]Expired entries:[/]")
         for item in summary["expired"]:
             console.print(
                 f"  {item['fingerprint'][:12]}  {item['skill']}  {item['severity']}  "
-                f"{item['title']} (expired {item['expires']})"
+                f"{escape(item['title'])} (expired {item['expires']})"
             )
 
 

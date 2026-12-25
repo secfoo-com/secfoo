@@ -121,6 +121,39 @@ def test_extract_text_reads_grouped_pptx_shapes(tmp_path):
     )
 
 
+# Without the blank cells, an X under "Yes" and one under "No" read the same.
+_CONTROLS = [["Control", "Yes", "No"], ["MFA enforced", "", "X"], ["", "", ""], ["Encryption", "X", ""]]
+_CONTROLS_TEXT = "Control | Yes | No\nMFA enforced |  | X\nEncryption | X | "
+
+
+def _fill(table):
+    for row, values in zip(table.rows, _CONTROLS, strict=True):
+        for cell, value in zip(row.cells, values, strict=True):
+            cell.text = value
+
+
+def test_extract_text_keeps_blank_docx_table_cells(tmp_path):
+    import docx
+
+    path = tmp_path / "vendor.docx"
+    document = docx.Document()
+    _fill(document.add_table(rows=4, cols=3))
+    document.save(str(path))
+    assert extract_text(path) == _CONTROLS_TEXT
+
+
+def test_extract_text_keeps_blank_pptx_table_cells(tmp_path):
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    path = tmp_path / "vendor.pptx"
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    _fill(slide.shapes.add_table(4, 3, Inches(1), Inches(1), Inches(6), Inches(2)).table)
+    presentation.save(str(path))
+    assert extract_text(path) == f"--- Slide 1 ---\n{_CONTROLS_TEXT}"
+
+
 def test_extract_text_returns_empty_string_for_unsupported_extension(tmp_path):
     path = tmp_path / "notes.txt"
     path.write_text("plain text file")
