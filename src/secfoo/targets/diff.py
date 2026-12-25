@@ -89,12 +89,34 @@ def resolve_changed_since(workdir: Path, ref: str) -> list[str]:
     return sorted(changed)
 
 
+_GIT_ESCAPE_RE = re.compile(rb'\\([0-7]{3}|[abtnvfr"\\])')
+_GIT_ESCAPES = {b"a": b"\a", b"b": b"\b", b"t": b"\t", b"n": b"\n", b"v": b"\v", b"f": b"\f", b"r": b"\r"}
+
+
+def _unquote_git_path(line: str) -> str:
+    """Undo the quoting git uses without `-z` for a path with a non-ASCII or
+    special character: `"src/caf\\303\\251.py"` is `src/café.py`."""
+    if len(line) < 2 or not (line.startswith('"') and line.endswith('"')):
+        return line
+
+    def replace(match: re.Match[bytes]) -> bytes:
+        code = match.group(1)
+        if len(code) == 3:
+            return bytes([int(code, 8) & 0xFF])
+        return _GIT_ESCAPES.get(code, code)
+
+    return _GIT_ESCAPE_RE.sub(replace, line[1:-1].encode("utf-8")).decode("utf-8", errors="replace")
+
+
 def load_changed_files(path: Path) -> list[str]:
-    """Read newline-separated changed paths from `path`, preserving uniqueness."""
+    """Read newline-separated changed paths from `path`, preserving uniqueness.
+
+    Takes the output of `git diff --name-only` as it is, also when PowerShell
+    saved it with a byte order mark."""
     if not path.exists() or not path.is_file():
         raise ChangedScopeError(f"--changed-files path does not exist or is not a file: {path}")
     try:
-        raw = path.read_text(encoding="utf-8")
+        raw = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         raise ChangedScopeError(f"Unable to read --changed-files {path}: {exc}") from exc
 
@@ -104,7 +126,7 @@ def load_changed_files(path: Path) -> list[str]:
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        norm = normalize_scope_path(stripped)
+        norm = normalize_scope_path(_unquote_git_path(stripped))
         if norm and norm not in seen:
             seen.add(norm)
             result.append(norm)

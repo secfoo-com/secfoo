@@ -31,6 +31,7 @@ from secfoo.skills.renderer import TargetContext, render_prompt
 from secfoo.storage.repository import RunRepository
 from secfoo.targets.diff import (
     ChangedScopeError,
+    classify_finding_scope,
     load_changed_files,
     resolve_changed_since,
 )
@@ -170,6 +171,36 @@ def test_resolve_changed_since_reads_git_paths_as_utf8(tmp_path, ascii_locale):
     expected = ["app/café.py", "app/naïve.py"]
     assert resolve_changed_since(repo, "main") == expected
     assert _git_changed_files(repo, "main") == (expected, [])
+
+
+def test_load_changed_files_reads_what_git_prints(tmp_path):
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    _git(repo, "checkout", "-b", "feat")
+    (repo / "app" / "café.py").write_text("x = 1\n", encoding="utf-8")
+    (repo / "app" / "plain name.py").write_text("y = 1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "add files")
+    printed = subprocess.run(
+        ["git", "-C", str(repo), "-c", "core.quotePath=true", "diff", "--name-only", "main"],
+        capture_output=True, check=True,
+    ).stdout
+    assert rb'"app/caf\303\251.py"' in printed
+
+    files_list = tmp_path / "changed.txt"
+    for content in (printed, b"\xef\xbb\xbf" + printed.replace(b"\n", b"\r\n")):
+        files_list.write_bytes(content)
+        changed = load_changed_files(files_list)
+        assert changed == ["app/café.py", "app/plain name.py"]
+        assert classify_finding_scope(["app/café.py"], changed) == "changed"
+
+
+def test_load_changed_files_unquotes_only_git_quoting(tmp_path):
+    files_list = tmp_path / "changed.txt"
+    files_list.write_text(
+        '"a\\tb.py"\n"say \\"hi\\".py"\nit\'s "x".py\n"\nsub\\303\\a.py\n', encoding="utf-8"
+    )
+    assert load_changed_files(files_list) == ["a\tb.py", 'say "hi".py', "it's \"x\".py", '"', "sub/303/a.py"]
 
 
 def test_load_changed_files_and_render_prompt(tmp_path):
@@ -494,8 +525,6 @@ def test_action_yml_exposes_changed_only_and_baseline_inputs():
 
 
 def test_model_scope_tag_cannot_downgrade_a_finding_in_a_changed_file():
-    from secfoo.targets.diff import classify_finding_scope
-
     changed = ["app/a.py"]
     # The path decides: a `Scope: context` tag on a changed file is ignored.
     assert classify_finding_scope(["app/a.py"], changed, explicit_scope="context") == "changed"

@@ -45,7 +45,8 @@ _CELL_BADGE_CLASS = {
 _FINDING_HEADING_RE = re.compile(
     r"<h3>\[(?P<severity>[A-Za-z]+)\]\s*(?P<title>.*?)</h3>", re.IGNORECASE
 )
-_TD_EXACT_RE = re.compile(r"<td>\s*([A-Za-z ]+?)\s*</td>")
+# A column with an alignment ("|:---|") renders as <td style="text-align:left">.
+_TD_EXACT_RE = re.compile(r'<td(?P<align> style="text-align:[a-z]+")?>\s*(?P<text>[A-Za-z ]+?)\s*</td>')
 _DIFF_BLOCK_RE = re.compile(
     r'(<pre><code class="language-diff">)(.*?)(</code></pre>)', re.DOTALL
 )
@@ -122,11 +123,11 @@ def _annotate_severity_badges(html: str) -> str:
 
 def _annotate_table_cell_badges(html: str) -> str:
     def replace(match: re.Match[str]) -> str:
-        text = match.group(1)
+        text = match.group("text")
         badge_class = _CELL_BADGE_CLASS.get(text.lower())
         if badge_class is None:
             return match.group(0)
-        return f'<td><span class="badge {badge_class}">{text}</span></td>'
+        return f'<td{match.group("align") or ""}><span class="badge {badge_class}">{text}</span></td>'
 
     return _TD_EXACT_RE.sub(replace, html)
 
