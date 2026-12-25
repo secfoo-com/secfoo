@@ -115,3 +115,20 @@ def test_grok_build_malformed_loop_count_does_not_crash(loop_count):
     ev = parse_for_host("grok-build", {"hook_event_name": "stop", "loop_count": loop_count}, {})
     assert ev.event == "stop"
     assert ev.loop_active is True
+
+
+@pytest.mark.parametrize("host", ["cursor", "grok-build"])
+def test_user_scope_uses_the_home_directory_not_the_project(tmp_path: Path, host: str):
+    from secfoo.automations.manager import status_automations
+
+    home, proj = tmp_path / "home", tmp_path / "proj"
+    user_config = home / ".cursor" / "hooks.json"
+
+    enabled = enable_recipe("commit-guard", host=host, project_dir=proj, scope="user", home_dir=home)
+    assert enabled.changed is True and user_config.is_file()
+    assert not (proj / ".cursor").exists()
+    assert [row["path"] for row in status_automations(proj, home_dir=home)] == [str(user_config)]
+
+    disabled = disable_recipe("commit-guard", host=host, project_dir=proj, scope="user", home_dir=home)
+    assert disabled.changed is True
+    assert status_automations(proj, home_dir=home) == []

@@ -503,7 +503,8 @@ def _resolve_config_path(
         # enable and disable must agree on the user-scope path (~/.copilot or $COPILOT_HOME).
         return _copilot_config_path(project_dir, scope=scope, home_dir=home_dir)
     rel_path, _ = HOST_CONFIG_PATHS[host]
-    return project_dir / rel_path
+    base = (home_dir if home_dir is not None else Path.home()) if scope == "user" else project_dir
+    return base / rel_path
 
 
 def _copilot_config_path(project_dir: Path, scope: str = "project", home_dir: Path | None = None) -> Path:
