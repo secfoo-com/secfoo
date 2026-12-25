@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
 from secfoo.storage.repository import RunRepository
 from secfoo.web.app import create_app
+from secfoo.web.architecture_dashboard import build
 
 
 @pytest.fixture
@@ -295,3 +297,24 @@ def test_diagram_pagination_keeps_selected_project_visible(client, tmp_path):
     eyebrow = re.search(r'<span class="card__eyebrow">(.*?)</span>', page2)
     assert eyebrow is not None
     assert selected_opts[0].strip() == eyebrow.group(1).strip()
+
+
+def test_a_failed_rerun_does_not_clear_past_due(client, tmp_path):
+    project_id, assessment_id, run_uuid = _seed(tmp_path)
+    repo = RunRepository()
+    old = (datetime.now(timezone.utc) - timedelta(days=45)).isoformat()
+    repo.connection.execute("UPDATE runs SET started_at = ?, finished_at = ? WHERE run_uuid = ?", (old, old, run_uuid))
+    repo.connection.commit()
+    assert build(repo).open_findings_past_due == 1
+
+    failed = repo.create_run(
+        project_id=project_id, skill_id="security-architecture-review", skill_name="security-architecture-review",
+        agent_id="claude", confluence_urls=[], assessment_id=assessment_id,
+    )
+    repo.complete_run(
+        failed, status="failed", exit_code=1, duration_seconds=1.0, report_path=None,
+        prompt_path=None, stderr_excerpt="boom",
+    )
+
+    assert build(repo).open_findings_past_due == 1
+    repo.close()
