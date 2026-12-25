@@ -29,11 +29,14 @@ from secfoo.runtime.correlation import TrafficCorrelation, correlate_project_tra
 from secfoo.storage.repository import RunRepository
 from secfoo.web import sca_runtime
 from secfoo.web.dashboard_common import read_report
+from secfoo.web.pagination import PAGE_SIZE
 
 _read = read_report
 
 _REACHABILITY_RANK = {"not reachable": 0, "conditionally reachable": 1, "reachable": 2}
 _SEVERITY_RANK = {"low": 0, "medium": 1, "high": 2}
+TOP_ECOSYSTEM_LIMIT = PAGE_SIZE
+TOP_VULNERABILITIES_LIMIT = PAGE_SIZE
 
 _vulnerability_key = vulnerability_key
 
@@ -73,7 +76,11 @@ class ScaDashboard:
     severity_counts: dict[str, int] = field(default_factory=dict)
     reachability_counts: dict[str, int] = field(default_factory=dict)
     ecosystem_counts: list[tuple[str, int]] = field(default_factory=list)
+    # Ecosystems past the top TOP_ECOSYSTEM_LIMIT, folded into one "Other ecosystems" row.
+    other_ecosystem_types: int = 0
+    other_ecosystem_findings: int = 0
     vulnerabilities: list[ScaVulnerability] = field(default_factory=list)
+    top_vulnerabilities: list[ScaVulnerability] = field(default_factory=list)
     vulnerabilities_by_key: dict[str, ScaVulnerability] = field(default_factory=dict)
     unmapped_ecosystem_count: int = 0
     osv_unreachable: bool = False
@@ -264,6 +271,7 @@ def build(repo: RunRepository) -> ScaDashboard:
         vulnerabilities.values(),
         key=lambda v: (-_SEVERITY_RANK.get(v.severity.strip().lower(), -1), v.package.lower()),
     )
+    dash.top_vulnerabilities = dash.vulnerabilities[:TOP_VULNERABILITIES_LIMIT]
     dash.vulnerabilities_by_key = vulnerabilities
 
     severity_counter: Counter[str] = Counter()
@@ -287,7 +295,11 @@ def build(repo: RunRepository) -> ScaDashboard:
         "conditionally_reachable": reachability_counter.get("Conditionally reachable", 0),
         "not_reachable": reachability_counter.get("Not reachable", 0),
     }
-    dash.ecosystem_counts = ecosystem_counter.most_common()
+    ranked_ecosystems = ecosystem_counter.most_common()
+    dash.ecosystem_counts = ranked_ecosystems[:TOP_ECOSYSTEM_LIMIT]
+    other_ecosystems = ranked_ecosystems[TOP_ECOSYSTEM_LIMIT:]
+    dash.other_ecosystem_types = len(other_ecosystems)
+    dash.other_ecosystem_findings = sum(count for _, count in other_ecosystems)
 
     dash.runtime_reached_count = sum(1 for v in dash.vulnerabilities if v.runtime.state == "reached")
     dash.runtime_executed_count = sum(1 for v in dash.vulnerabilities if v.runtime.state == "executed")
