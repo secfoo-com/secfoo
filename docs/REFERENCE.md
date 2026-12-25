@@ -323,10 +323,11 @@ fingerprint; findings not seen again are closed.
 When the scan target is on disk (`secfoo run`), `report/code_region.py`
 hashes a small normalized window of source at the line in the Location
 column. Two distinct issues in the same file (same CWE) get different keys
-even if the agent rephrases titles. When only the report is available
-(e.g. `secfoo cloud sync` ingest), identity falls back to CWE + path, with
-a coarse line-bucket only if multiple register rows in **one** report share
-the same CWE and file.
+even if the agent rephrases titles. If two lines have the same window (a very
+short file, or copied code), the findings are numbered in line order. When
+only the report is available (e.g. `secfoo cloud sync` ingest), identity
+falls back to CWE + path, with a coarse line-bucket only if multiple
+register rows in **one** report share the same CWE and file.
 
 Open rows keyed with the legacy fingerprint are **rekeyed** automatically
 on the first rescan that computes a region hash. There is no post-hoc

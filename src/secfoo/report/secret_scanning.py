@@ -12,7 +12,7 @@ import hashlib
 import re
 from pathlib import Path
 
-from secfoo.report.code_region import hash_code_region
+from secfoo.report.code_region import hash_code_region, separate_shared_regions
 from secfoo.report.markdown import (
     detail_blocks,
     example_finding_ids,
@@ -221,4 +221,5 @@ def findings_with_fingerprints(
                 "pre_112_fingerprint": pre_112_fingerprint(row),
             }
         )
+    separate_shared_regions(results)
     return results
