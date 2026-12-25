@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-25T05:56:11Z",
+  "generated_at": "2026-12-25T13:41:22Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -1179,6 +1179,31 @@
       "level": null
     },
     {
+      "login": "RaahilRussell",
+      "points": 6,
+      "counts": {
+        "hard": 0,
+        "medium": 1,
+        "low": 0
+      },
+      "merged_prs": 6,
+      "awards": [
+        {
+          "pr": 415,
+          "pr_url": "https://github.com/secfoo-com/secfoo/pull/415",
+          "issue": 347,
+          "issue_url": "https://github.com/secfoo-com/secfoo/issues/347",
+          "issue_title": "GitHub Copilot automations never fire: camelCase payloads have no event name; status misses them; exec/args are CLI-only",
+          "contributor": "RaahilRussell",
+          "merged_at": "2026-12-23T19:31:25Z",
+          "difficulty": "medium",
+          "points": 6
+        }
+      ],
+      "rank": 16,
+      "level": null
+    },
+    {
       "login": "AdithKB",
       "points": 6,
       "counts": {
@@ -1196,31 +1221,6 @@
           "issue_title": "Run your own skill from anywhere: `--skill-file` with URLs, and shared skill packs",
           "contributor": "AdithKB",
           "merged_at": "2026-11-14T10:10:54Z",
-          "difficulty": "medium",
-          "points": 6
-        }
-      ],
-      "rank": 16,
-      "level": null
-    },
-    {
-      "login": "RaahilRussell",
-      "points": 6,
-      "counts": {
-        "hard": 0,
-        "medium": 1,
-        "low": 0
-      },
-      "merged_prs": 3,
-      "awards": [
-        {
-          "pr": 415,
-          "pr_url": "https://github.com/secfoo-com/secfoo/pull/415",
-          "issue": 347,
-          "issue_url": "https://github.com/secfoo-com/secfoo/issues/347",
-          "issue_title": "GitHub Copilot automations never fire: camelCase payloads have no event name; status misses them; exec/args are CLI-only",
-          "contributor": "RaahilRussell",
-          "merged_at": "2026-12-23T19:31:25Z",
           "difficulty": "medium",
           "points": 6
         }
@@ -1361,7 +1361,7 @@
         "medium": 0,
         "low": 1
       },
-      "merged_prs": 12,
+      "merged_prs": 13,
       "awards": [
         {
           "pr": 182,
@@ -1675,7 +1675,7 @@
         "medium": 0,
         "low": 0
       },
-      "merged_prs": 4,
+      "merged_prs": 5,
       "awards": [],
       "rank": 37,
       "level": null
