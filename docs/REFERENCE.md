@@ -430,6 +430,63 @@ score. CWE tags use `external/cwe/cwe-N`. Findings without a CWE still get a rul
 `--no-locations` removes the same structured location fields as JSONL and omits
 SARIF locations; free-text finding titles and descriptions are not redacted.
 
+### Security profile
+
+`secfoo profile build` puts what Secfoo already knows about a project into
+one versioned file that a person or a coding agent can read before changing
+code. It reads the local store and the checkout; no agent runs and nothing
+leaves the machine.
+
+```bash
+secfoo profile build                 # writes .secfoo/security-profile.json and .md
+secfoo profile status                # is it older than the code or the latest runs?
+secfoo profile status --json
+secfoo profile build -p https://github.com/acme/api -o profiles/api   # a URL has no folder of its own
+```
+
+| Section | Read from |
+|---|---|
+| `stack` | Files on disk (`stack.py`) |
+| `entry_points`, `trust_boundaries`, `threats` | The latest full threat model |
+| `weaknesses` | CWEs of SAST findings and of any skill with generic findings: open and closed counts, plus up to five findings as path and line |
+| `secret_handling` | Secret-scanning findings: counts, path and line only |
+| `accepted_risks` | Active `secfoo exception` and `secfoo accept` records, and SAST findings marked **Accept risk** |
+| `missing` | What could not be filled in, why, and the command that would |
+
+Every entry has a `source` (a run and row, a finding fingerprint, or a record
+id). The format is
+[`profile.schema.json`](../src/secfoo/profile.schema.json).
+
+- **Same inputs, same bytes.** There is no build time in the file, so a diff
+  means something changed. An accepted risk past its `expires_at` stays in
+  the file; compare the date before relying on it. `status` lists the
+  expired ones.
+- **Text is untrusted.** Report text is read outside code blocks and quotes,
+  capped, and stripped of control characters, inline code, home folders and
+  credential-shaped strings. That is pattern matching: it does not recognise
+  an instruction, a secret or code written as plain words, so read the file
+  before you share it. Finding titles, descriptions and evidence are never
+  copied.
+- **It lists open weaknesses and where they are.** Decide whether that
+  belongs in the repository before committing it to a public one.
+
+`status` compares the committed code and the runs with what the profile was
+built from. Uncommitted edits don't count, and neither does committing the
+profile. Code is compared by content, so a squash merge or a shallow clone
+doesn't make it stale.
+
+| State | Exit | Meaning |
+|---|---|---|
+| `current` | 0 | Nothing it was built from has changed |
+| `unverified` | 0 | No change found, but the code or the runs couldn't be compared here: no git commit, a repository URL, or a machine without the original records |
+| `stale` | 2 | The reasons are listed |
+| | 1 | No readable profile |
+
+Runs and accepted risks are stored on the machine that made them. On another
+machine, such as a teammate's or a CI runner, `build` won't replace the
+profile, because the new one would lose what came from them. It also won't replace another project's
+profile or one it can't read. `--force` overrides all three.
+
 ### Runtime evidence
 
 Runtime evidence records what a running app actually did with a vulnerable
