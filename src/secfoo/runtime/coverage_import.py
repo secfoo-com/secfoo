@@ -117,6 +117,8 @@ def _load_python(report: dict, digest: str) -> _Coverage:
 
 # ---------- Node: V8 coverage ----------
 
+# The names Node gives the files in NODE_V8_COVERAGE: coverage-<pid>-<epoch ms>-<n>.json
+_V8_FILE_NAME_RE = re.compile(r"coverage-\d+-(\d{13})-\d+\.json")
 _NODE_MODULES_RE = re.compile(r"node_modules/((?:@[^/]+/)?[^/]+)/")
 
 
@@ -126,9 +128,16 @@ def _node_package(url: str) -> str | None:
     return matches[-1] if matches else None  # innermost node_modules: nested copies are their own package
 
 
-def _load_v8(documents: list[dict], digest: str) -> _Coverage:
-    timestamps = [d.get("timestamp") for d in documents if d.get("timestamp")]
-    cov = _Coverage("node", _iso(min(timestamps) if timestamps else None), digest)
+def _v8_written_at(path: Path) -> float:
+    """When Node wrote this coverage file, as epoch seconds. The "timestamp"
+    inside the file can't tell: V8 reads it from a monotonic clock, which
+    counts from about when the machine booted."""
+    match = _V8_FILE_NAME_RE.fullmatch(path.name)
+    return int(match.group(1)) / 1000 if match else path.stat().st_mtime
+
+
+def _load_v8(documents: list[dict], digest: str, written_at: float) -> _Coverage:
+    cov = _Coverage("node", _iso(written_at), digest)
     # Every process of the app writes its own file, so the same app function
     # is in several documents. It counts once, and it ran if any of them ran it.
     app_functions: dict[tuple[str, str, int], bool] = {}
@@ -173,7 +182,8 @@ def load_coverage(path: Path) -> _Coverage:
         if not files:
             raise CoverageImportError(f"{path}: no V8 coverage files (coverage-*.json) in this folder")
         raw = b"".join(f.read_bytes() for f in files)
-        return _load_v8([json.loads(f.read_text(encoding="utf-8")) for f in files], hashlib.sha256(raw).hexdigest())
+        return _load_v8([json.loads(f.read_text(encoding="utf-8")) for f in files], hashlib.sha256(raw).hexdigest(),
+                        min(map(_v8_written_at, files)))
     raw = path.read_bytes()
     try:
         document = json.loads(raw)
@@ -183,7 +193,7 @@ def load_coverage(path: Path) -> _Coverage:
     if isinstance(document, dict) and "files" in document and "meta" in document:
         return _load_python(document, digest)
     if isinstance(document, dict) and "result" in document:
-        return _load_v8([document], digest)
+        return _load_v8([document], digest, _v8_written_at(path))
     raise CoverageImportError(f"{path}: not a coverage.py JSON report or a V8 coverage file")
 
 
