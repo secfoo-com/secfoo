@@ -2125,6 +2125,14 @@ class RunRepository:
             "secret_findings", project_id=project_id, old_fingerprint=old_fingerprint, new_fingerprint=new_fingerprint
         )
 
+    def rekey_open_sca_fingerprint(
+        self, *, project_id: int, old_fingerprint: str, new_fingerprint: str
+    ) -> None:
+        """rekey_open_sast_fingerprint for sca_findings."""
+        self._rekey_open_fingerprint(
+            "sca_findings", project_id=project_id, old_fingerprint=old_fingerprint, new_fingerprint=new_fingerprint
+        )
+
     def _rekey_open_fingerprint(
         self, table: str, *, project_id: int, old_fingerprint: str, new_fingerprint: str
     ) -> None:
