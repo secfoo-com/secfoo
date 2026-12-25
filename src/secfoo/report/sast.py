@@ -40,7 +40,7 @@ import re
 from pathlib import Path
 from typing import NamedTuple
 
-from secfoo.report.code_region import hash_code_region
+from secfoo.report.code_region import hash_code_region, separate_shared_regions
 from secfoo.report.markdown import (
     detail_blocks,
     example_finding_ids,
@@ -334,4 +334,5 @@ def findings_with_fingerprints(
                 "construct": constructs.get(row["id"], ""),
             }
         )
+    separate_shared_regions(results)
     return results
