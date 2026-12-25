@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from secfoo.report.markdown import render_report_html, strip_preamble
 
 SAMPLE_REPORT = """\
@@ -165,6 +167,17 @@ def test_exact_match_cells_get_controls_matrix_status_badges():
     assert '<td><span class="badge badge--success">Implemented</span></td>' in html
     assert '<td><span class="badge badge--warning">Partial</span></td>' in html
     assert '<td><span class="badge badge--error">Not Implemented</span></td>' in html
+
+
+def test_cells_of_an_aligned_column_get_badges_and_keep_the_alignment():
+    aligned = FINDINGS_REGISTER_REPORT.replace("|----|---------|----------|---------|-----|", "|:---|:---|:---:|---:|---|")
+    assert aligned != FINDINGS_REGISTER_REPORT
+    html = render_report_html(aligned)
+    assert '<td style="text-align:center"><span class="badge badge--error">High</span></td>' in html
+    assert '<td style="text-align:right"><span class="badge badge--error">Confirmed</span></td>' in html
+    assert '<td style="text-align:left">Missing auth</td>' in html
+    # Only the markup around the cells differs from the table without alignment.
+    assert re.sub(r' style="text-align:[a-z]+"', "", html) == render_report_html(FINDINGS_REGISTER_REPORT)
 
 
 def test_prose_mentioning_severity_words_is_not_badged():
