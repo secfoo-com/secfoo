@@ -321,6 +321,11 @@ def update_sca_findings(
     """update_sast_findings' lifecycle for the SCA Risk Register."""
     seen_fingerprints = []
     for row in sca_report.findings_with_fingerprints(report_text):
+        # legacy: stored with the backticks an agent put around a cell.
+        if row["legacy_fingerprint"] != row["fingerprint"]:
+            repo.rekey_open_sca_fingerprint(
+                project_id=project_id, old_fingerprint=row["legacy_fingerprint"], new_fingerprint=row["fingerprint"]
+            )
         repo.upsert_sca_finding(
             project_id=project_id,
             fingerprint=row["fingerprint"],
@@ -541,7 +546,7 @@ _CODE_SPAN_RE = re.compile(r"`([^`]+)`")
 
 
 def _normalize_sev_word(value: str | None) -> str:
-    v = (value or "").strip().lower()
+    v = (value or "").strip().strip("*").strip().lower()
     return "info" if v == "informational" else v
 
 

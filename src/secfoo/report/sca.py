@@ -73,6 +73,9 @@ _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
 _SEPARATOR_CELL_RE = re.compile(r"^[\s:\-]+$")
 
+# A cell or field that is one Markdown code span as a whole.
+_CODE_SPAN_RE = re.compile(r"`+([^`]+)`+")
+
 
 def _is_table_furniture(first_cell: str) -> bool:
     """True for a Markdown table's own header ("Package") or separator
@@ -86,22 +89,35 @@ def _is_table_furniture(first_cell: str) -> bool:
     return bool(_SEPARATOR_CELL_RE.match(stripped)) and "-" in stripped
 
 
-def extract_dependency_inventory_rows(report_markdown: str) -> list[dict[str, str]]:
+def _without_backticks(value: str) -> str:
+    """Agents often write a package or version as `code`. The backticks are
+    no part of the name: OSV has no record of "`lodash`"."""
+    match = _CODE_SPAN_RE.fullmatch(value)
+    return match.group(1).strip() if match else value
+
+
+def _clean_row(row: dict[str, str]) -> dict[str, str]:
+    return {key: _without_backticks(value) for key, value in row.items()}
+
+
+def extract_dependency_inventory_rows(report_markdown: str, *, clean: bool = True) -> list[dict[str, str]]:
     """One dict per row of the SCA contract's Dependency Inventory table --
     package/version/directness/ecosystem/source_manifest, all stripped
     strings. This is what a Risk Register row's ecosystem gets joined
     against, since the Risk Register table itself has no Ecosystem column.
+    `clean=False` keeps backticks around a cell (see legacy_fingerprint in
+    findings_with_fingerprints).
     """
     section = prose_source(_extract_section(report_markdown, "Dependency Inventory"))
     rows = []
     for data in table_rows(_DEPENDENCY_INVENTORY_ROW_RE, section):
         if _is_table_furniture(data["package"]):
             continue
-        rows.append(data)
+        rows.append(_clean_row(data) if clean else data)
     return rows
 
 
-def extract_risk_register_rows(report_markdown: str) -> list[dict[str, str]]:
+def extract_risk_register_rows(report_markdown: str, *, clean: bool = True) -> list[dict[str, str]]:
     """One dict per row of the SCA contract's Risk Register table --
     id/package/version/issue/severity/reachability/fixed_in, all stripped
     strings. Reports from other skills, or from an SCA report predating
@@ -114,7 +130,7 @@ def extract_risk_register_rows(report_markdown: str) -> list[dict[str, str]]:
     examples = example_finding_ids(report_markdown)
     real_ids = {key for key, _ in _iter_detail_blocks(report_markdown)}
     rows = [row for row in rows if row["id"] not in examples or row["id"] in real_ids]
-    return rows
+    return [_clean_row(row) for row in rows] if clean else rows
 
 
 def _iter_detail_blocks(report_markdown: str) -> list[tuple[str, str]]:
@@ -127,7 +143,7 @@ def _iter_detail_blocks(report_markdown: str) -> list[tuple[str, str]]:
     return [(key, prose_source(block)) for key, block in detail_blocks(section, _DETAIL_HEADING_RE)]
 
 
-def extract_cve_by_dependency_id(report_markdown: str) -> dict[str, str]:
+def extract_cve_by_dependency_id(report_markdown: str, *, clean: bool = True) -> dict[str, str]:
     """Dn -> the report's own `**CVE:**` text ("unverified" or a
     real-looking ID the LLM wrote). This is DISPLAY text only -- it is
     never auto-correlated against real OSV IDs, since an LLM-written
@@ -137,7 +153,8 @@ def extract_cve_by_dependency_id(report_markdown: str) -> dict[str, str]:
     for dep_id, block in _iter_detail_blocks(report_markdown):
         match = _CVE_FIELD_RE.search(block)
         if match:
-            result[dep_id] = match.group(1).strip().rstrip(".")
+            text = match.group(1).strip().rstrip(".")
+            result[dep_id] = _without_backticks(text) if clean else text
     return result
 
 
@@ -165,13 +182,13 @@ def extract_narrative_by_dependency_id(report_markdown: str) -> dict[str, dict[s
     return result
 
 
-def inventory_lookup(report_markdown: str) -> dict[tuple[str, str], str]:
+def inventory_lookup(report_markdown: str, *, clean: bool = True) -> dict[tuple[str, str], str]:
     """(package.lower(), version) -> ecosystem, from one report's own
     Dependency Inventory table.
     """
     return {
         (row["package"].strip().lower(), row["version"].strip()): row["ecosystem"].strip()
-        for row in extract_dependency_inventory_rows(report_markdown)
+        for row in extract_dependency_inventory_rows(report_markdown, clean=clean)
     }
 
 
@@ -238,10 +255,22 @@ def findings_with_fingerprints(report_markdown: str) -> list[dict[str, str | Non
     in this one report share ecosystem + package and neither names a real
     advisory ID does the normalized issue text get appended, so two real
     findings never silently collapse into one lifecycle entry.
+
+    `legacy_fingerprint` is the key the row had while backticks around a cell
+    were still part of the value. runner.update_sca_findings rekeys an open
+    row from it, so an upgrade isn't "fixed + new".
     """
-    rows = extract_risk_register_rows(report_markdown)
-    inventory = inventory_lookup(report_markdown)
-    cves = extract_cve_by_dependency_id(report_markdown)
+    results = _rows_with_fingerprints(report_markdown, clean=True)
+    legacy = {}
+    if "`" in report_markdown:
+        legacy = {row["id"]: row["fingerprint"] for row in _rows_with_fingerprints(report_markdown, clean=False)}
+    return [{**row, "legacy_fingerprint": legacy.get(row["id"], row["fingerprint"])} for row in results]
+
+
+def _rows_with_fingerprints(report_markdown: str, *, clean: bool) -> list[dict[str, str | None]]:
+    rows = extract_risk_register_rows(report_markdown, clean=clean)
+    inventory = inventory_lookup(report_markdown, clean=clean)
+    cves = extract_cve_by_dependency_id(report_markdown, clean=clean)
     narratives = extract_narrative_by_dependency_id(report_markdown)
 
     prepared = []

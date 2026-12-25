@@ -1481,16 +1481,18 @@ class RunRepository:
         self._conn.execute(
             "UPDATE rai_findings SET assessment_id = NULL WHERE assessment_id = ?", (assessment_id,)
         )
+        self._conn.execute("UPDATE exceptions SET assessment_id = NULL WHERE assessment_id = ?", (assessment_id,))
         attachments = self._conn.execute(
             "SELECT id, file_path FROM assessment_attachments WHERE assessment_id = ?", (assessment_id,)
         ).fetchall()
         for attachment in attachments:
             self._conn.execute("DELETE FROM ai_bom_items WHERE attachment_id = ?", (attachment["id"],))
-            path = Path(attachment["file_path"])
-            if path.exists():
-                path.unlink()
         self._conn.execute("DELETE FROM assessment_attachments WHERE assessment_id = ?", (assessment_id,))
         self._conn.execute("DELETE FROM assessments WHERE id = ?", (assessment_id,))
+        # After the deletes: a refused delete must not lose the files. Before
+        # the commit: a file that can't be removed keeps its assessment.
+        for attachment in attachments:
+            Path(attachment["file_path"]).unlink(missing_ok=True)
         self._conn.commit()
 
     # ---------- attachments / AI-BOM ----------
@@ -2121,6 +2123,14 @@ class RunRepository:
         """rekey_open_sast_fingerprint for secret_findings (#112)."""
         self._rekey_open_fingerprint(
             "secret_findings", project_id=project_id, old_fingerprint=old_fingerprint, new_fingerprint=new_fingerprint
+        )
+
+    def rekey_open_sca_fingerprint(
+        self, *, project_id: int, old_fingerprint: str, new_fingerprint: str
+    ) -> None:
+        """rekey_open_sast_fingerprint for sca_findings."""
+        self._rekey_open_fingerprint(
+            "sca_findings", project_id=project_id, old_fingerprint=old_fingerprint, new_fingerprint=new_fingerprint
         )
 
     def _rekey_open_fingerprint(

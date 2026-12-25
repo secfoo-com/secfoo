@@ -31,6 +31,7 @@ from secfoo.skills.renderer import TargetContext, render_prompt
 from secfoo.storage.repository import RunRepository
 from secfoo.targets.diff import (
     ChangedScopeError,
+    classify_finding_scope,
     load_changed_files,
     resolve_changed_since,
 )
@@ -170,6 +171,36 @@ def test_resolve_changed_since_reads_git_paths_as_utf8(tmp_path, ascii_locale):
     expected = ["app/café.py", "app/naïve.py"]
     assert resolve_changed_since(repo, "main") == expected
     assert _git_changed_files(repo, "main") == (expected, [])
+
+
+def test_load_changed_files_reads_what_git_prints(tmp_path):
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    _git(repo, "checkout", "-b", "feat")
+    (repo / "app" / "café.py").write_text("x = 1\n", encoding="utf-8")
+    (repo / "app" / "plain name.py").write_text("y = 1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "add files")
+    printed = subprocess.run(
+        ["git", "-C", str(repo), "-c", "core.quotePath=true", "diff", "--name-only", "main"],
+        capture_output=True, check=True,
+    ).stdout
+    assert rb'"app/caf\303\251.py"' in printed
+
+    files_list = tmp_path / "changed.txt"
+    for content in (printed, b"\xef\xbb\xbf" + printed.replace(b"\n", b"\r\n")):
+        files_list.write_bytes(content)
+        changed = load_changed_files(files_list)
+        assert changed == ["app/café.py", "app/plain name.py"]
+        assert classify_finding_scope(["app/café.py"], changed) == "changed"
+
+
+def test_load_changed_files_unquotes_only_git_quoting(tmp_path):
+    files_list = tmp_path / "changed.txt"
+    files_list.write_text(
+        '"a\\tb.py"\n"say \\"hi\\".py"\nit\'s "x".py\n"\nsub\\303\\a.py\n', encoding="utf-8"
+    )
+    assert load_changed_files(files_list) == ["a\tb.py", 'say "hi".py', "it's \"x\".py", '"', "sub/303/a.py"]
 
 
 def test_load_changed_files_and_render_prompt(tmp_path):
@@ -412,20 +443,12 @@ _F1_ROW = (
 )
 
 
-@pytest.mark.parametrize("options", [["--baseline", "baseline.json"], ["--fail-scope", "changed"]], ids=["baseline", "scope"])
-@pytest.mark.parametrize(
-    "f1_row",
-    ["", _F1_ROW.replace(" High ", " **High** "), _F1_ROW.replace(" A03:2021 |", "")],
-    ids=["no-row", "bold-severity", "missing-column"],
-)
-def test_finding_without_a_readable_register_row_still_fails_the_gate(tmp_path, monkeypatch, f1_row, options):
+def _fake_sast_run(tmp_path, monkeypatch, report):
+    """The `secfoo run --fail-on high` arguments for a scan whose agent returns `report`."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("secfoo.storage.repository.DB_PATH", tmp_path / "db.sqlite")
     monkeypatch.setattr("secfoo.storage.repository.ensure_store_dirs", lambda: None)
     monkeypatch.setattr("secfoo.runner._try_cloud_sync", lambda *a, **kw: None)
-    # F1 is the only High finding; F2 has a normal row below the threshold.
-    report = _SAST_TWO_FILES.replace(_F1_ROW, f1_row)
-    report = report.replace("XSS in beta | High", "XSS in beta | Low").replace("[HIGH] F2", "[LOW] F2")
     (tmp_path / "src").mkdir()
     write_baseline(tmp_path / "baseline.json", [])
 
@@ -447,11 +470,49 @@ def test_finding_without_a_readable_register_row_still_fails_the_gate(tmp_path, 
             )
 
     monkeypatch.setattr("secfoo.runner.get_adapter", lambda _aid: FakeAdapter())
-    command = ["run", "--skill", "sast", "--agent", "claude", "--target", "src", "--fail-on", "high"]
+    return ["run", "--skill", "sast", "--agent", "claude", "--target", "src", "--fail-on", "high"]
+
+
+@pytest.mark.parametrize("options", [["--baseline", "baseline.json"], ["--fail-scope", "changed"]], ids=["baseline", "scope"])
+@pytest.mark.parametrize(
+    "f1_row",
+    ["", _F1_ROW.replace(" High ", " **High** "), _F1_ROW.replace(" A03:2021 |", "")],
+    ids=["no-row", "bold-severity", "missing-column"],
+)
+def test_finding_without_a_readable_register_row_still_fails_the_gate(tmp_path, monkeypatch, f1_row, options):
+    # F1 is the only High finding; F2 has a normal row below the threshold.
+    report = _SAST_TWO_FILES.replace(_F1_ROW, f1_row)
+    report = report.replace("XSS in beta | High", "XSS in beta | Low").replace("[HIGH] F2", "[LOW] F2")
+    command = _fake_sast_run(tmp_path, monkeypatch, report)
 
     plain = cli.invoke(app, command)
     assert plain.exit_code == EXIT_GATE_FAILED, plain.output
     result = cli.invoke(app, [*command, *options])
+    assert result.exit_code == EXIT_GATE_FAILED, result.output
+    assert "1 finding(s) at or above threshold" in result.output
+
+
+@pytest.mark.parametrize("heading", ["[**HIGH**]", "**[HIGH]**", "[ HIGH ]"])
+def test_bold_or_padded_finding_heading_fails_the_gate(tmp_path, monkeypatch, heading):
+    # F1 is the only High finding, and only its heading says so.
+    report = _SAST_TWO_FILES.replace(_F1_ROW, "").replace("[HIGH] F1", f"{heading} F1")
+    report = report.replace("XSS in beta | High", "XSS in beta | Low").replace("[HIGH] F2", "[LOW] F2")
+    command = _fake_sast_run(tmp_path, monkeypatch, report)
+
+    for options in ([], ["--fail-scope", "changed"]):
+        result = cli.invoke(app, [*command, *options])
+        assert result.exit_code == EXIT_GATE_FAILED, result.output
+        assert "1 finding(s) at or above threshold" in result.output
+
+
+def test_finding_without_a_location_does_not_take_the_next_findings(tmp_path, monkeypatch):
+    # F1 has no location, so it stays in scope. F2 is in a file that did not change.
+    report = _SAST_TWO_FILES.replace(_F1_ROW, "").replace(" | **Location:** `app/a.py:4`", "")
+    report = report.replace("XSS in beta | High", "XSS in beta | Low").replace("[HIGH] F2", "[**LOW**] F2")
+    command = _fake_sast_run(tmp_path, monkeypatch, report)
+    (tmp_path / "changed.txt").write_text("app/a.py\n")
+
+    result = cli.invoke(app, [*command, "--fail-scope", "changed", "--changed-files", "changed.txt"])
     assert result.exit_code == EXIT_GATE_FAILED, result.output
     assert "1 finding(s) at or above threshold" in result.output
 
@@ -464,8 +525,6 @@ def test_action_yml_exposes_changed_only_and_baseline_inputs():
 
 
 def test_model_scope_tag_cannot_downgrade_a_finding_in_a_changed_file():
-    from secfoo.targets.diff import classify_finding_scope
-
     changed = ["app/a.py"]
     # The path decides: a `Scope: context` tag on a changed file is ignored.
     assert classify_finding_scope(["app/a.py"], changed, explicit_scope="context") == "changed"
