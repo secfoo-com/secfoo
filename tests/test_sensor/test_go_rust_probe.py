@@ -20,6 +20,7 @@ from secfoo.runtime.binary_inventory import (
     check_uprobe_capabilities,
     inspect_go_binary,
     inspect_rust_binary,
+    parse_go_version_m,
 )
 from secfoo.runtime.conformance.kit import run_kit
 from secfoo.runtime.evidence import ingest_events
@@ -221,6 +222,27 @@ def test_zero_change_go_binary_inventory_and_sqlite_ingest(tmp_path: Path) -> No
         assert not req_report.skipped
         hits = [json.loads(l) for l in req_lines if json.loads(l)["type"] == "hit"]
         assert hits and hits[0]["route"] == "GET /users/{id}" and hits[0]["authenticated"] is True
+
+
+def test_go_version_m_reports_the_module_a_replace_directive_built() -> None:
+    output = (
+        "/srv/api: go1.27.5\n"
+        "\tpath\texample.com/api\n"
+        "\tmod\texample.com/api\t(devel)\t\n"
+        "\tdep\tgolang.org/x/net\tv0.6.0\n"
+        "\t=>\tgolang.org/x/net\tv0.23.0\th1:7EYJ93RZ9vYSZAIb2x3lnuvqO5zneoD6IvWjuhfxjTs=\n"
+        "\tdep\texample.com/auth\tv1.2.0\n"
+        "\t=>\t./auth\t(devel)\t\n"
+        "\tdep\tgolang.org/x/text\tv0.14.0\th1:ScX5w1eTa3QqT8oi6+ziP7dTV1S2+ALU0bI+0zXKWiQ=\n"
+    )
+
+    events = parse_go_version_m(output, binary_path="/srv/api", service="api").events
+
+    assert [(e["package"], e["version"]) for e in events if e["type"] == "load"][2:] == [
+        ("golang.org/x/net", "v0.23.0"),
+        ("example.com/auth", "v1.2.0"),  # a local directory has no version of its own
+        ("golang.org/x/text", "v0.14.0"),
+    ]
 
 
 def test_rust_cargo_auditable_and_unavailable_fallback(tmp_path: Path) -> None:
