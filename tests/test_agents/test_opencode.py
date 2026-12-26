@@ -58,6 +58,13 @@ def test_json_events_extract_report_and_accumulate_usage(fake_popen, tmp_path):
     assert abs(result.cost_usd - 0.3) < 1e-9
 
 
+def test_usage_counts_cached_input_and_reasoning():
+    tokens = {"input": 12, "output": 300, "reasoning": 700, "cache": {"read": 90000, "write": 5000}}
+    stdout = json.dumps({"type": "step_finish", "part": {"tokens": tokens, "cost": 0.1}})
+    usage = OpenCodeAdapter().extract_usage(stdout)
+    assert (usage.input_tokens, usage.output_tokens) == (95012, 1000)
+
+
 def test_unrecognized_output_is_preserved_and_usage_unknown():
     adapter = OpenCodeAdapter()
     assert adapter.extract_report("not json") == "not json"
