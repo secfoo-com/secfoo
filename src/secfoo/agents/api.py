@@ -29,6 +29,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import re
 import secrets
 import subprocess  # nosec B404 -- fixed git argv, no shell
 import time
@@ -48,9 +49,18 @@ MAX_FILE_BYTES = 200_000
 MAX_TOTAL_CHARS = 2_000_000
 MAX_ATTEMPTS = 2  # one assessment + at most one reformat
 NUM_RETRIES = 3  # LiteLLM's own backoff for rate limits / transient errors
+# `finish_reason` values that mean the reply is only the beginning. LiteLLM
+# maps a provider's own names to these (a "refusal" is a content_filter).
+CUT_SHORT = {
+    "length": "The model reached its output limit before the report was finished",
+    "content_filter": "The provider's content filter stopped the model before the report was finished",
+}
 
 DIR_PATTERNS = [p.rstrip("/") for p in DEFAULT_EXCLUDE_PATHS if p.endswith("/")]
 FILE_PATTERNS = [p for p in DEFAULT_EXCLUDE_PATHS if not p.endswith("/")]
+
+# Control characters that text files do not contain.
+_BINARY_BYTES = re.compile(rb"[\x00-\x08\x0e-\x1a\x1c-\x1f]")
 
 FIX_REQUEST = (
     "Reformat the draft in the JSON object's draft_report field below. "
@@ -125,7 +135,7 @@ class _State(TypedDict):
     scan_scope: list[str] | None
     messages: list[dict]
     report: str
-    truncated: bool  # the model stopped at its output limit: `report` is only the beginning
+    cut_short: str  # why the reply stopped early (then `report` is only the beginning); "" = it did not
     attempts: int
     input_tokens: int
     output_tokens: int
@@ -240,6 +250,18 @@ def _git_changed_files(workdir: Path, prev_commit: str) -> tuple[list[str], list
     return sorted(changed), sorted(deleted)
 
 
+def _read_text(path: Path) -> str | None:
+    """A source file's text, or None for a binary file. Older projects still
+    have source in a legacy encoding, where only the non-ASCII characters
+    (comments, messages) can come out wrong, so read it rather than skip it."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        if _BINARY_BYTES.search(path.read_bytes()):
+            return None
+        return path.read_text(encoding="cp1252", errors="replace")
+
+
 def _read_files(
     workdir: Path,
     *,
@@ -277,8 +299,10 @@ def _read_files(
             if _matches(name, FILE_PATTERNS) or path.stat().st_size > MAX_FILE_BYTES:
                 continue
             try:
-                text = path.read_text(encoding="utf-8")
-            except (UnicodeDecodeError, OSError):
+                text = _read_text(path)
+            except OSError:
+                continue
+            if text is None:
                 continue  # binary file (image, font, ...)
             # Random per-file boundaries preserve source newlines and line numbers.
             # The filename is JSON encoded so embedded newlines cannot forge labels.
@@ -507,8 +531,9 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
             "unpriced": state["unpriced"] or usage.cost_usd is None,
         }
         message = response.choices[0].message
-        if getattr(response.choices[0], "finish_reason", None) == "length":
-            return {**totals, "report": message.content or "", "truncated": True}
+        cut_short = CUT_SHORT.get(getattr(response.choices[0], "finish_reason", None) or "")
+        if cut_short:
+            return {**totals, "report": message.content or "", "cut_short": cut_short}
         calls = _tool_calls(message) if mode == "open" else []
         if calls:
             assistant = {"role": "assistant", "content": message.content or None, "tool_calls": calls}
@@ -580,7 +605,7 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
         ]}
 
     def next_step(state: _State) -> str:
-        if state["truncated"]:
+        if state["cut_short"]:
             # Not request_fix: reformatting half a report makes it look whole,
             # and every finding it lost would be closed as fixed.
             return END
@@ -714,7 +739,7 @@ class ApiAdapter(AgentAdapter):
                 "scan_scope": None,
                 "messages": [],
                 "report": "",
-                "truncated": False,
+                "cut_short": "",
                 "attempts": 0,
                 "input_tokens": 0,
                 "output_tokens": 0,
@@ -745,9 +770,9 @@ class ApiAdapter(AgentAdapter):
             cost_usd=None if final["unpriced"] else final["cost_usd"],
         )
         report = final["report"]
-        if final["truncated"]:
+        if final["cut_short"]:
             return self._result("failed", started, stdout=report, report=report, usage=usage,
-                                stderr="\n".join([*notes, "The model reached its output limit before the report was finished"]))
+                                stderr="\n".join([*notes, final["cut_short"]]))
         try:
             valid = extract_overall_risk_rating(report) is not None
         except MalformedReportError:

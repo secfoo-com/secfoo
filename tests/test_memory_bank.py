@@ -183,18 +183,19 @@ def _cut(model, before, finish_reason):
 
 
 @pytest.mark.parametrize("before", ["## 3. Findings Register", "| F2 |"])
-def test_a_report_cut_at_the_output_limit_fails_the_run_and_closes_nothing(repo, target, model, before):
+@pytest.mark.parametrize(("finish_reason", "why"), [("length", "output limit"), ("content_filter", "content filter")])
+def test_a_report_cut_short_fails_the_run_and_closes_nothing(repo, target, model, before, finish_reason, why):
     _scan(repo, target)
     (target / "app" / "db.py").write_text((target / "app" / "db.py").read_text() + "# touched\n")
     (target / "app" / "views.py").write_text((target / "app" / "views.py").read_text() + "# touched\n")
     _commit_all(target, "touch both")
     prompts = len(model.prompts)
-    _cut(model, before, "length")
+    _cut(model, before, finish_reason)
     [outcome] = _scan(repo, target)
 
     assert outcome.status == "failed"
     assert _status(repo) == {"app/db.py": "open", "app/views.py": "open"}
-    assert "output limit" in repo.list_runs()[0].stderr_excerpt
+    assert why in repo.list_runs()[0].stderr_excerpt
     # Not sent back for reformatting: that would turn half a report into one that looks whole.
     assert len(model.prompts) == prompts + 1
 
