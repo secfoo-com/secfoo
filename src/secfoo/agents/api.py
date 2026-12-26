@@ -29,6 +29,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import re
 import secrets
 import subprocess  # nosec B404 -- fixed git argv, no shell
 import time
@@ -57,6 +58,9 @@ CUT_SHORT = {
 
 DIR_PATTERNS = [p.rstrip("/") for p in DEFAULT_EXCLUDE_PATHS if p.endswith("/")]
 FILE_PATTERNS = [p for p in DEFAULT_EXCLUDE_PATHS if not p.endswith("/")]
+
+# Control characters that text files do not contain.
+_BINARY_BYTES = re.compile(rb"[\x00-\x08\x0e-\x1a\x1c-\x1f]")
 
 FIX_REQUEST = (
     "Reformat the draft in the JSON object's draft_report field below. "
@@ -246,6 +250,18 @@ def _git_changed_files(workdir: Path, prev_commit: str) -> tuple[list[str], list
     return sorted(changed), sorted(deleted)
 
 
+def _read_text(path: Path) -> str | None:
+    """A source file's text, or None for a binary file. Older projects still
+    have source in a legacy encoding, where only the non-ASCII characters
+    (comments, messages) can come out wrong, so read it rather than skip it."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        if _BINARY_BYTES.search(path.read_bytes()):
+            return None
+        return path.read_text(encoding="cp1252", errors="replace")
+
+
 def _read_files(
     workdir: Path,
     *,
@@ -283,8 +299,10 @@ def _read_files(
             if _matches(name, FILE_PATTERNS) or path.stat().st_size > MAX_FILE_BYTES:
                 continue
             try:
-                text = path.read_text(encoding="utf-8")
-            except (UnicodeDecodeError, OSError):
+                text = _read_text(path)
+            except OSError:
+                continue
+            if text is None:
                 continue  # binary file (image, font, ...)
             # Random per-file boundaries preserve source newlines and line numbers.
             # The filename is JSON encoded so embedded newlines cannot forge labels.
