@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from fastapi.testclient import TestClient
 
 from secfoo.storage.repository import RunRepository
 from secfoo.web.app import create_app
+from secfoo.web.threat_modeling_dashboard import build
 
 
 @pytest.fixture
@@ -420,3 +423,24 @@ def test_dashboard_shows_accept_cli_hint(client, tmp_path):
     resp = client.get("/activities/threat-modeling")
     assert resp.status_code == 200
     assert "secfoo accept create" in resp.text
+
+
+def test_a_failed_rerun_does_not_clear_past_due(client, tmp_path):
+    project_id, assessment_id, run_uuid = _seed(tmp_path)
+    repo = RunRepository()
+    old = (datetime.now(timezone.utc) - timedelta(days=45)).isoformat()
+    repo.connection.execute("UPDATE runs SET started_at = ?, finished_at = ? WHERE run_uuid = ?", (old, old, run_uuid))
+    repo.connection.commit()
+    assert build(repo).open_threats_past_due == 1
+
+    failed = repo.create_run(
+        project_id=project_id, skill_id="threat-modeling", skill_name="threat-modeling",
+        agent_id="claude", confluence_urls=[], assessment_id=assessment_id,
+    )
+    repo.complete_run(
+        failed, status="failed", exit_code=1, duration_seconds=1.0, report_path=None,
+        prompt_path=None, stderr_excerpt="boom",
+    )
+
+    assert build(repo).open_threats_past_due == 1
+    repo.close()
