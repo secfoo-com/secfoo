@@ -49,6 +49,12 @@ MAX_FILE_BYTES = 200_000
 MAX_TOTAL_CHARS = 2_000_000
 MAX_ATTEMPTS = 2  # one assessment + at most one reformat
 NUM_RETRIES = 3  # LiteLLM's own backoff for rate limits / transient errors
+# `finish_reason` values that mean the reply is only the beginning. LiteLLM
+# maps a provider's own names to these (a "refusal" is a content_filter).
+CUT_SHORT = {
+    "length": "The model reached its output limit before the report was finished",
+    "content_filter": "The provider's content filter stopped the model before the report was finished",
+}
 
 DIR_PATTERNS = [p.rstrip("/") for p in DEFAULT_EXCLUDE_PATHS if p.endswith("/")]
 FILE_PATTERNS = [p for p in DEFAULT_EXCLUDE_PATHS if not p.endswith("/")]
@@ -129,7 +135,7 @@ class _State(TypedDict):
     scan_scope: list[str] | None
     messages: list[dict]
     report: str
-    truncated: bool  # the model stopped at its output limit: `report` is only the beginning
+    cut_short: str  # why the reply stopped early (then `report` is only the beginning); "" = it did not
     attempts: int
     input_tokens: int
     output_tokens: int
@@ -525,8 +531,9 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
             "unpriced": state["unpriced"] or usage.cost_usd is None,
         }
         message = response.choices[0].message
-        if getattr(response.choices[0], "finish_reason", None) == "length":
-            return {**totals, "report": message.content or "", "truncated": True}
+        cut_short = CUT_SHORT.get(getattr(response.choices[0], "finish_reason", None) or "")
+        if cut_short:
+            return {**totals, "report": message.content or "", "cut_short": cut_short}
         calls = _tool_calls(message) if mode == "open" else []
         if calls:
             assistant = {"role": "assistant", "content": message.content or None, "tool_calls": calls}
@@ -598,7 +605,7 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
         ]}
 
     def next_step(state: _State) -> str:
-        if state["truncated"]:
+        if state["cut_short"]:
             # Not request_fix: reformatting half a report makes it look whole,
             # and every finding it lost would be closed as fixed.
             return END
@@ -732,7 +739,7 @@ class ApiAdapter(AgentAdapter):
                 "scan_scope": None,
                 "messages": [],
                 "report": "",
-                "truncated": False,
+                "cut_short": "",
                 "attempts": 0,
                 "input_tokens": 0,
                 "output_tokens": 0,
@@ -763,9 +770,9 @@ class ApiAdapter(AgentAdapter):
             cost_usd=None if final["unpriced"] else final["cost_usd"],
         )
         report = final["report"]
-        if final["truncated"]:
+        if final["cut_short"]:
             return self._result("failed", started, stdout=report, report=report, usage=usage,
-                                stderr="\n".join([*notes, "The model reached its output limit before the report was finished"]))
+                                stderr="\n".join([*notes, final["cut_short"]]))
         try:
             valid = extract_overall_risk_rating(report) is not None
         except MalformedReportError:
