@@ -67,6 +67,14 @@ def test_collect_files_labels_files_and_skips_excluded_paths(tmp_path):
     assert "logo.png" not in text
 
 
+def test_collect_files_includes_source_that_is_not_utf8(tmp_path):
+    (tmp_path / "login.php").write_bytes("<?php // vérifie le mot de passe\r\nlogin($_GET['u']);\r\n".encode("cp1252"))
+
+    text = collect_files(tmp_path)
+
+    assert "<?php // vérifie le mot de passe\nlogin($_GET['u']);\n" in text
+
+
 def test_collect_files_rejects_a_target_over_the_size_limit(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "MAX_TOTAL_CHARS", 50)
     (tmp_path / "big.py").write_text("x" * 100, encoding="utf-8")
