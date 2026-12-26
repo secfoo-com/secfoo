@@ -21,6 +21,9 @@ CAP_PERFMON_BIT = 38
 CAP_BPF_BIT = 39
 
 _GO_DEP_LINE_RE = re.compile(r"^\s*(?:dep|mod)\s+(\S+)\s+(\S+)(?:\s+=>\s+(\S+)\s+(\S+))?")
+# A replaced module: the replacement is on the line after its `dep` line. A local
+# directory has "(devel)" for a version, so the module it stands in for is kept.
+_GO_REPLACE_LINE_RE = re.compile(r"^\s*=>\s+(\S+)\s+(v\S+)")
 _GO_PATH_LINE_RE = re.compile(r"^\s*path\s+(\S+)")
 
 
@@ -289,6 +292,10 @@ def parse_go_version_m(
     ]
 
     for line in lines[1:]:
+        replace_match = _GO_REPLACE_LINE_RE.match(line)
+        if replace_match and events[-1]["type"] == "load":
+            events[-1]["package"], events[-1]["version"] = replace_match.groups()
+            continue
         dep_match = _GO_DEP_LINE_RE.match(line)
         if dep_match:
             pkg = dep_match.group(1)
