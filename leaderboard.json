@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-26T12:57:29Z",
+  "generated_at": "2026-12-26T21:46:39Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -1186,7 +1186,7 @@
         "medium": 1,
         "low": 0
       },
-      "merged_prs": 12,
+      "merged_prs": 14,
       "awards": [
         {
           "pr": 415,
@@ -1336,7 +1336,7 @@
         "medium": 0,
         "low": 1
       },
-      "merged_prs": 48,
+      "merged_prs": 49,
       "awards": [
         {
           "pr": 366,
@@ -1707,20 +1707,20 @@
       "level": null
     },
     {
-      "login": "arjun-k047",
+      "login": "pcaarvalho",
       "points": 0,
       "counts": {
         "hard": 0,
         "medium": 0,
         "low": 0
       },
-      "merged_prs": 1,
+      "merged_prs": 2,
       "awards": [],
       "rank": 40,
       "level": null
     },
     {
-      "login": "dchaudhari7177",
+      "login": "arjun-k047",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1733,7 +1733,7 @@
       "level": null
     },
     {
-      "login": "deba310984",
+      "login": "dchaudhari7177",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1746,7 +1746,7 @@
       "level": null
     },
     {
-      "login": "geet038",
+      "login": "deba310984",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1759,7 +1759,7 @@
       "level": null
     },
     {
-      "login": "hemanthexe",
+      "login": "geet038",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1772,7 +1772,7 @@
       "level": null
     },
     {
-      "login": "Melwinjoel20",
+      "login": "hemanthexe",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1785,7 +1785,7 @@
       "level": null
     },
     {
-      "login": "pcaarvalho",
+      "login": "Melwinjoel20",
       "points": 0,
       "counts": {
         "hard": 0,
