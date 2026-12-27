@@ -578,7 +578,7 @@ def _finding_paths(
         text = text.replace(f"{workdir.as_posix()}/", "")
     named = [
         path for path in changed_files or []
-        if path in text and re.search(rf"(?<![\w./-])(?:\./)?{re.escape(path)}(?![\w/-]|\.\w)", text)
+        if path in text and re.search(rf"(?<![\w./-])(?:\./|/)?{re.escape(path)}(?![\w/-]|\.\w)", text)
     ]
     return [first, *(site.path for site in parse_locations(location)), *named]
 

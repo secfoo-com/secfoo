@@ -558,6 +558,8 @@ def test_model_scope_tag_cannot_downgrade_a_finding_in_a_changed_file():
         ("`./app/a.py:9` (login handler)", "changed"),
         ("app/a.py:9 (`login`)", "changed"),
         ("`auth.login` in app/a.py:9", "changed"),
+        ("`/app/a.py:9` (login handler)", "changed"),
+        ("handler in `/app/a.py:9`", "changed"),
         ("`app/b.py:4` (not in app/a.py)", "context"),
         ("app/b.py:4 (`login`)", "context"),
         ("`old/app/a.py:9`, `app/a.pyi:9`, `app/a.py.bak:9`", "context"),
