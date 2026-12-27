@@ -137,11 +137,24 @@ def _extract_docx(path: Path) -> str:
     document = docx.Document(str(path))
     parts = [p.text for p in document.paragraphs if p.text.strip()]
     for table in document.tables:
-        for row in table.rows:
-            cells = [cell.text.strip() for cell in row.cells]
-            if any(cells):
-                parts.append(" | ".join(cells))
+        parts.extend(_docx_table_rows(table))
     return "\n".join(parts)
+
+
+def _docx_table_rows(table):
+    """The text of each row in `table`, then of the tables inside its cells: a
+    cell's own text leaves those out."""
+    seen = set()
+    for row in table.rows:
+        cells = [cell.text.strip() for cell in row.cells]
+        if any(cells):
+            yield " | ".join(cells)
+        for cell in row.cells:
+            for inner in cell.tables:
+                # A merged cell is listed once for each column and row it spans.
+                if inner._tbl not in seen:
+                    seen.add(inner._tbl)
+                    yield from _docx_table_rows(inner)
 
 
 def _extract_pptx(path: Path) -> str:
