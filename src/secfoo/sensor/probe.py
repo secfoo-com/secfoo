@@ -22,13 +22,17 @@ watched code objects only, or `sys.setprofile` filtered to them on 3.10/3.11
 from __future__ import annotations
 
 import atexit
+import functools
 import importlib.abc
 import json
 import os
+import re
 import sys
 import sysconfig
 import threading
 import time
+import urllib.parse
+import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -172,6 +176,8 @@ class Probe:
                 if self._tool_id is not None:
                     sys.monitoring.register_callback(self._tool_id, sys.monitoring.events.PY_START, None)
                     sys.monitoring.set_events(self._tool_id, 0)
+                    for code in list(self._watched):
+                        sys.monitoring.set_local_events(self._tool_id, code, 0)
                     sys.monitoring.free_tool_id(self._tool_id)
                     self._tool_id = None
                 elif self.backend == "profile" and (was_active or self._broken):
@@ -192,6 +198,9 @@ class Probe:
             self._reset_session()
             self._stop = threading.Event()
             self.transport = self.transport.reopen()
+            if self.backend == "monitoring" and self._tool_id is not None:
+                # Parent's DISABLE marks survive fork; restart so worker sessions count executed app code.
+                sys.monitoring.restart_events()
             self._start_flusher()
         except Exception as exc:  # noqa: BLE001 -- fail-open
             self._disable(exc)
@@ -239,6 +248,7 @@ class Probe:
                 self._pending_symbols.setdefault(symbol, []).append(entry["finding_fingerprint"])
 
     def _resolve_pending(self) -> None:
+        resolved_any = False
         for symbol in list(self._pending_symbols):
             code = _resolve(symbol)
             if code is None:
@@ -248,6 +258,10 @@ class Probe:
             self._watched[code] = (symbol, sorted(set(fingerprints + (known[1] if known else []))))
             if self._tool_id is not None:
                 sys.monitoring.set_local_events(self._tool_id, code, sys.monitoring.events.PY_START)
+            resolved_any = True
+        if resolved_any and self._active and self._tool_id is not None:
+            # Clear any prior DISABLE on code objects added via late import or watchlist reload.
+            sys.monitoring.restart_events()
 
     # ---------- backends ----------
 
@@ -264,6 +278,7 @@ class Probe:
         # Global PY_START for coverage of app code; each location is disabled
         # after its first event, so steady-state cost is ~zero.
         mon.set_events(self._tool_id, mon.events.PY_START)
+        mon.restart_events()
 
     def _on_py_start(self, code, _offset):
         try:
@@ -321,7 +336,7 @@ class Probe:
         if not filename or filename.startswith("<"):
             return False
         path = self._real(filename)
-        return path.startswith(self.app_root) and not path.startswith(self._excluded_dirs)
+        return _under_dir(path, self.app_root) and not any(_under_dir(path, d) for d in self._excluded_dirs)
 
     def _record_hit(self, code, watched) -> None:
         """The hot path: ContextVar lookup + dict increment per watched call.
@@ -396,14 +411,14 @@ class Probe:
     def _loads(self) -> list[dict]:
         """`load` lines for installed distributions with an imported top-level module."""
         try:
-            from importlib.metadata import packages_distributions, version
+            from importlib.metadata import version
         except ImportError:
             return []
         global _DISTRIBUTIONS
         if _DISTRIBUTIONS is None:
             # Installed packages don't change while the app runs: scan their
             # metadata once, not on every flush (it's the slowest part).
-            _DISTRIBUTIONS = {top: list(dists) for top, dists in packages_distributions().items()}
+            _DISTRIBUTIONS = _discover_distributions()
         imported = {name.split(".")[0] for name in list(sys.modules)}
         seen: set[str] = set()
         loads = []
@@ -471,6 +486,93 @@ def _release_profiler() -> None:
         setprofile_all(None)
 
 
+def _under_dir(path: str, root: str) -> bool:
+    if not root:
+        return False
+    stripped = root.rstrip(os.sep)
+    if not stripped or stripped.endswith(":"):
+        return path.startswith(root)
+    return path == stripped or path.startswith(stripped + os.sep)
+
+
+def _editable_top_levels(dist, dist_name: str) -> set[str]:
+    """Infer top-level import names for PEP 660 editable installs."""
+    names: set[str] = set()
+    is_editable = False
+    norm_pkg = re.sub(r"[-_.]+", "_", dist_name).lower()
+    try:
+        raw_du = dist.read_text("direct_url.json")
+        if raw_du:
+            du = json.loads(raw_du)
+            if isinstance(du, dict) and (du.get("dir_info") or {}).get("editable"):
+                is_editable = True
+                url = du.get("url")
+                if isinstance(url, str) and url.startswith("file://"):
+                    root = Path(urllib.request.url2pathname(urllib.parse.urlsplit(url).path))
+                    for base in (root / "src", root):
+                        if (base / norm_pkg / "__init__.py").is_file():
+                            names.add(norm_pkg)
+    except (OSError, ValueError):
+        pass
+    for file_entry in dist.files or ():
+        if file_entry.suffix != ".pth":
+            continue
+        is_editable = True
+        try:
+            pth_path = Path(dist.locate_file(file_entry))
+            if not pth_path.is_file():
+                continue
+            for line in pth_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                cleaned = line.strip()
+                if not cleaned or cleaned.startswith(("#", "import ")):
+                    continue
+                target_dir = Path(cleaned)
+                if not target_dir.is_dir():
+                    continue
+                for child in target_dir.iterdir():
+                    if child.is_dir() and (child / "__init__.py").is_file() and child.name not in {"tests", "test"}:
+                        names.add(child.name)
+                    elif child.is_file() and child.suffix == ".py" and child.stem not in {"setup", "conftest"}:
+                        names.add(child.stem)
+        except OSError:
+            continue
+    if is_editable and not names:
+        names.add(norm_pkg)
+    return names
+
+
+def _discover_distributions() -> dict[str, list[str]]:
+    """Map top-level import names to installed distributions (3.10 PEP 517 + PEP 660 editables)."""
+    from importlib.metadata import distributions
+
+    mapping: dict[str, list[str]] = {}
+    for dist in distributions():
+        try:
+            dist_name = dist.metadata.get("Name") or getattr(dist, "name", None)
+        except Exception:  # noqa: BLE001, S112 -- broken metadata
+            continue
+        if not dist_name:
+            continue
+        tops: set[str] = set()
+        raw_top = dist.read_text("top_level.txt")
+        if raw_top:
+            tops.update(raw_top.split())
+        if not tops:
+            for file_entry in dist.files or ():
+                parts = file_entry.parts
+                if not parts or parts[0] == ".." or parts[0].endswith(".dist-info"):
+                    continue
+                if len(parts) > 1:
+                    tops.add(parts[0])
+                elif file_entry.suffix == ".py" and not parts[0].startswith(("_editable_", "__editable__")):
+                    tops.add(file_entry.stem)
+        if not tops:
+            tops = _editable_top_levels(dist, dist_name)
+        for top in tops:
+            mapping.setdefault(top, []).append(dist_name)
+    return mapping
+
+
 def _resolve(symbol: str):
     """The code object for `module.qualname`, once the module is imported."""
     parts = symbol.split(".")
@@ -484,9 +586,19 @@ def _resolve(symbol: str):
                 obj = getattr(obj, attr)
         except AttributeError:
             return None
-        obj = getattr(obj, "__func__", obj)
-        while hasattr(obj, "__wrapped__"):
-            obj = obj.__wrapped__
+        seen: set[int] = set()
+        while id(obj) not in seen:
+            seen.add(id(obj))
+            if hasattr(obj, "__func__"):
+                obj = obj.__func__
+            elif hasattr(obj, "__wrapped__"):
+                obj = obj.__wrapped__
+            elif isinstance(obj, functools.partial):
+                obj = obj.func
+            else:
+                break
+        if not hasattr(obj, "__code__") and not isinstance(obj, type) and callable(obj):
+            obj = type(obj).__call__
         return getattr(obj, "__code__", None)
     return None
 
@@ -550,9 +662,21 @@ class _ImportWatcher(importlib.abc.MetaPathFinder):
             return None
         self._busy.on = True
         try:
-            # Submodules (pkg.mod) arrive with the package's __path__.
-            spec = (importlib.util.find_spec(fullname) if path is None
-                    else importlib.machinery.PathFinder.find_spec(fullname, path))
+            spec = None
+            in_meta = self in sys.meta_path
+            seen_self = not in_meta
+            for finder in list(sys.meta_path):
+                if finder is self:
+                    seen_self = True
+                    continue
+                if not seen_self or isinstance(finder, _ImportWatcher):
+                    continue
+                finder_fn = getattr(finder, "find_spec", None)
+                if finder_fn is None:
+                    continue
+                spec = finder_fn(fullname, path, target)
+                if spec is not None:
+                    break
         except (ImportError, ValueError):
             spec = None
         finally:

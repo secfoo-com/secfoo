@@ -37,6 +37,8 @@ _SESSION_COOKIE_NAMES = frozenset(
     }
 )
 _ANGLE_PARAM_RE = re.compile(r"<(?:[A-Za-z_]\w*:)?([A-Za-z_]\w*)>")
+_DJANGO_NAMED_GROUP_RE = re.compile(r"\(\?P<([A-Za-z_]\w*)>[^)]*\)")
+_DJANGO_ANON_GROUP_RE = re.compile(r"\((?:\?:)?[^)]*\)")
 _UNSAFE_ROUTE_RE = re.compile(r"://|[?#\r\n\t]")
 _JOB_SAFE_RE = re.compile(r"[^A-Za-z0-9._:/-]+")
 
@@ -243,6 +245,25 @@ def _starlette_auth(scope: Mapping[str, object]) -> str:
     return detect_auth_state(framework_authenticated=framework_auth, headers=scope.get("headers"))  # type: ignore[arg-type]
 
 
+async def _run_asgi_with_context(app_call, scope, receive, send):
+    if scope.get("type") != "http" or _current.get() is not None:
+        return await app_call(scope, receive, send)
+    state = _RequestState(
+        resolver=lambda: (_starlette_route_template(scope), _starlette_auth(scope)),
+        resolved=False,
+    )
+    token = _current.set(state)
+    try:
+        return await app_call(scope, receive, send)
+    finally:
+        try:
+            if _route_counter is not None:
+                final_route = state.route if state.resolved else _starlette_route_template(scope)
+                _record_route(final_route)
+        finally:
+            _current.reset(token)
+
+
 class SecfooASGIMiddleware:
     """ASGI middleware capturing route template and auth state for FastAPI/Starlette."""
 
@@ -250,22 +271,7 @@ class SecfooASGIMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http":
-            return await self.app(scope, receive, send)
-        state = _RequestState(
-            resolver=lambda: (_starlette_route_template(scope), _starlette_auth(scope)),
-            resolved=False,
-        )
-        token = _current.set(state)
-        try:
-            return await self.app(scope, receive, send)
-        finally:
-            try:
-                if _route_counter is not None:
-                    final_route = state.route if state.resolved else _starlette_route_template(scope)
-                    _record_route(final_route)
-            finally:
-                _current.reset(token)
+        return await _run_asgi_with_context(self.app, scope, receive, send)
 
 
 class SecfooWSGIMiddleware:
@@ -283,6 +289,9 @@ class SecfooWSGIMiddleware:
         self._auth_extractor = auth_extractor
 
     def __call__(self, environ, start_response):
+        if _current.get() is not None:
+            return self.app(environ, start_response)
+
         def _resolve() -> tuple[str, str]:
             method = environ.get("REQUEST_METHOD")
             template = self._route_extractor(environ) if self._route_extractor is not None else None
@@ -302,8 +311,18 @@ class SecfooWSGIMiddleware:
 
 
 def _flask_extract_route(request_obj) -> str | None:
-    rule = getattr(request_obj, "url_rule", None)
-    return getattr(rule, "rule", None) if rule is not None else None
+    try:
+        rule = getattr(request_obj, "url_rule", None)
+        return getattr(rule, "rule", None) if rule is not None else None
+    except (RuntimeError, LookupError):
+        # Flask's LocalProxy raises RuntimeError outside an active request context.
+        return None
+
+
+def _flask_route_getter(_env: Mapping[str, object]) -> str | None:
+    flask_mod = sys.modules.get("flask")
+    req = getattr(flask_mod, "request", None) if flask_mod is not None else None
+    return _flask_extract_route(req) if req is not None else None
 
 
 def _flask_extract_auth(environ: Mapping[str, object]) -> bool | None:
@@ -320,29 +339,57 @@ def _flask_extract_auth(environ: Mapping[str, object]) -> bool | None:
     return None
 
 
+def _patch_flask_dispatch(flask_cls) -> None:
+    """Resolve route & auth before Flask's wsgi_app pops RequestContext."""
+    if getattr(flask_cls, "_secfoo_dispatch_hooked", False):
+        return
+    orig_dispatch = getattr(flask_cls, "full_dispatch_request", None)
+    if orig_dispatch is None:
+        return
+
+    def _secfoo_flask_dispatch(self, *args, **kwargs):
+        try:
+            return orig_dispatch(self, *args, **kwargs)
+        finally:
+            if _current.get() is not None:
+                resolve_hit_context()
+
+    flask_cls.full_dispatch_request = _secfoo_flask_dispatch
+    flask_cls._secfoo_dispatch_hooked = True
+
+
 def install_flask(app) -> None:
     """Wrap a Flask `app` cleanly (idempotent) to attribute hits via `request.url_rule`."""
     if getattr(app, "_secfoo_wrapped", False):
         return
+    _patch_flask_dispatch(type(app))
     orig_wsgi = app.wsgi_app
 
     def _wrapped_wsgi(environ, start_response):
-        def _route_getter(_env: Mapping[str, object]) -> str | None:
-            flask_mod = sys.modules.get("flask")
-            req = getattr(flask_mod, "request", None) if flask_mod is not None else None
-            return _flask_extract_route(req) if req is not None else None
-
-        mw = SecfooWSGIMiddleware(orig_wsgi, route_extractor=_route_getter, auth_extractor=_flask_extract_auth)
+        mw = SecfooWSGIMiddleware(orig_wsgi, route_extractor=_flask_route_getter, auth_extractor=_flask_extract_auth)
         return mw(environ, start_response)
 
     app.wsgi_app = _wrapped_wsgi
     app._secfoo_wrapped = True
 
 
+def _normalize_django_route(pattern: str | None) -> str | None:
+    """Convert Django `re_path` regex syntax (`^...$`, `(?P<name>...)`) to `{name}`."""
+    if not isinstance(pattern, str):
+        return pattern
+    raw = pattern.strip()
+    if "?" in raw and "(?P<" not in raw and "(?:" not in raw and not raw.startswith("^"):
+        return raw
+    raw = raw.removeprefix("^").removesuffix("$")
+    raw = _DJANGO_NAMED_GROUP_RE.sub(r"{\1}", raw)
+    raw = _DJANGO_ANON_GROUP_RE.sub("{param}", raw)
+    return raw
+
+
 def _django_extract(request) -> tuple[str, str]:
     resolver_match = getattr(request, "resolver_match", None)
     pattern = getattr(resolver_match, "route", None) if resolver_match is not None else None
-    route = sanitize_route_template(getattr(request, "method", None), pattern)
+    route = sanitize_route_template(getattr(request, "method", None), _normalize_django_route(pattern))
     user = getattr(request, "user", None)
     fw_auth: bool | None = None
     if user is not None:
@@ -367,6 +414,8 @@ class SecfooDjangoMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        if _current.get() is not None:
+            return self.get_response(request)
         with request_context(resolver=lambda: _django_extract(request)):
             return self.get_response(request)
 
@@ -393,22 +442,7 @@ def _patch_starlette(module) -> None:
     orig_call = starlette_cls.__call__
 
     async def _secfoo_asgi_call(self, scope, receive, send):
-        if scope.get("type") != "http":
-            return await orig_call(self, scope, receive, send)
-        state = _RequestState(
-            resolver=lambda: (_starlette_route_template(scope), _starlette_auth(scope)),
-            resolved=False,
-        )
-        token = _current.set(state)
-        try:
-            return await orig_call(self, scope, receive, send)
-        finally:
-            try:
-                if _route_counter is not None:
-                    final_route = state.route if state.resolved else _starlette_route_template(scope)
-                    _record_route(final_route)
-            finally:
-                _current.reset(token)
+        return await _run_asgi_with_context(lambda sc, rc, sd: orig_call(self, sc, rc, sd), scope, receive, send)
 
     starlette_cls.__call__ = _secfoo_asgi_call
     starlette_cls._secfoo_hooked = True
@@ -418,17 +452,13 @@ def _patch_flask(module) -> None:
     flask_cls = getattr(module, "Flask", None)
     if flask_cls is None or getattr(flask_cls, "_secfoo_hooked", False):
         return
+    _patch_flask_dispatch(flask_cls)
     orig_wsgi_app = flask_cls.wsgi_app
 
     def _secfoo_flask_wsgi(self, environ, start_response):
-        def _route_getter(_env: Mapping[str, object]) -> str | None:
-            flask_mod = sys.modules.get("flask")
-            req = getattr(flask_mod, "request", None) if flask_mod is not None else None
-            return _flask_extract_route(req) if req is not None else None
-
         mw = SecfooWSGIMiddleware(
             lambda e, sr: orig_wsgi_app(self, e, sr),
-            route_extractor=_route_getter,
+            route_extractor=_flask_route_getter,
             auth_extractor=_flask_extract_auth,
         )
         return mw(environ, start_response)
@@ -444,8 +474,19 @@ def _patch_django(module) -> None:
     orig_get_response = handler_cls._get_response
 
     def _secfoo_django_get_response(self, request):
+        if _current.get() is not None:
+            return orig_get_response(self, request)
         with request_context(resolver=lambda: _django_extract(request)):
             return orig_get_response(self, request)
 
     handler_cls._get_response = _secfoo_django_get_response
+    orig_get_response_async = getattr(handler_cls, "_get_response_async", None)
+    if orig_get_response_async is not None:
+        async def _secfoo_django_get_response_async(self, request):
+            if _current.get() is not None:
+                return await orig_get_response_async(self, request)
+            with request_context(resolver=lambda: _django_extract(request)):
+                return await orig_get_response_async(self, request)
+
+        handler_cls._get_response_async = _secfoo_django_get_response_async
     handler_cls._secfoo_hooked = True

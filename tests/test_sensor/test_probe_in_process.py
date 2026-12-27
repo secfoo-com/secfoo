@@ -9,6 +9,7 @@ releases every hook -- including after the probe disabled itself.
 from __future__ import annotations
 
 import atexit
+import functools
 import importlib
 import json
 import os
@@ -475,6 +476,17 @@ def test_resolve_finds_functions_methods_and_unwraps_decorators(modules):
     assert _resolve(f"{vuln}.Codec.build") is mod.Codec.build.__func__.__code__
     # functools.wraps: the watched code is the original function, not the wrapper.
     assert _resolve(f"{vuln}.decorated") is mod.decorated.__wrapped__.__code__
+
+    # functools.partial and callable instance objects also resolve to their underlying code.
+    mod.partial_fn = functools.partial(mod.parse)
+    assert _resolve(f"{vuln}.partial_fn") is mod.parse.__code__
+
+    class _Callable:
+        def __call__(self, text):
+            return text
+
+    mod.callable_obj = _Callable()
+    assert _resolve(f"{vuln}.callable_obj") is _Callable.__call__.__code__
 
 
 def test_resolve_returns_none_for_what_it_cannot_find(modules):
@@ -964,6 +976,91 @@ def test_loads_report_imported_distributions_and_skip_broken_metadata(make_probe
     monkeypatch.setattr(probe_mod, "_DISTRIBUTIONS", {"json": ["no-such-distribution-xyz"], "zz_not_imported": ["x"]})
     monkeypatch.setattr(probe_mod, "_VERSIONS", {})
     assert probe._loads() == []
+
+
+def test_discover_distributions_handles_pep517_and_editable_installs(tmp_path, monkeypatch):
+    pkg_dir = tmp_path / "src" / "demo_edit_pkg"
+    pkg_dir.mkdir(parents=True)
+    (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+    pth_file = tmp_path / "_editable_demo.pth"
+    pth_file.write_text(str(tmp_path / "src") + "\n", encoding="utf-8")
+
+    class _FileEntry:
+        def __init__(self, rel: str, full: Path | None = None):
+            self.parts = tuple(Path(rel).parts)
+            self.name = Path(rel).name
+            self.suffix = Path(rel).suffix
+            self.stem = Path(rel).stem
+            self._full = full
+
+    class _FakeDist:
+        def __init__(self, name, *, top_level=None, files=(), direct_url=None):
+            self.metadata = {"Name": name}
+            self._top = top_level
+            self.files = files
+            self._du = direct_url
+
+        def read_text(self, filename):
+            if filename == "top_level.txt":
+                return self._top
+            if filename == "direct_url.json":
+                return self._du
+            return None
+
+        def locate_file(self, entry):
+            return entry._full
+
+    fake_dists = [
+        _FakeDist("pep517-wheel", files=[_FileEntry("pep517_mod/__init__.py"), _FileEntry("pep517_wheel-1.0.dist-info/RECORD")]),
+        _FakeDist("demo-edit-pkg", files=[_FileEntry("_editable_demo.pth", pth_file)],
+                  direct_url=json.dumps({"url": (tmp_path).as_uri(), "dir_info": {"editable": True}})),
+    ]
+    monkeypatch.setattr("importlib.metadata.distributions", lambda: fake_dists)
+    found = probe_mod._discover_distributions()
+    assert found["pep517_mod"] == ["pep517-wheel"]
+    assert found["demo_edit_pkg"] == ["demo-edit-pkg"]
+
+
+@pytest.mark.skipif(not hasattr(sys, "monitoring"), reason="sys.monitoring is 3.12+")
+def test_monitoring_late_resolve_restarts_previously_disabled_code(modules, make_probe, tmp_path):
+    vuln, _ = modules()
+    mod = importlib.import_module(vuln)
+    wl = _write_watchlist(tmp_path / "late.json", [])
+    transport = RecordingTransport()
+    probe = Probe(watchlist_path=str(wl), transport=transport, app_root=str(tmp_path), flush_seconds=60, backend="monitoring")
+    probe.start()
+    try:
+        mod.parse("before")
+        probe._pending_symbols[f"{vuln}.parse"] = ["fp-late"]
+        probe._resolve_pending()
+        mod.parse("after")
+    finally:
+        probe.stop()
+    hits = _hits(transport.batches[-1])
+    assert any(h["symbol"] == f"{vuln}.parse" and h["count"] == 1 for h in hits)
+
+
+def test_is_app_code_enforces_directory_boundary(tmp_path):
+    app_dir = tmp_path / "app"
+    sibling_dir = tmp_path / "app_other"
+    app_dir.mkdir()
+    sibling_dir.mkdir()
+    probe = Probe(watchlist_path=None, transport=RecordingTransport(), app_root=str(app_dir))
+    assert probe._is_app_code(str(app_dir / "views.py"))
+    assert not probe._is_app_code(str(sibling_dir / "views.py"))
+
+
+def test_socket_transport_reopen_closes_inherited_conn_without_shutdown():
+    import types
+
+    sock_transport = transport_mod.SocketTransport("tcp://127.0.0.1:7461")
+    fake_conn = types.SimpleNamespace(closed=False, shut=False)
+    fake_conn.close = lambda: setattr(fake_conn, "closed", True)
+    fake_conn.shutdown = lambda *_a: setattr(fake_conn, "shut", True)
+    sock_transport._conn = fake_conn
+    reopened = sock_transport.reopen()
+    assert fake_conn.closed is True and fake_conn.shut is False
+    assert reopened is not sock_transport and reopened._conn is None
 
 
 # ---------- the import watcher ----------

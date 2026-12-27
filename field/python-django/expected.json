@@ -1,0 +1,19 @@
+{
+  "advisories": [
+    {
+      "advisory": "GHSA-field-django-001",
+      "package": "PyYAML",
+      "symbol": "yaml.unsafe_load",
+      "expected_state": "executed",
+      "expected_route": "GET /api/items/{item_id}",
+      "why": "/api/items/<int:item_id>/ and /legacy/(?P<slug>...)/ call yaml.unsafe_load via functools.partial and direct import."
+    },
+    {
+      "advisory": "GHSA-field-django-002",
+      "package": "PyYAML",
+      "symbol": "yaml.full_load",
+      "expected_state": "loaded",
+      "why": "PyYAML is loaded in memory, but /unused/ is never called."
+    }
+  ]
+}

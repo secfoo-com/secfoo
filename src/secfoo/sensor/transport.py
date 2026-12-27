@@ -111,6 +111,14 @@ class _StreamTransport:
             return False
 
     def reopen(self):
+        # Close any inherited parent fd without shutdown(SHUT_WR) so the
+        # child does not tear down the parent's live sensor connection.
+        conn, self._conn = self._conn, None
+        if conn is not None:
+            try:
+                conn.close()
+            except OSError:
+                pass
         return type(self)(self.address)
 
     def close(self) -> None:

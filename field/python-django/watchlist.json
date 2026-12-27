@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-27T00:00:00Z",
+  "entries": [
+    {
+      "finding_fingerprint": "field-django-001",
+      "advisory": "GHSA-field-django-001",
+      "ecosystem": "PyPI",
+      "package": "PyYAML",
+      "version": "6.0",
+      "granularity": "symbol",
+      "symbols": ["yaml.unsafe_load"],
+      "source": "field-test"
+    },
+    {
+      "finding_fingerprint": "field-django-002",
+      "advisory": "GHSA-field-django-002",
+      "ecosystem": "PyPI",
+      "package": "PyYAML",
+      "version": "6.0",
+      "granularity": "symbol",
+      "symbols": ["yaml.full_load"],
+      "source": "field-test"
+    }
+  ]
+}

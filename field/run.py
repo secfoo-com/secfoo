@@ -15,6 +15,7 @@ import signal
 import socket
 import subprocess  # nosec B404 -- runs recipe-defined test/serve/traffic commands
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -118,6 +119,15 @@ def _expand_tokens(parts: list[str], *, port: int | None = None, recipe_dir: Pat
     return out
 
 
+_PYTHON_SITECUSTOMIZE = """\
+try:
+    import secfoo.sensor as _secfoo_sensor
+    _secfoo_sensor.start_from_env()
+except Exception:
+    pass
+"""
+
+
 def _probe_env(
     *,
     runtime: str,
@@ -125,11 +135,13 @@ def _probe_env(
     watchlist_path: Path,
     enabled: bool,
     sensor_addr: str = "",
+    hook_dir: Path | None = None,
 ) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("SECFOO_")}
     src_path = str(REPO_ROOT / "src")
     existing_py = env.get("PYTHONPATH", "")
-    py_parts = [str(recipe_dir), src_path] + ([existing_py] if existing_py else [])
+    hook_parts = [str(hook_dir)] if (enabled and runtime == "python" and hook_dir is not None) else []
+    py_parts = [*hook_parts, str(recipe_dir), src_path] + ([existing_py] if existing_py else [])
     env["PYTHONPATH"] = os.pathsep.join(py_parts)
     env["SECFOO_WATCHLIST"] = str(watchlist_path)
     env["SECFOO_FLUSH_INTERVAL"] = "0.1"
@@ -393,8 +405,15 @@ def run_recipe(recipe_dir: Path) -> Scorecard:
     tests_duration_s = 0.0
     overhead: OverheadStats | None = None
     error_msg = ""
+    hook_tmp: tempfile.TemporaryDirectory[str] | None = None
 
     try:
+        hook_dir: Path | None = None
+        if runtime == "python":
+            hook_tmp = tempfile.TemporaryDirectory(prefix="secfoo-field-hook-")
+            hook_dir = Path(hook_tmp.name)
+            (hook_dir / "sitecustomize.py").write_text(_PYTHON_SITECUSTOMIZE, encoding="utf-8")
+
         # 1. Run the app's own test suite under the probe.
         test_env = _probe_env(
             runtime=runtime,
@@ -402,6 +421,7 @@ def run_recipe(recipe_dir: Path) -> Scorecard:
             watchlist_path=watchlist_path,
             enabled=True,
             sensor_addr=sensor.address,
+            hook_dir=hook_dir,
         )
         test_cmd = _expand_tokens(list(manifest["test_command"]), recipe_dir=recipe_dir)
         t0 = time.perf_counter()
@@ -441,6 +461,7 @@ def run_recipe(recipe_dir: Path) -> Scorecard:
             watchlist_path=watchlist_path,
             enabled=True,
             sensor_addr=sensor.address,
+            hook_dir=hook_dir,
         )
         probed_latencies = _run_server_and_traffic(
             serve_cmd=list(manifest["serve_command"]),
@@ -469,6 +490,8 @@ def run_recipe(recipe_dir: Path) -> Scorecard:
     finally:
         sensor.drain()
         sensor.close()
+        if hook_tmp is not None:
+            hook_tmp.cleanup()
 
     hit_counts, routes_by_symbol, loaded_packages, proto_errors = _parse_events(sensor.lines)
     correct, fps, fns = diff_verdicts(

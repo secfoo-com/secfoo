@@ -42,6 +42,13 @@ jobs:
           node-version: "20"
       - name: Install secfoo
         run: pip install -e .
+      - name: Install recipe dependencies
+        env:
+          RECIPE: ${{ matrix.recipe }}
+        run: |
+          if [ -f "$RECIPE/requirements.txt" ]; then
+            pip install -r "$RECIPE/requirements.txt"
+          fi
       - name: Run field test (${{ matrix.recipe }})
         env:
           RECIPE: ${{ matrix.recipe }}
