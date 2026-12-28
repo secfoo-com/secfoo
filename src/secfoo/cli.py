@@ -995,7 +995,9 @@ def show(
     model_part = f" ({record.model})" if record.model else ""
     console.print(f"[bold]{record.skill_name}[/] via {record.agent_id}{model_part} — status: {record.status}")
     if record.report_path and Path(record.report_path).exists():
-        console.print(Path(record.report_path).read_text(encoding="utf-8", errors="replace"))
+        # The report is Markdown, not Rich markup: `[key]` and `:lock:` in it are plain text.
+        report = Path(record.report_path).read_text(encoding="utf-8", errors="replace")
+        console.print(report, markup=False, emoji=False)
     else:
         console.print("[yellow]No report content available for this run.[/]")
 
