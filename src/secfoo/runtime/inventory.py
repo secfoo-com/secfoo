@@ -35,6 +35,7 @@ OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
 OSV_BATCH_SIZE = 1000
 
 QueryBatch = Callable[[list[tuple[str, str, str]]], list[list[dict]]]
+QueryOne = Callable[[str, str, str], list[dict]]
 
 
 def _now() -> str:
@@ -277,7 +278,8 @@ def _batch_vulns(data: object, expected: int) -> list[list[dict]]:
     return batch
 
 
-def recheck(repo, *, project_id: int | None = None, query_batch: QueryBatch = osv_querybatch) -> list[dict]:
+def recheck(repo, *, project_id: int | None = None, query_batch: QueryBatch = osv_querybatch,
+            query_one: QueryOne = osv.query_osv) -> list[dict]:
     """Query OSV for every package version currently loaded (in one project or
     all), refresh the cache, and return the runtime findings raised."""
     conn = repo.connection
@@ -289,7 +291,11 @@ def recheck(repo, *, project_id: int | None = None, query_batch: QueryBatch = os
     projects = [project_id] if project_id is not None else [
         r[0] for r in conn.execute("SELECT DISTINCT project_id FROM runtime_packages").fetchall()]
     known_before = {pid: _known_advisories(repo, pid) for pid in projects}
-    for key, vulns in zip(keys, query_batch(keys)):
+    # querybatch names the advisories but leaves out their aliases, symbols and
+    # summary, which the watchlist and the SCA pages read from this cache. Fetch
+    # everything before the first write, so a failure leaves the cache as it was.
+    records = [query_one(*key) if found else [] for key, found in zip(keys, query_batch(keys))]
+    for key, vulns in zip(keys, records):
         repo.upsert_osv_lookup(ecosystem=key[0], package=key[1], version=key[2], vulns=vulns)
     raised: list[dict] = []
     for pid in projects:
