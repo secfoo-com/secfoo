@@ -543,6 +543,7 @@ _DETAIL_SEV_HEADING_RE = re.compile(
 )
 _LOCATION_FIELD_RE = re.compile(r"\*\*Location:\*\*\s*(?P<cell>`?(?P<first>[^`\n:]+)[^\n]*)")
 _CODE_SPAN_RE = re.compile(r"`([^`]+)`")
+_BACKTICKED_SITE_RE = re.compile(r"\s*`[^`]+(?::|#L)\d[^`]*`")
 
 
 def _normalize_sev_word(value: str | None) -> str:
@@ -550,14 +551,36 @@ def _normalize_sev_word(value: str | None) -> str:
     return "info" if v == "informational" else v
 
 
-def _finding_paths(first: str, location: str) -> list[str]:
+def _site_text(location: str) -> str:
+    """The part of a location that names its sites.
+
+    Prose may follow backticked sites, so only the backticked parts count then. In
+    "app/a.py:4 (`login`)" the backticks hold no site, so the whole text counts.
+    """
+    if _BACKTICKED_SITE_RE.match(location):
+        return ", ".join(_CODE_SPAN_RE.findall(location))
+    return location
+
+
+def _finding_paths(
+    first: str, location: str, *, workdir: Path | None, changed_files: list[str] | None
+) -> list[str]:
     """Every path in a finding's location, so a change to any of its files is seen.
 
     Without a readable first path there is no location, and the finding stays in scope.
     """
     if not normalize_scope_path(first):
         return []
-    return [first, *(site.path for site in parse_locations(location))]
+    # The cell may hold more than paths ("app/a.py:4 (login)", "app/a.py#L4", a link,
+    # a full path), which parse_locations keeps, so look for the changed paths too.
+    text = _site_text(location).replace("\\", "/")
+    if workdir is not None:
+        text = text.replace(f"{workdir.as_posix()}/", "")
+    named = [
+        path for path in changed_files or []
+        if path in text and re.search(rf"(?<![\w./-])(?:\./|/)?{re.escape(path)}(?![\w/-]|\.\w)", text)
+    ]
+    return [first, *(site.path for site in parse_locations(location)), *named]
 
 
 def _extract_run_findings(
@@ -585,7 +608,9 @@ def _extract_run_findings(
     extracted: list[dict[str, str]] = []
     if output_type == SAST_SKILL_ID:
         for row in findings_with_fingerprints(report_text, workdir=workdir):
-            paths = _finding_paths(row["location_file"], row["location"])
+            paths = _finding_paths(
+                row["location_file"], row["location"], workdir=workdir, changed_files=changed_files
+            )
             scope = classify_finding_scope(paths, changed_files, explicit_scope=scope_by_id.get(row["id"]))
             extracted.append(
                 {
@@ -599,7 +624,9 @@ def _extract_run_findings(
             row_ids.add(row["id"])
     elif output_type == SECRET_SKILL_ID:
         for row in secret_report.findings_with_fingerprints(report_text, workdir=workdir):
-            paths = _finding_paths(row["location_file"], row["location"])
+            paths = _finding_paths(
+                row["location_file"], row["location"], workdir=workdir, changed_files=changed_files
+            )
             scope = classify_finding_scope(paths, changed_files, explicit_scope=scope_by_id.get(row["id"]))
             extracted.append(
                 {
@@ -633,8 +660,12 @@ def _extract_run_findings(
         paths = []
         if loc_m:
             cell = " ".join(loc_m.group("cell").split())
-            # Prose may follow the sites, so prefer the backticked parts.
-            paths = _finding_paths(loc_m.group("first").strip(), ", ".join(_CODE_SPAN_RE.findall(cell)) or cell)
+            paths = _finding_paths(
+                loc_m.group("first").strip(),
+                _site_text(cell),
+                workdir=workdir,
+                changed_files=changed_files,
+            )
         fid = (m.group("id") or "").strip()
         # A heading without an id may repeat a row, so it counts only when
         # the report has no rows.
