@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-28T06:20:56Z",
+  "generated_at": "2026-12-28T22:24:25Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -1361,7 +1361,7 @@
         "medium": 0,
         "low": 1
       },
-      "merged_prs": 14,
+      "merged_prs": 15,
       "awards": [
         {
           "pr": 182,
@@ -1785,7 +1785,7 @@
       "level": null
     },
     {
-      "login": "Melwinjoel20",
+      "login": "kabiirmathur",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1798,7 +1798,7 @@
       "level": null
     },
     {
-      "login": "Theankitmishra",
+      "login": "Melwinjoel20",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1811,7 +1811,7 @@
       "level": null
     },
     {
-      "login": "xfurqan0",
+      "login": "Theankitmishra",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1821,6 +1821,19 @@
       "merged_prs": 1,
       "awards": [],
       "rank": 48,
+      "level": null
+    },
+    {
+      "login": "xfurqan0",
+      "points": 0,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 1,
+      "awards": [],
+      "rank": 49,
       "level": null
     }
   ],
