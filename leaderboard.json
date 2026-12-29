@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-28T22:24:25Z",
+  "generated_at": "2026-12-29T07:00:27Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -1811,7 +1811,7 @@
       "level": null
     },
     {
-      "login": "Theankitmishra",
+      "login": "NAMAN-VERMA-02",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1824,7 +1824,7 @@
       "level": null
     },
     {
-      "login": "xfurqan0",
+      "login": "Theankitmishra",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1834,6 +1834,19 @@
       "merged_prs": 1,
       "awards": [],
       "rank": 49,
+      "level": null
+    },
+    {
+      "login": "xfurqan0",
+      "points": 0,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 1,
+      "awards": [],
+      "rank": 50,
       "level": null
     }
   ],

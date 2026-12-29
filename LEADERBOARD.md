@@ -1,6 +1,6 @@
 # secfoo contributor leaderboard
 
-_Updated 2026-12-28 22:24:25 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
+_Updated 2026-12-29 07:00:27 UTC by [`leaderboard.yml`](https://github.com/secfoo-com/secfoo/blob/main/.github/workflows/leaderboard.yml). Generated file; edits here are overwritten._
 
 ## Standings
 
@@ -40,7 +40,7 @@ _Updated 2026-12-28 22:24:25 UTC by [`leaderboard.yml`](https://github.com/secfo
 | 32 | [@onetwothird](https://github.com/onetwothird) | **3** | — | 0 | 0 | 1 | 1 |
 | 33 | [@SrivarsanK](https://github.com/SrivarsanK) | **3** | — | 0 | 0 | 1 | 1 |
 
-Merged PRs but no scored issues yet: [@Varunpoojari](https://github.com/Varunpoojari), [@Manoj7ar](https://github.com/Manoj7ar), [@AmirNCI](https://github.com/AmirNCI), [@paulosouza9](https://github.com/paulosouza9), [@goul4rt](https://github.com/goul4rt), [@Bungic](https://github.com/Bungic), [@pcaarvalho](https://github.com/pcaarvalho), [@arjun-k047](https://github.com/arjun-k047), [@dchaudhari7177](https://github.com/dchaudhari7177), [@deba310984](https://github.com/deba310984), [@geet038](https://github.com/geet038), [@hemanthexe](https://github.com/hemanthexe), [@kabiirmathur](https://github.com/kabiirmathur), [@Melwinjoel20](https://github.com/Melwinjoel20), [@Theankitmishra](https://github.com/Theankitmishra), [@xfurqan0](https://github.com/xfurqan0).
+Merged PRs but no scored issues yet: [@Varunpoojari](https://github.com/Varunpoojari), [@Manoj7ar](https://github.com/Manoj7ar), [@AmirNCI](https://github.com/AmirNCI), [@paulosouza9](https://github.com/paulosouza9), [@goul4rt](https://github.com/goul4rt), [@Bungic](https://github.com/Bungic), [@pcaarvalho](https://github.com/pcaarvalho), [@arjun-k047](https://github.com/arjun-k047), [@dchaudhari7177](https://github.com/dchaudhari7177), [@deba310984](https://github.com/deba310984), [@geet038](https://github.com/geet038), [@hemanthexe](https://github.com/hemanthexe), [@kabiirmathur](https://github.com/kabiirmathur), [@Melwinjoel20](https://github.com/Melwinjoel20), [@NAMAN-VERMA-02](https://github.com/NAMAN-VERMA-02), [@Theankitmishra](https://github.com/Theankitmishra), [@xfurqan0](https://github.com/xfurqan0).
 
 ## How points work
 
