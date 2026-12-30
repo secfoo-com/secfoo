@@ -237,6 +237,28 @@ def test_run_api_error_becomes_a_failed_run(tmp_path, monkeypatch):
     assert result.cost_usd is None
 
 
+def test_a_failed_reformat_request_keeps_the_draft_and_the_usage(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    draft = "### [HIGH] SQL injection in app.py"
+
+    def completion(**kwargs):
+        if len(fake.calls) == 2:
+            raise TimeoutError("Request timed out.")
+        return _response(draft)
+
+    fake = _fake_litellm(monkeypatch, completion=completion)
+
+    result = ApiAdapter().run("Review this.", workdir=tmp_path)
+
+    assert result.status == "failed"
+    assert "Request timed out." in result.stderr
+    assert len(fake.calls) == 2
+    assert result.raw_report == draft
+    assert result.input_tokens == 1200
+    assert result.output_tokens == 300
+    assert result.cost_usd == pytest.approx(0.0123)
+
+
 def test_run_strips_a_trailing_newline_from_the_key(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test\n")
     _fake_litellm(monkeypatch)
@@ -537,6 +559,26 @@ def test_a_tool_call_budget_of_zero_turns_the_tool_loop_off(tmp_path, monkeypatc
     assert result.status == "success"
     assert "tools" not in fake.calls[0]
     assert "tool_call_budget is 0" in result.stderr
+
+
+def test_a_request_that_fails_after_a_tool_call_keeps_the_usage(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    _with_toolbox(monkeypatch, FakeToolbox())
+
+    def completion(**kwargs):
+        if _has_tool_result(kwargs["messages"]):
+            raise TimeoutError("Request timed out.")
+        return _tool_response(("mcp__confluence__get_page", {"url": "x"}))
+
+    _fake_litellm(monkeypatch, completion=completion)
+
+    result = ApiAdapter().run("Review this.", workdir=tmp_path)
+
+    assert result.status == "failed"
+    assert "Request timed out." in result.stderr
+    assert result.input_tokens == 1000
+    assert result.output_tokens == 50
+    assert result.cost_usd == pytest.approx(0.0123)
 
 
 def test_calls_over_the_budget_in_one_turn_are_answered_but_not_run(tmp_path, monkeypatch):
