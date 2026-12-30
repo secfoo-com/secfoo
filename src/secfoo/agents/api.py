@@ -55,6 +55,7 @@ CUT_SHORT = {
     "length": "The model reached its output limit before the report was finished",
     "content_filter": "The provider's content filter stopped the model before the report was finished",
 }
+EMPTY_REPLY = "The model returned an empty reply, so there is no report"
 
 DIR_PATTERNS = [p.rstrip("/") for p in DEFAULT_EXCLUDE_PATHS if p.endswith("/")]
 FILE_PATTERNS = [p for p in DEFAULT_EXCLUDE_PATHS if not p.endswith("/")]
@@ -538,6 +539,10 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
         if calls:
             assistant = {"role": "assistant", "content": message.content or None, "tool_calls": calls}
             return {**totals, "messages": [*state["messages"], assistant]}
+        if not (message.content or "").strip() and not state["attempts"]:
+            # Not request_fix: reformatting an empty draft makes the model write a
+            # report without the source, and it would be recorded as a finished scan.
+            return {**totals, "report": "", "cut_short": EMPTY_REPLY}
         return {**totals, "report": message.content or "", "attempts": state["attempts"] + 1}
 
     def tool(state: _State) -> dict:
