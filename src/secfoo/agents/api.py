@@ -38,7 +38,7 @@ from typing import TypedDict
 
 from secfoo.agents.base import AgentAdapter, AgentResult, Status, Usage
 from secfoo.agents.models import ModelInfo
-from secfoo.report.markdown import MalformedReportError
+from secfoo.report.markdown import MalformedReportError, headings
 from secfoo.report.severity import extract_overall_risk_rating
 from secfoo.settings import ConfigError, MCPServerConfig
 from secfoo.skills.renderer import DEFAULT_EXCLUDE_PATHS
@@ -56,6 +56,8 @@ CUT_SHORT = {
     "content_filter": "The provider's content filter stopped the model before the report was finished",
 }
 EMPTY_REPLY = "The model returned an empty reply, so there is no report"
+NO_ASSESSMENT = "The model's reply has no headings or severities to reformat, so there is no report"
+_SEVERITY_WORD = re.compile(r"\b(?:critical|high|medium|low)\b(?!-)", re.IGNORECASE)  # not "high-level"
 
 DIR_PATTERNS = [p.rstrip("/") for p in DEFAULT_EXCLUDE_PATHS if p.endswith("/")]
 FILE_PATTERNS = [p for p in DEFAULT_EXCLUDE_PATHS if not p.endswith("/")]
@@ -336,6 +338,12 @@ def collect_files(
     return _read_files(workdir, changed_only=changed_only, exclude_paths=exclude_paths)[0]
 
 
+def _has_assessment(draft: str) -> bool:
+    """True if a draft has something a reformat can preserve: a heading or a
+    severity. A refusal ("I can't help with that") normally has neither."""
+    return bool(headings(draft) or _SEVERITY_WORD.search(draft))
+
+
 def _tool_calls(message) -> list[dict]:
     """The response message's tool calls as plain OpenAI-shaped dicts."""
     calls = []
@@ -543,6 +551,9 @@ def build_graph(litellm, StateGraph, START, END, toolbox=None):
             # Not request_fix: reformatting an empty draft makes the model write a
             # report without the source, and it would be recorded as a finished scan.
             return {**totals, "report": "", "cut_short": EMPTY_REPLY}
+        if not state["attempts"] and not _has_assessment(message.content):
+            # The same for a refusal: request_fix would have the model invent a report.
+            return {**totals, "report": message.content, "cut_short": NO_ASSESSMENT}
         return {**totals, "report": message.content or "", "attempts": state["attempts"] + 1}
 
     def tool(state: _State) -> dict:
