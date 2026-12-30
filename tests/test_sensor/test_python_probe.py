@@ -274,3 +274,48 @@ def test_instrument_requires_a_destination_and_a_command(app_dir):
     no_out = subprocess.run([sys.executable, "-m", "secfoo.cli", "instrument", "--", sys.executable, "app.py"],
                             cwd=app_dir, env=env, capture_output=True, text=True, timeout=60, check=False)
     assert no_out.returncode == 2 and "-o events.ndjson" in no_out.stderr
+
+
+def test_instrument_runs_downstream_sitecustomize_exactly_once(app_dir, tmp_path):
+    proj_site = tmp_path / "proj_site"
+    proj_site.mkdir()
+    marker = tmp_path / "site_runs.txt"
+    (proj_site / "sitecustomize.py").write_text(
+        textwrap.dedent(f"""\
+            import os
+            from pathlib import Path
+
+            PROJECT_MARKER = "project-sitecustomize-ok"
+            with Path({str(marker)!r}).open("a", encoding="utf-8") as handle:
+                handle.write(f"{{os.getpid()}}:{{os.environ.get('SECFOO_SENSOR', '0')}}\\n")
+        """),
+        encoding="utf-8",
+    )
+    (app_dir / "app_site.py").write_text(
+        textwrap.dedent("""\
+            import os
+            import sample_vuln
+            import sitecustomize
+
+            print(sample_vuln.parse("secret"))
+            print(f"CHILD_PID={os.getpid()}")
+            print(sitecustomize.PROJECT_MARKER)
+        """),
+        encoding="utf-8",
+    )
+    result = _run_instrumented(
+        app_dir,
+        "app_site.py",
+        backend=BACKENDS[-1],
+        extra_env={"PYTHONPATH": f"{proj_site}{os.pathsep}{SRC}"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "project-sitecustomize-ok" in result.stdout
+    pid_line = next(line for line in result.stdout.splitlines() if line.startswith("CHILD_PID="))
+    child_pid = pid_line.split("=", 1)[1]
+    runs = marker.read_text(encoding="utf-8").splitlines()
+    assert [line for line in runs if line.startswith(f"{child_pid}:")] == [f"{child_pid}:1"]
+    events = _events(app_dir / "events.ndjson")
+    assert any(e["type"] == "session" for e in events)
+    hits = _latest_hits(events)
+    assert any(sym == "sample_vuln.parse" and hit["count"] == 1 for (_sess, sym), hit in hits.items())

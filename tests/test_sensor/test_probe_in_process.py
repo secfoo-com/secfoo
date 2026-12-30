@@ -1090,6 +1090,57 @@ def test_import_watcher_disables_the_probe_if_resolving_fails(modules, make_prob
     assert "RuntimeError" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_import_watcher_walks_meta_path_after_itself_for_submodule(make_probe, monkeypatch, backend):
+    import importlib.abc
+    import importlib.machinery
+    import types
+
+    pkg = f"custom_meta_pkg_{uuid.uuid4().hex[:8]}"
+    sub_name = f"{pkg}.sub"
+
+    class _VirtualLoader(importlib.abc.Loader):
+        def create_module(self, spec):
+            return None
+
+        def exec_module(self, module):
+            if module.__name__ == pkg:
+                module.__path__ = [f"virtual://{pkg}"]
+            else:
+                code = compile("def vuln(x: str) -> str:\n    return x.upper()\n", f"virtual://{pkg}/sub.py", "exec")
+                fn_code = next(c for c in code.co_consts if isinstance(c, types.CodeType) and c.co_name == "vuln")
+                module.vuln = types.FunctionType(fn_code, module.__dict__, "vuln")
+
+    class _TrailingFinder(importlib.abc.MetaPathFinder):
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, list[str] | None]] = []
+
+        def find_spec(self, fullname, path, target=None):
+            self.calls.append((fullname, list(path) if path is not None else None))
+            if fullname == pkg:
+                return importlib.machinery.ModuleSpec(pkg, _VirtualLoader(), is_package=True)
+            if fullname == sub_name:
+                return importlib.machinery.ModuleSpec(sub_name, _VirtualLoader(), is_package=False)
+            return None
+
+    finder = _TrailingFinder()
+    probe = make_probe([f"{sub_name}.vuln"], backend=backend)
+    probe.start()
+    monkeypatch.setattr(sys, "meta_path", [*sys.meta_path, finder])
+    try:
+        sub = importlib.import_module(sub_name)
+        assert sub.vuln("ok") == "OK"
+        assert (sub_name, [f"virtual://{pkg}"]) in finder.calls
+        assert not probe._pending_symbols
+        hits = _hits(probe.snapshot())
+        assert [h["count"] for h in hits] == [1]
+        assert hits[0]["symbol"] == f"{sub_name}.vuln"
+    finally:
+        probe.stop()
+        sys.modules.pop(sub_name, None)
+        sys.modules.pop(pkg, None)
+
+
 # ---------- `secfoo.sensor` entry points ----------
 
 

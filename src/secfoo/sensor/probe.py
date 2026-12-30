@@ -199,7 +199,10 @@ class Probe:
             self._stop = threading.Event()
             self.transport = self.transport.reopen()
             if self.backend == "monitoring" and self._tool_id is not None:
-                # Parent's DISABLE marks survive fork; restart so worker sessions count executed app code.
+                # Parent's DISABLE marks survive fork; restart so worker sessions count
+                # executed app code. Note: sys.monitoring.restart_events() is process-wide
+                # and re-enables events disabled by EVERY monitoring tool in the process
+                # (including coverage.py's sysmon core and debuggers), not only secfoo's.
                 sys.monitoring.restart_events()
             self._start_flusher()
         except Exception as exc:  # noqa: BLE001 -- fail-open
@@ -260,7 +263,11 @@ class Probe:
                 sys.monitoring.set_local_events(self._tool_id, code, sys.monitoring.events.PY_START)
             resolved_any = True
         if resolved_any and self._active and self._tool_id is not None:
-            # Clear any prior DISABLE on code objects added via late import or watchlist reload.
+            # Clear any prior DISABLE on code objects added via late import or
+            # watchlist reload so newly watched symbols fire PY_START. Note:
+            # sys.monitoring.restart_events() is process-wide and re-enables events
+            # disabled by EVERY monitoring tool in the process (including
+            # coverage.py's sysmon core and debuggers), not only secfoo's.
             sys.monitoring.restart_events()
 
     # ---------- backends ----------
@@ -278,6 +285,10 @@ class Probe:
         # Global PY_START for coverage of app code; each location is disabled
         # after its first event, so steady-state cost is ~zero.
         mon.set_events(self._tool_id, mon.events.PY_START)
+        # Needed so PY_START fires on code objects disabled before the probe started.
+        # Note: sys.monitoring.restart_events() is process-wide and re-enables events
+        # disabled by EVERY monitoring tool in the process (including
+        # coverage.py's sysmon core and debuggers), not only secfoo's.
         mon.restart_events()
 
     def _on_py_start(self, code, _offset):

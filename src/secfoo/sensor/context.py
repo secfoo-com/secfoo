@@ -57,6 +57,30 @@ class _RequestState:
     auth: str = "unknown"
     resolver: Callable[[], tuple[str, str]] | None = None
     resolved: bool = False
+    has_route_template: bool = True
+    parent: _RequestState | None = None
+
+
+_AUTH_PRECEDENCE = {"unknown": 0, "anonymous": 1, "authenticated": 2}
+
+
+def _merge_auth(primary: str, secondary: str) -> str:
+    p = primary if primary in _AUTH_PRECEDENCE else "unknown"
+    s = secondary if secondary in _AUTH_PRECEDENCE else "unknown"
+    return p if _AUTH_PRECEDENCE[p] >= _AUTH_PRECEDENCE[s] else s
+
+
+def _resolve_state_auth(state: _RequestState) -> str:
+    auth = state.auth if state.auth in _AUTH_PRECEDENCE else "unknown"
+    if not state.resolved and state.resolver is not None:
+        try:
+            _, resolved_auth = state.resolver()
+            auth = _merge_auth(auth, resolved_auth)
+        except Exception:  # noqa: BLE001, S110 # nosec B110 -- fail-open outer auth helper
+            pass
+    if state.parent is not None:
+        auth = _merge_auth(auth, _resolve_state_auth(state.parent))
+    return auth
 
 
 _current: contextvars.ContextVar[_RequestState | None] = contextvars.ContextVar(
@@ -172,6 +196,8 @@ def resolve_hit_context(*, default_route: str = "unknown") -> tuple[str, str]:
         return default_route, "unknown"
     if not state.resolved and state.resolver is not None:
         route, auth = state.resolver()
+        if state.parent is not None:
+            auth = _merge_auth(auth, _resolve_state_auth(state.parent))
         state.route = route
         state.auth = auth
         if route != "unknown":
@@ -185,11 +211,28 @@ def request_context(
     auth: str | None = None,
     *,
     resolver: Callable[[], tuple[str, str]] | None = None,
+    has_route_template: bool | None = None,
 ):
     """Attach an HTTP request's sanitized template and auth posture cleanly via ContextVar."""
     safe_route = route if route in {"unknown", "startup"} or route.startswith("job:") else _clean_preformatted(route)
     safe_auth = auth if auth in {"anonymous", "authenticated", "unknown"} else "unknown"
-    state = _RequestState(route=safe_route, auth=safe_auth, resolver=resolver, resolved=resolver is None)
+    has_template = (
+        (resolver is not None) or (safe_route != "unknown")
+        if has_route_template is None
+        else bool(has_route_template)
+    )
+    existing = _current.get()
+    parent = existing if (existing is not None and not existing.has_route_template) else None
+    if resolver is None and parent is not None:
+        safe_auth = _merge_auth(safe_auth, _resolve_state_auth(parent))
+    state = _RequestState(
+        route=safe_route,
+        auth=safe_auth,
+        resolver=resolver,
+        resolved=resolver is None,
+        has_route_template=has_template,
+        parent=parent,
+    )
     token = _current.set(state)
     try:
         yield state
@@ -246,11 +289,15 @@ def _starlette_auth(scope: Mapping[str, object]) -> str:
 
 
 async def _run_asgi_with_context(app_call, scope, receive, send):
-    if scope.get("type") != "http" or _current.get() is not None:
+    current = _current.get()
+    if scope.get("type") != "http" or (current is not None and current.has_route_template):
         return await app_call(scope, receive, send)
+    parent = current if (current is not None and not current.has_route_template) else None
     state = _RequestState(
         resolver=lambda: (_starlette_route_template(scope), _starlette_auth(scope)),
         resolved=False,
+        has_route_template=True,
+        parent=parent,
     )
     token = _current.set(state)
     try:
@@ -289,14 +336,20 @@ class SecfooWSGIMiddleware:
         self._auth_extractor = auth_extractor
 
     def __call__(self, environ, start_response):
-        if _current.get() is not None:
+        current = _current.get()
+        if current is not None and (current.has_route_template or self._route_extractor is None):
             return self.app(environ, start_response)
 
         def _resolve() -> tuple[str, str]:
             method = environ.get("REQUEST_METHOD")
             template = self._route_extractor(environ) if self._route_extractor is not None else None
             route = sanitize_route_template(method, template)
-            fw_auth = self._auth_extractor(environ) if self._auth_extractor is not None else None
+            fw_auth: bool | None = None
+            if self._auth_extractor is not None:
+                try:
+                    fw_auth = self._auth_extractor(environ)
+                except Exception:  # noqa: BLE001 -- fail-open auth helper
+                    fw_auth = None
             auth_hdr = environ.get("HTTP_AUTHORIZATION")
             cookie_hdr = environ.get("HTTP_COOKIE")
             hdrs: list[tuple[bytes, bytes]] = []
@@ -306,7 +359,7 @@ class SecfooWSGIMiddleware:
                 hdrs.append((_COOKIE_HEADER, cookie_hdr.encode("latin-1", errors="ignore")))
             return route, detect_auth_state(framework_authenticated=fw_auth, headers=hdrs)
 
-        with request_context(resolver=_resolve):
+        with request_context(resolver=_resolve, has_route_template=self._route_extractor is not None):
             return self.app(environ, start_response)
 
 
@@ -414,7 +467,8 @@ class SecfooDjangoMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if _current.get() is not None:
+        current = _current.get()
+        if current is not None and current.has_route_template:
             return self.get_response(request)
         with request_context(resolver=lambda: _django_extract(request)):
             return self.get_response(request)
@@ -474,7 +528,8 @@ def _patch_django(module) -> None:
     orig_get_response = handler_cls._get_response
 
     def _secfoo_django_get_response(self, request):
-        if _current.get() is not None:
+        current = _current.get()
+        if current is not None and current.has_route_template:
             return orig_get_response(self, request)
         with request_context(resolver=lambda: _django_extract(request)):
             return orig_get_response(self, request)
@@ -483,7 +538,8 @@ def _patch_django(module) -> None:
     orig_get_response_async = getattr(handler_cls, "_get_response_async", None)
     if orig_get_response_async is not None:
         async def _secfoo_django_get_response_async(self, request):
-            if _current.get() is not None:
+            current = _current.get()
+            if current is not None and current.has_route_template:
                 return await orig_get_response_async(self, request)
             with request_context(resolver=lambda: _django_extract(request)):
                 return await orig_get_response_async(self, request)
