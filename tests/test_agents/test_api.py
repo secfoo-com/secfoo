@@ -277,6 +277,38 @@ def test_an_empty_model_reply_fails_without_reformatting(tmp_path, monkeypatch, 
     assert len(fake.calls) == 1
 
 
+def test_a_refused_assessment_fails_without_reformatting(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    (tmp_path / "app.py").write_text("print('hi')", encoding="utf-8")
+    refusal = "I'm sorry, but I can't help with a security assessment of this code."
+    replies = iter([_response(refusal), _response(GOOD_REPORT)])
+    fake = _fake_litellm(monkeypatch, completion=lambda **kwargs: next(replies))
+
+    result = ApiAdapter().run("Review this.", workdir=tmp_path)
+
+    assert result.status == "failed"
+    assert api.NO_ASSESSMENT in result.stderr
+    assert result.raw_report == refusal  # kept, so the user can see what the model said
+    assert len(fake.calls) == 1
+    assert result.input_tokens == 1200
+
+
+@pytest.mark.parametrize("draft", [
+    "## Summary\nNothing to report.",
+    "SQL injection in app.py, severity: high.",
+    "| Finding | Severity |\n|---|---|\n| SQL injection | Medium |",
+])
+def test_a_draft_with_a_heading_or_a_severity_is_still_reformatted(tmp_path, monkeypatch, draft):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    replies = iter([_response(draft), _response(GOOD_REPORT)])
+    fake = _fake_litellm(monkeypatch, completion=lambda **kwargs: next(replies))
+
+    result = ApiAdapter().run("Review this.", workdir=tmp_path)
+
+    assert result.status == "success"
+    assert len(fake.calls) == 2
+
+
 def test_incomplete_report_is_reformatted_once_without_resending_source(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     (tmp_path / "app.py").write_text("print('hi')", encoding="utf-8")
@@ -299,12 +331,12 @@ def test_incomplete_report_is_reformatted_once_without_resending_source(tmp_path
 
 def test_reformat_is_attempted_only_once(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    fake = _fake_litellm(monkeypatch, completion=lambda **kwargs: _response("no rating here"))
+    fake = _fake_litellm(monkeypatch, completion=lambda **kwargs: _response("## Summary\nno rating here"))
 
     result = ApiAdapter().run("prompt", workdir=tmp_path)
 
     assert result.status == "failed"
-    assert result.raw_report == "no rating here"
+    assert result.raw_report == "## Summary\nno rating here"
     assert len(fake.calls) == api.MAX_ATTEMPTS
 
 
