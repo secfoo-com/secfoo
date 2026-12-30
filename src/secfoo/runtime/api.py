@@ -199,7 +199,8 @@ async def post_events(
     app: str | None = Query(None, max_length=200),
     env: str | None = Query(None, max_length=200),
 ):
-    lines = (await _read_body(request)).decode("utf-8", errors="replace").splitlines()
+    # Not str.splitlines(): JSON may hold a raw U+2028 or U+0085, which is no line end.
+    lines = [line.decode("utf-8", errors="replace") for line in (await _read_body(request)).splitlines()]
     if len(lines) > MAX_BATCH_LINES:
         raise _error(413, f"batch over {MAX_BATCH_LINES} lines; flush more often")
     report = ingest_events(who.repo.connection, who.project_id, _with_app_env(lines, app, env))

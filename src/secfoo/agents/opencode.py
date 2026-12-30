@@ -20,7 +20,8 @@ from secfoo.agents.models import (
 
 
 def _events(stdout: str):
-    for line in stdout.splitlines():
+    # Not splitlines(): JSON may hold a raw U+2028 or U+0085, which is no line end.
+    for line in stdout.split("\n"):
         try:
             event = json.loads(line)
         except json.JSONDecodeError:
