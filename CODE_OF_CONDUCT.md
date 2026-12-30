@@ -43,7 +43,7 @@ the project in public spaces.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may
-be reported to **security@rakfort.com**. All complaints will be reviewed
+be reported to **info@secfoo.com**. All complaints will be reviewed
 and investigated promptly and fairly.
 
 ## Attribution

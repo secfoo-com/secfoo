@@ -262,6 +262,21 @@ def test_run_without_litellm_installed_says_to_reinstall_secfoo(tmp_path, monkey
     assert "pip install --force-reinstall secfoo" in result.stderr
 
 
+@pytest.mark.parametrize("empty", ["", "  \n"])
+def test_an_empty_model_reply_fails_without_reformatting(tmp_path, monkeypatch, empty):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    (tmp_path / "app.py").write_text("print('hi')", encoding="utf-8")
+    replies = iter([_response(empty), _response(GOOD_REPORT)])
+    fake = _fake_litellm(monkeypatch, completion=lambda **kwargs: next(replies))
+
+    result = ApiAdapter().run("Review this.", workdir=tmp_path)
+
+    assert result.status == "failed"
+    assert "empty" in result.stderr
+    assert result.raw_report == ""
+    assert len(fake.calls) == 1
+
+
 def test_incomplete_report_is_reformatted_once_without_resending_source(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     (tmp_path / "app.py").write_text("print('hi')", encoding="utf-8")
