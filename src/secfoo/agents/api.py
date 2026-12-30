@@ -732,8 +732,11 @@ class ApiAdapter(AgentAdapter):
             toolbox, notes = self._open_toolbox()
         else:
             toolbox, notes = None, ["mcp: [agents.api].tool_call_budget is 0, running without tools"]
+        final: dict = {"report": "", "sent_input_tokens": 0}
         try:
-            final = build_graph(litellm, StateGraph, START, END, toolbox=toolbox).invoke({
+            # stream() rather than invoke(): when a node raises, `final` is still the state
+            # after the last node that finished, with what the run has cost so far.
+            for final in build_graph(litellm, StateGraph, START, END, toolbox=toolbox).stream({
                 "prompt": prompt,
                 "workdir": str(workdir),
                 "model": self.model or os.environ.get("SECFOO_API_MODEL", DEFAULT_MODEL),
@@ -759,9 +762,12 @@ class ApiAdapter(AgentAdapter):
                 "tool_stop": "",
                 "first_input_tokens": 0,
                 "sent_input_tokens": 0,
-            }, config={"recursion_limit": 3 * budget + 25})  # assess+tool per round, plus a reformat
+            }, config={"recursion_limit": 3 * budget + 25}, stream_mode="values"):  # assess+tool per round, plus a reformat
+                pass
         except Exception as exc:  # noqa: BLE001 -- any failure becomes a failed run with its message
-            return self._result("failed", started, stderr="\n".join([*notes, str(exc)]))
+            report = final["report"]
+            return self._result("failed", started, stdout=report, report=report, usage=_run_usage(final),
+                                stderr="\n".join([*notes, str(exc)]))
         finally:
             if toolbox is not None:
                 toolbox.close()
@@ -769,11 +775,7 @@ class ApiAdapter(AgentAdapter):
         if toolbox is not None and toolbox.tools:
             notes.append(format_tool_summary(final))
         stderr = "\n".join(notes)
-        usage = Usage(
-            input_tokens=final["input_tokens"],
-            output_tokens=final["output_tokens"],
-            cost_usd=None if final["unpriced"] else final["cost_usd"],
-        )
+        usage = _run_usage(final)
         report = final["report"]
         if final["cut_short"]:
             return self._result("failed", started, stdout=report, report=report, usage=usage,
@@ -868,6 +870,17 @@ def _strip_key_whitespace() -> None:
         value = os.environ.get(key)
         if value and value != value.strip():
             os.environ[key] = value.strip()
+
+
+def _run_usage(state: dict) -> Usage:
+    """What the requests answered so far used; unknown if none was answered."""
+    if not state["sent_input_tokens"]:
+        return Usage()
+    return Usage(
+        input_tokens=state["input_tokens"],
+        output_tokens=state["output_tokens"],
+        cost_usd=None if state["unpriced"] else state["cost_usd"],
+    )
 
 
 def _usage(litellm, response) -> Usage:
