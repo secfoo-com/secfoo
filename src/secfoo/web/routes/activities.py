@@ -882,7 +882,13 @@ def sca_vulnerabilities_list(
 
 
 @router.get("/activities/{skill_id}/vulnerabilities/{key}")
-def sca_vulnerability_detail(request: Request, skill_id: str, key: str):
+def sca_vulnerability_detail(
+    request: Request,
+    skill_id: str,
+    key: str,
+    projects_page: str | None = None,
+    runtime_page: str | None = None,
+):
     if skill_id != sca_dashboard.SKILL_ID:
         raise HTTPException(status_code=404, detail="Not found")
 
@@ -893,10 +899,44 @@ def sca_vulnerability_detail(request: Request, skill_id: str, key: str):
     if vulnerability is None:
         raise HTTPException(status_code=404, detail="Vulnerability not found")
 
+    base_url = f"/activities/{skill_id}/vulnerabilities/{key}"
+    query_params = request.query_params.multi_items()
+    affected = vulnerability.affected_projects
+
+    runtime_projects_page = pagination.paginate(
+        len(affected),
+        runtime_page,
+        base_url=base_url,
+        query_params=query_params,
+        param="runtime_page",
+        anchor="runtime-evidence",
+    )
+    runtime_projects_page = runtime_projects_page.with_items(
+        affected[runtime_projects_page.offset : runtime_projects_page.offset + runtime_projects_page.limit]
+    )
+
+    affected_projects_page = pagination.paginate(
+        len(affected),
+        projects_page,
+        base_url=base_url,
+        query_params=query_params,
+        param="projects_page",
+        anchor="affected-applications",
+    )
+    affected_projects_page = affected_projects_page.with_items(
+        affected[affected_projects_page.offset : affected_projects_page.offset + affected_projects_page.limit]
+    )
+
     return templates.TemplateResponse(
         request,
         "activities/sca_vulnerability_detail.html",
-        {"skill_id": skill_id, "vulnerability": vulnerability},
+        {
+            "skill_id": skill_id,
+            "vulnerability": vulnerability,
+            "runtime_projects_page": runtime_projects_page,
+            "affected_projects_page": affected_projects_page,
+            "evidence_limit": pagination.PAGE_SIZE,
+        },
     )
 
 

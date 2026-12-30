@@ -121,6 +121,57 @@ def test_extract_text_reads_grouped_pptx_shapes(tmp_path):
     )
 
 
+# Without the blank cells, an X under "Yes" and one under "No" read the same.
+_CONTROLS = [["Control", "Yes", "No"], ["MFA enforced", "", "X"], ["", "", ""], ["Encryption", "X", ""]]
+_CONTROLS_TEXT = "Control | Yes | No\nMFA enforced |  | X\nEncryption | X | "
+
+
+def _fill(table):
+    for row, values in zip(table.rows, _CONTROLS, strict=True):
+        for cell, value in zip(row.cells, values, strict=True):
+            cell.text = value
+
+
+def test_extract_text_keeps_blank_docx_table_cells(tmp_path):
+    import docx
+
+    path = tmp_path / "vendor.docx"
+    document = docx.Document()
+    _fill(document.add_table(rows=4, cols=3))
+    document.save(str(path))
+    assert extract_text(path) == _CONTROLS_TEXT
+
+
+def test_extract_text_reads_docx_tables_inside_table_cells(tmp_path):
+    import docx
+
+    path = tmp_path / "vendor.docx"
+    document = docx.Document()
+    layout = document.add_table(rows=3, cols=2)
+    layout.cell(0, 0).text = "Access control"
+    # Merged over both columns and two rows: still one cell with one table in it.
+    answers = layout.cell(1, 0).merge(layout.cell(2, 1))
+    controls = answers.add_table(rows=1, cols=2)
+    controls.cell(0, 0).text = "MFA enforced"
+    controls.cell(0, 1).text = "No"
+    controls.cell(0, 1).add_table(rows=1, cols=1).cell(0, 0).text = "Planned for Q3"
+    document.save(str(path))
+
+    assert extract_text(path) == "Access control | \nMFA enforced | No\nPlanned for Q3"
+
+
+def test_extract_text_keeps_blank_pptx_table_cells(tmp_path):
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    path = tmp_path / "vendor.pptx"
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    _fill(slide.shapes.add_table(4, 3, Inches(1), Inches(1), Inches(6), Inches(2)).table)
+    presentation.save(str(path))
+    assert extract_text(path) == f"--- Slide 1 ---\n{_CONTROLS_TEXT}"
+
+
 def test_extract_text_returns_empty_string_for_unsupported_extension(tmp_path):
     path = tmp_path / "notes.txt"
     path.write_text("plain text file")

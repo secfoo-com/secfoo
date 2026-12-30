@@ -44,6 +44,17 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Cache Maven downloads
+        # The JVM probe tests build jvm/secfoo-agent with mvn, which fetched
+        # every plugin from Maven Central on every run. Central answers a
+        # busy runner IP with HTTP 429, and that failed required checks on
+        # PRs that never touched Java. Keep the local repository instead.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('jvm/**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-
+
       - name: Install package + dev deps
         run: pip install -e ".[dev]"
 

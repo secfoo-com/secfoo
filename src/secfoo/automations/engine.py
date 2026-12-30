@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import posixpath
 import subprocess  # nosec B404 -- fixed git/secfoo argv, no shell
 import sys
 import tempfile
@@ -66,6 +67,16 @@ def _run_git_lines(cwd: str, args: list[str]) -> list[str] | None:
     except (OSError, subprocess.TimeoutExpired) as exc:
         logger.debug("git %s skipped: %s", " ".join(args[:2]), exc)
     return None
+
+
+def _repo_root(cwd: str) -> tuple[str, str]:
+    """`(root, prefix)` of the repository `cwd` is in, `prefix` being the path
+    from the root down to `cwd` (`"backend/"`). `(cwd, "")` at the root itself
+    or outside a repository."""
+    lines = _run_git_lines(cwd, ["rev-parse", "--show-toplevel", "--show-prefix"])
+    root, _, prefix = (lines[0] if lines else "").partition("\n")
+    prefix = prefix.rstrip("\n")
+    return (root, prefix) if root and prefix else (cwd, "")
 
 
 def _staged_files(cwd: str) -> list[str]:
@@ -145,7 +156,7 @@ def _push_diff_files(cwd: str) -> list[str]:
 
 
 def _commit_files(cwd: str, args: list[str]) -> list[str]:
-    """Files a `git commit <args>` will record."""
+    """Files a `git commit <args>` will record, relative to the repository root."""
     commit_all = False
     include_staged = False
     paths: list[str] = []
@@ -184,6 +195,10 @@ def _commit_files(cwd: str, args: list[str]) -> list[str]:
             continue
         paths.append(tok)
     if paths:
+        # git reads these from cwd, but reports every other list from the root.
+        _, prefix = _repo_root(cwd)
+        if prefix:
+            paths = [path if os.path.isabs(path) else posixpath.normpath(prefix + path) for path in paths]
         return [*_staged_files(cwd), *paths] if include_staged else paths
     if commit_all:
         tracked = _run_git_lines(cwd, ["diff", "--name-only", "-z", "HEAD"])
@@ -195,6 +210,7 @@ def _commit_files(cwd: str, args: list[str]) -> list[str]:
 def _files_for_staged_scope(cwd: str, command: str) -> list[str]:
     """Files a commit or push in ``command`` will send, for the staged scope.
 
+    Relative to the repository root, like git's own lists, wherever ``cwd`` is.
     Falls back to the staged files when the command has no git commit or push
     (for example `gh pr create`).
     """
@@ -851,9 +867,13 @@ def execute_hook(
             cwd = recipe.resolve_shell_cwd(event.command, base_cwd=cwd)
         if recipe.scope == "staged":
             changed = _files_for_staged_scope(cwd, event.command)
+            # Those paths start at the root, and a commit made in a
+            # subdirectory can hold files from outside it: scan from the root.
+            cwd, _ = _repo_root(cwd)
         elif event.event == "pre_shell" and not event.edited_paths:
             # A shell event carries no edited paths: scan what the push or PR sends (#345).
             changed = _push_diff_files(cwd)
+            cwd, _ = _repo_root(cwd)
         else:
             changed = list(event.edited_paths)
         diff_hash = _compute_diff_hash(cwd, changed, event.command, scope=recipe.scope)

@@ -47,7 +47,7 @@ def use_db_path(path: Path):
     finally:
         _default_db_path.reset(token)
 from secfoo.report.generic import extract_generic_report
-from secfoo.report.sast import locations_json, parse_locations
+from secfoo.report.sast import _normalize_path, locations_json, parse_locations
 from secfoo.report.severity import SeverityCounts, extract_overall_risk_rating
 from secfoo.storage.models import (
     AssessmentRecord,
@@ -1481,16 +1481,18 @@ class RunRepository:
         self._conn.execute(
             "UPDATE rai_findings SET assessment_id = NULL WHERE assessment_id = ?", (assessment_id,)
         )
+        self._conn.execute("UPDATE exceptions SET assessment_id = NULL WHERE assessment_id = ?", (assessment_id,))
         attachments = self._conn.execute(
             "SELECT id, file_path FROM assessment_attachments WHERE assessment_id = ?", (assessment_id,)
         ).fetchall()
         for attachment in attachments:
             self._conn.execute("DELETE FROM ai_bom_items WHERE attachment_id = ?", (attachment["id"],))
-            path = Path(attachment["file_path"])
-            if path.exists():
-                path.unlink()
         self._conn.execute("DELETE FROM assessment_attachments WHERE assessment_id = ?", (assessment_id,))
         self._conn.execute("DELETE FROM assessments WHERE id = ?", (assessment_id,))
+        # After the deletes: a refused delete must not lose the files. Before
+        # the commit: a file that can't be removed keeps its assessment.
+        for attachment in attachments:
+            Path(attachment["file_path"]).unlink(missing_ok=True)
         self._conn.commit()
 
     # ---------- attachments / AI-BOM ----------
@@ -2123,6 +2125,14 @@ class RunRepository:
             "secret_findings", project_id=project_id, old_fingerprint=old_fingerprint, new_fingerprint=new_fingerprint
         )
 
+    def rekey_open_sca_fingerprint(
+        self, *, project_id: int, old_fingerprint: str, new_fingerprint: str
+    ) -> None:
+        """rekey_open_sast_fingerprint for sca_findings."""
+        self._rekey_open_fingerprint(
+            "sca_findings", project_id=project_id, old_fingerprint=old_fingerprint, new_fingerprint=new_fingerprint
+        )
+
     def _rekey_open_fingerprint(
         self, table: str, *, project_id: int, old_fingerprint: str, new_fingerprint: str
     ) -> None:
@@ -2194,11 +2204,16 @@ class RunRepository:
             query += f" AND fingerprint NOT IN ({','.join('?' * len(seen_fingerprints))})"
             params.extend(seen_fingerprints)
         if only_files is not None:
-            # Same normalisation as report.sast._normalize_path, which is
-            # what the stored location_file values are matched by elsewhere.
-            scope = sorted({path.strip().lstrip("./").lower() for path in only_files})
-            query += f" AND LOWER(LTRIM(TRIM(location_file), './')) IN ({','.join('?' * len(scope))})"
-            params.extend(scope)
+            # Matched in Python, not SQL: SQLite's LOWER() only folds ASCII, so
+            # a finding in "Übersicht.py" would never match its own path.
+            scope = {_normalize_path(path) for path in only_files}
+            rows = self._conn.execute(
+                f"SELECT DISTINCT location_file FROM {table} WHERE project_id = ? AND status = 'open'",  # nosec B608 -- table from a fixed dict
+                (project_id,),
+            )
+            in_scope = [row["location_file"] for row in rows if _normalize_path(row["location_file"] or "") in scope]
+            query += f" AND location_file IN ({','.join('?' * len(in_scope))})"
+            params.extend(in_scope)
         self._conn.execute(query, params)
         self._conn.commit()
 

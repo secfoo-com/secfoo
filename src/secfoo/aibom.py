@@ -8,6 +8,7 @@ accepted shapes (JSON with "models"/"tools" arrays, or a flat CSV with a
 from __future__ import annotations
 
 import csv
+import io
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,7 +28,8 @@ class AIBOMSummary:
 def _clean(value: Any) -> str | None:
     if value is None:
         return None
-    text = str(value).strip()
+    # One line: names and purposes go into table cells and prompt list items.
+    text = " ".join(str(value).split())
     return text or None
 
 
@@ -63,7 +65,7 @@ def _parse_json(text: str) -> AIBOMSummary:
 
 
 def _parse_csv(text: str) -> AIBOMSummary:
-    reader = csv.DictReader(text.splitlines())
+    reader = csv.DictReader(io.StringIO(text))
     fieldnames = reader.fieldnames or []
     if "kind" not in fieldnames or "name" not in fieldnames:
         raise AIBOMParseError("CSV must have a header row with at least 'kind' and 'name' columns")

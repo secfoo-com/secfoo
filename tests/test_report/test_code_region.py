@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import pytest
+
+from secfoo.report import sast, secret_scanning
 from secfoo.report.code_region import hash_code_region
 from secfoo.report.sast import findings_with_fingerprints, fingerprint_for_row
 
@@ -121,3 +124,68 @@ def test_fingerprint_includes_skill_id_prefix():
     fp_legacy_shape = fingerprint_for_row(row, region_hash=None)
     assert fp == fp_legacy_shape
     assert fp != fingerprint_for_row({"cwe": "CWE-79", "location": "`app/db.py:1`"})
+
+
+_REGISTER_HEAD = {
+    sast: "| ID | Finding | Severity | CWE | OWASP | CVSS Vector | Location | Verdict |\n|--|--|--|--|--|--|--|--|\n",
+    secret_scanning: "| ID | Secret type | Location | Source | Validity | Severity |\n|--|--|--|--|--|--|\n",
+}
+_REGISTER_ROW = {
+    sast: "| F{n} | Hardcoded password | High | CWE-798 | A07:2021 | | `{path}:{line}` | Confirmed |\n",
+    secret_scanning: "| S{n} | Password | `{path}:{line}` | code | unverified | High |\n",
+}
+
+
+def _fingerprints(module, workdir, path, lines):
+    rows = "".join(_REGISTER_ROW[module].format(n=n, path=path, line=line) for n, line in enumerate(lines, 1))
+    findings = module.findings_with_fingerprints(
+        "## 3. Findings Register\n" + _REGISTER_HEAD[module] + rows, workdir=workdir
+    )
+    assert len(findings) == len(lines) and all(f["code_region_hash"] for f in findings)
+    return {f["location_line"]: f["fingerprint"] for f in findings}
+
+
+@pytest.mark.parametrize("module", [sast, secret_scanning])
+def test_findings_on_different_lines_of_a_short_file_stay_separate(tmp_path, module):
+    """The window around each line of a 3-line file is the whole file."""
+    (tmp_path / ".env").write_text("DB_PASSWORD=a1\nREDIS_PASSWORD=b2\nDEBUG=false\n")
+    both = _fingerprints(module, tmp_path, ".env", [1, 2])
+    assert both["1"] != both["2"]
+    # The order of the rows doesn't matter, and the first line keeps the key
+    # it has on its own, so rows and baselines stored before still match.
+    assert _fingerprints(module, tmp_path, ".env", [2, 1]) == both
+    assert _fingerprints(module, tmp_path, ".env", [1])["1"] == both["1"]
+
+
+@pytest.mark.parametrize("module", [sast, secret_scanning])
+def test_copied_code_keeps_its_findings_separate_when_lines_shift(tmp_path, module):
+    block = "".join(f"step_{i}()\n" for i in range(4)) + 'password = "a1"\n' + "".join(f"done_{i}()\n" for i in range(4))
+    (tmp_path / "app.py").write_text(block * 2)
+    before = _fingerprints(module, tmp_path, "app.py", [5, 14])
+    assert before["5"] != before["14"]
+    (tmp_path / "app.py").write_text("import os\n" + block * 2)
+    after = _fingerprints(module, tmp_path, "app.py", [6, 15])
+    assert (after["6"], after["15"]) == (before["5"], before["14"])
+
+
+def test_a_run_stores_every_secret_of_a_short_file(tmp_path):
+    from secfoo.runner import update_secret_findings
+    from secfoo.storage.repository import RunRepository
+
+    workdir = tmp_path / "src"
+    workdir.mkdir()
+    (workdir / ".env").write_text("DB_PASSWORD=a1\nREDIS_PASSWORD=b2\n")
+    rows = "".join(_REGISTER_ROW[secret_scanning].format(n=n, path=".env", line=n) for n in (1, 2))
+    report = "## 3. Findings Register\n" + _REGISTER_HEAD[secret_scanning] + rows
+    repo = RunRepository(db_path=tmp_path / "db.sqlite")
+    project_id = repo.upsert_project(identifier=str(workdir), display_name="x", kind="local")
+    run_uuid = repo.create_run(
+        project_id=project_id, skill_id="secret-scanning", skill_name="Secrets", agent_id="claude", confluence_urls=[]
+    )
+    for _ in range(2):
+        update_secret_findings(
+            repo, project_id=project_id, run_id=repo.get_run(run_uuid).id, report_text=report, workdir=workdir
+        )
+        stored = repo.list_secret_findings()
+        assert sorted((f.location_line, f.status) for f in stored) == [("1", "open"), ("2", "open")]
+    repo.close()

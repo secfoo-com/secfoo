@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
+from secfoo.osv import ECOSYSTEM_MAP
 from secfoo.stack import Stack, detect_stack, language_for_ecosystem, language_for_path
 
 
@@ -21,6 +24,22 @@ def test_language_for_ecosystem_is_case_insensitive():
     assert language_for_ecosystem("crates.io") == "rust"
     assert language_for_ecosystem("unknown-thing") is None
     assert language_for_ecosystem(None) is None
+
+
+@pytest.mark.parametrize(
+    "ecosystem, language",
+    [
+        ("Python", "python"), ("Node.js", "javascript"), ("TypeScript", "typescript"), ("Java", "java"),
+        ("Kotlin", "kotlin"), ("Golang", "go"), ("Rust", "rust"), ("Ruby", "ruby"), (".NET", "csharp"),
+        ("C#", "csharp"), ("PHP", "php"),
+    ],
+)
+def test_language_for_ecosystem_reads_language_names(ecosystem, language):
+    assert language_for_ecosystem(ecosystem) == language
+
+
+def test_every_ecosystem_the_osv_lookup_knows_has_a_language():
+    assert [name for name in ECOSYSTEM_MAP if language_for_ecosystem(name) is None] == []
 
 
 def test_detect_stack_orders_languages_by_file_count_and_reads_manifests(tmp_path):

@@ -323,10 +323,11 @@ fingerprint; findings not seen again are closed.
 When the scan target is on disk (`secfoo run`), `report/code_region.py`
 hashes a small normalized window of source at the line in the Location
 column. Two distinct issues in the same file (same CWE) get different keys
-even if the agent rephrases titles. When only the report is available
-(e.g. `secfoo cloud sync` ingest), identity falls back to CWE + path, with
-a coarse line-bucket only if multiple register rows in **one** report share
-the same CWE and file.
+even if the agent rephrases titles. If two lines have the same window (a very
+short file, or copied code), the findings are numbered in line order. When
+only the report is available (e.g. `secfoo cloud sync` ingest), identity
+falls back to CWE + path, with a coarse line-bucket only if multiple
+register rows in **one** report share the same CWE and file.
 
 Open rows keyed with the legacy fingerprint are **rekeyed** automatically
 on the first rescan that computes a region hash. There is no post-hoc
@@ -633,7 +634,8 @@ secfoo runtime recheck                                               # OSV query
   (default 24) after its app's first session is marked **new**, even with no
   known advisory.
 - **Real-time advisories.** `secfoo runtime recheck` asks OSV
-  (`/v1/querybatch`) about every package version that is running now. An
+  (`/v1/querybatch`) about every package version that is running now, and
+  fetches the full record (`/v1/query`) of each one that has advisories. An
   advisory the scans don't already account for raises a `new_advisory`
   runtime finding, with no new scan. `secfoo serve` runs the same recheck in
   the background every `--runtime-recheck-hours` (default 6; `0` disables

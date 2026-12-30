@@ -143,16 +143,17 @@ def build(repo: RunRepository) -> ThreatModelingDashboard:
         threats_per_model.append(len(rows))
 
         is_past_due_age = False
-        started = project.get("latest_started_at")
-        if started:
+        # The run the report above came from: a later failed run is not a review.
+        reviewed_at = project.get("latest_success_at")
+        if reviewed_at:
             try:
-                started_dt = datetime.fromisoformat(started)
+                reviewed_dt = datetime.fromisoformat(reviewed_at)
             except ValueError:
-                started_dt = None
-            if started_dt is not None:
-                if started_dt.tzinfo is None:
-                    started_dt = started_dt.replace(tzinfo=timezone.utc)
-                is_past_due_age = (now - started_dt).days > PAST_DUE_SLA_DAYS
+                reviewed_dt = None
+            if reviewed_dt is not None:
+                if reviewed_dt.tzinfo is None:
+                    reviewed_dt = reviewed_dt.replace(tzinfo=timezone.utc)
+                is_past_due_age = (now - reviewed_dt).days > PAST_DUE_SLA_DAYS
 
         depth = extract_model_depth(text)
         if depth:
@@ -204,7 +205,7 @@ def build(repo: RunRepository) -> ThreatModelingDashboard:
                         "threat": row["threat"],
                         # No per-threat acceptance time exists on the report.
                         # The model's own start is the closest "when".
-                        "modeled_at": started,
+                        "modeled_at": reviewed_at,
                     }
                 )
             elif disposition == "transferred":

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -84,6 +85,35 @@ def test_a_single_v8_file_works_too(tmp_path):
     [file] = V8_DIR.glob("*.json")
     events, _ = to_events(load_coverage(file), json.loads(_watchlist(tmp_path / "w.json").read_text()))
     assert set(_hits(events)) == {"lodash#template"}
+
+
+def test_app_functions_are_counted_once_across_processes(tmp_path):
+    def script(*functions):
+        return {"result": [{"url": "file:///app/server.js", "functions": [
+            {"functionName": name, "ranges": [{"startOffset": start, "endOffset": start + 10, "count": count}]}
+            for name, start, count in functions]}]}
+
+    # get() is defined twice in the file; each definition is its own function.
+    (tmp_path / "coverage-1-1-0.json").write_text(json.dumps(
+        script(("main", 0, 1), ("work", 20, 0), ("get", 40, 0), ("get", 60, 1))))
+    (tmp_path / "coverage-2-1-0.json").write_text(json.dumps(
+        script(("main", 0, 0), ("work", 20, 5), ("get", 40, 0), ("get", 60, 0))))
+    cov = load_coverage(tmp_path)
+    assert (cov.app_total, cov.app_executed) == (4, 3)
+
+
+def test_v8_coverage_is_dated_by_when_node_wrote_it(tmp_path):
+    # V8's own "timestamp" counts seconds from about when the machine booted.
+    document = json.dumps({"result": [], "timestamp": 2425209.558626})
+    for name in ("coverage-22-1794450060000-0.json", "coverage-21-1794450000000-0.json"):
+        (tmp_path / name).write_text(document)
+    assert load_coverage(tmp_path).started_at == "2026-11-12T02:20:00+00:00"  # the first process to exit
+    assert load_coverage(tmp_path / "coverage-22-1794450060000-0.json").started_at == "2026-11-12T02:21:00+00:00"
+
+    renamed = tmp_path / "server.json"  # no time in the name: the file's own
+    renamed.write_text(document)
+    os.utime(renamed, (1794450120, 1794450120))
+    assert load_coverage(renamed).started_at == "2026-11-12T02:22:00+00:00"
 
 
 def test_unrecognised_files_are_rejected(tmp_path):

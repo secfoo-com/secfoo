@@ -183,18 +183,19 @@ def _cut(model, before, finish_reason):
 
 
 @pytest.mark.parametrize("before", ["## 3. Findings Register", "| F2 |"])
-def test_a_report_cut_at_the_output_limit_fails_the_run_and_closes_nothing(repo, target, model, before):
+@pytest.mark.parametrize(("finish_reason", "why"), [("length", "output limit"), ("content_filter", "content filter")])
+def test_a_report_cut_short_fails_the_run_and_closes_nothing(repo, target, model, before, finish_reason, why):
     _scan(repo, target)
     (target / "app" / "db.py").write_text((target / "app" / "db.py").read_text() + "# touched\n")
     (target / "app" / "views.py").write_text((target / "app" / "views.py").read_text() + "# touched\n")
     _commit_all(target, "touch both")
     prompts = len(model.prompts)
-    _cut(model, before, "length")
+    _cut(model, before, finish_reason)
     [outcome] = _scan(repo, target)
 
     assert outcome.status == "failed"
     assert _status(repo) == {"app/db.py": "open", "app/views.py": "open"}
-    assert "output limit" in repo.list_runs()[0].stderr_excerpt
+    assert why in repo.list_runs()[0].stderr_excerpt
     # Not sent back for reformatting: that would turn half a report into one that looks whole.
     assert len(model.prompts) == prompts + 1
 
@@ -444,6 +445,23 @@ def test_close_stale_findings_with_a_scope_only_closes_inside_it(repo):
 
     status = {f.fingerprint: f.status for f in repo.list_sast_findings(project_id=project_id)}
     assert status == {"in-scope": "closed", "out-of-scope": "open"}
+
+
+@pytest.mark.parametrize("path", ["app/Übersicht.py", "docs/ÉTÉ.py", "src/Главная.js"])
+def test_close_stale_findings_matches_a_path_with_non_ascii_capitals(repo, path):
+    project_id = repo.upsert_project("p", "P", "local")
+    run_id = _finding_run(repo, project_id).id
+    repo.upsert_sast_finding(
+        project_id=project_id, fingerprint="f", run_id=run_id, current_ref="F1", title="t",
+        severity="High", cwe="CWE-89", owasp=None, verdict=None, location_file=path,
+        location_line="1", cvss_vector=None, cvss_score=None,
+    )
+
+    repo.close_stale_sast_findings(
+        project_id=project_id, run_id=run_id, seen_fingerprints=[], closed_at="now", only_files=[path]
+    )
+
+    assert [f.status for f in repo.list_sast_findings(project_id=project_id)] == ["closed"]
 
 
 def test_an_incremental_run_never_closes_sca_findings(repo):

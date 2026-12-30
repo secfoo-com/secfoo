@@ -121,6 +121,21 @@ def test_extract_recommendation_by_id():
     assert result["F4"] == "Migrate to SHA-256 if this ever becomes security-relevant."
 
 
+def test_bold_detail_heading_keeps_its_own_narrative():
+    [row, *_] = findings_with_fingerprints(SAMPLE_REPORT.replace("### [HIGH] F1:", "### **[HIGH]** F1:"))
+    assert row["description"] == "Untrusted search term concatenated directly into a raw SQL query."
+    assert row["recommendation"] == "Use parameterized queries."
+
+
+def test_finding_without_a_description_does_not_take_the_next_bold_findings():
+    report = SAMPLE_REPORT.replace("### [HIGH] F2:", "### [**HIGH**] F2:").replace(
+        "- **Description:** Untrusted search term concatenated directly into a raw SQL query.\n", ""
+    )
+    result = extract_description_by_id(report)
+    assert "F1" not in result
+    assert result["F2"] == "A second, unrelated raw query built from an admin filter param."
+
+
 def test_parse_location_splits_file_and_line():
     assert parse_location("`app/db.py:42`") == ("app/db.py", "42")
 

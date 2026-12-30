@@ -67,3 +67,24 @@ def hash_code_region(workdir: Path, file_path: str, line: str | int | None) -> s
     if not window.strip():
         return None
     return hashlib.sha256(window.encode("utf-8")).hexdigest()
+
+
+def separate_shared_regions(findings: list[dict]) -> None:
+    """Give findings on different lines different fingerprints when their code
+    regions are the same text.
+
+    In a file of up to 8 lines the window around two lines can be the whole
+    file, and copied code repeats a window too. The first line keeps its
+    fingerprint, so stored rows and baselines still match. Findings on the
+    same line keep sharing one.
+    """
+    lines: dict[str, set[int]] = {}
+    for finding in findings:
+        if finding["code_region_hash"]:
+            lines.setdefault(finding["fingerprint"], set()).add(int(finding["location_line"]))
+    for finding in findings:
+        if finding["code_region_hash"]:
+            position = sorted(lines[finding["fingerprint"]]).index(int(finding["location_line"]))
+            if position:
+                raw = f"{finding['fingerprint']}|line:{position + 1}"
+                finding["fingerprint"] = hashlib.sha256(raw.encode("utf-8")).hexdigest()

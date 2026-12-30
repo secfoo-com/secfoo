@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import findings_badges %}
+{% from "_macros.html" import findings_badges, pager, widget_heading %}
 {% block title %}{{ project.display_name }} — secfoo{% endblock %}
 {% block content %}
 <a href="/" class="ds-caption">&larr; All projects</a>
@@ -28,15 +28,16 @@
     {% endif %}
   </div>
   {% if tm_correlation.live_entry_points %}
-  <div class="table-wrap u-mt-4">
+  <h3 class="u-mt-4">{{ widget_heading("Live entry points", entry_points_pager.total) }}</h3>
+  <div class="table-wrap u-mt-2">
     <table class="table">
       <thead><tr><th>Entry point</th><th>Boundary</th><th>Matched routes</th><th>Traffic hits</th><th>Status</th></tr></thead>
       <tbody>
-        {% for ep in tm_correlation.live_entry_points %}
+        {% for ep in entry_points_pager.items %}
         <tr>
           <td><code>{{ ep.id }}</code> {{ ep.entry_point }}</td>
           <td><code>{{ ep.boundary_id }}</code>{% if ep.boundary_label %} — {{ ep.boundary_label }}{% endif %}</td>
-          <td>{% for r in ep.matched_routes %}<code>{{ r }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</td>
+          <td>{% for r in ep.matched_routes[:10] %}<code>{{ r }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if ep.matched_routes | length > 10 %} <span class="ds-caption">+{{ (ep.matched_routes | length) - 10 }} more</span>{% endif %}</td>
           <td>{{ ep.hits }}</td>
           <td><span class="badge badge--success">Live entry point</span></td>
         </tr>
@@ -44,12 +45,14 @@
       </tbody>
     </table>
   </div>
+  {{ pager(entry_points_pager) }}
   {% endif %}
   {% if tm_correlation.unmodeled_routes %}
-  <div class="alert alert--warning u-mt-4" role="status">
+  <div class="alert alert--warning u-mt-4" id="unmodeled-routes" role="status">
     <div>
-      <strong>Unmodeled entry points (threat-model drift):</strong>
-      {% for r in tm_correlation.unmodeled_routes %}<code>{{ r.route }}</code> ({{ r.hits }} hits){% if not loop.last %}, {% endif %}{% endfor %}.
+      <strong>{{ widget_heading("Unmodeled entry points (threat-model drift)", unmodeled_pager.total) }}:</strong>
+      {% for r in unmodeled_pager.items %}<code>{{ r.route }}</code> ({{ r.hits }} hits){% if not loop.last %}, {% endif %}{% endfor %}{% if unmodeled_pager.total > unmodeled_pager.items | length %} <span class="ds-caption">+{{ unmodeled_pager.total - (unmodeled_pager.items | length) }} more</span>{% endif %}.
+      {{ pager(unmodeled_pager) }}
       <form class="u-mt-2" method="post" action="/projects/{{ project.id }}/threat-modeling/rerun">
         <button class="btn btn--outline btn--sm" type="submit">Re-run threat modeling with unmodeled routes</button>
       </form>
@@ -59,7 +62,7 @@
 </div>
 {% endif %}
 
-<h2 class="u-mt-8">Activity coverage</h2>
+<h2 class="u-mt-8" id="project-activities">{{ widget_heading("Activity coverage", activities_pager.total) }}</h2>
 <div class="table-wrap">
   <table class="table">
     <thead><tr><th>Activity</th><th>Runs</th><th>Last run</th><th>Findings</th></tr></thead>
@@ -81,8 +84,9 @@
     </tbody>
   </table>
 </div>
+{{ pager(activities_pager) }}
 
-<h2 class="u-mt-10">Runs</h2>
+<h2 class="u-mt-10" id="project-runs">{{ widget_heading("Runs", runs_pager.total) }}</h2>
 <div class="table-wrap">
   <table class="table">
     <thead><tr><th>Started</th><th>Skill</th><th>Agent</th><th>Model</th><th>Status</th><th>Duration</th><th>Cost</th></tr></thead>
@@ -101,4 +105,5 @@
     </tbody>
   </table>
 </div>
+{{ pager(runs_pager) }}
 {% endblock %}

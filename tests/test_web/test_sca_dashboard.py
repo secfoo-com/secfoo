@@ -249,3 +249,34 @@ def test_build_vulnerabilities_by_key_matches_the_list(tmp_path, monkeypatch):
     vuln = dash.vulnerabilities[0]
     assert dash.vulnerabilities_by_key[vuln.key] is vuln
     repo.close()
+
+
+def test_build_caps_ecosystems_and_top_vulnerabilities_at_ten(tmp_path, monkeypatch):
+    _no_op_enrich(monkeypatch)
+    repo = _repo(tmp_path)
+    ecosystems = [f"Eco{i:02d}" for i in range(13)]
+    inv_lines = []
+    risk_lines = []
+    idx = 1
+    for eco_i, eco in enumerate(ecosystems):
+        # Give earlier ecosystems more findings so the top 10 ordering is deterministic.
+        count = 2 if eco_i < 10 else 1
+        for k in range(count):
+            pkg = f"pkg-{eco_i:02d}-{k}"
+            inv_lines.append(f"| {pkg} | 1.0.0 | Direct | {eco} | manifest |")
+            risk_lines.append(f"| D{idx} | {pkg} | 1.0.0 | Issue {idx} | High | Reachable | 1.0.1 |")
+            idx += 1
+    _seed(
+        tmp_path,
+        repo,
+        project_name="acme/polyglot",
+        report_text=_report(rows="\n".join(risk_lines) + "\n", inventory="\n".join(inv_lines) + "\n"),
+    )
+
+    dash = sca_dashboard.build(repo)
+    assert len(dash.vulnerabilities) == 23
+    assert len(dash.top_vulnerabilities) == sca_dashboard.TOP_VULNERABILITIES_LIMIT == 10
+    assert len(dash.ecosystem_counts) == sca_dashboard.TOP_ECOSYSTEM_LIMIT == 10
+    assert dash.other_ecosystem_types == 3
+    assert dash.other_ecosystem_findings == 3
+    repo.close()

@@ -78,8 +78,14 @@ class OpenCodeAdapter(AgentAdapter):
             return sum(numbers) if numbers else None
 
         tokens = [part.get("tokens") if isinstance(part.get("tokens"), dict) else {} for part in steps]
+        # OpenCode's "input" excludes cached tokens and its "output" excludes
+        # reasoning; secfoo's columns are the full prompt and output.
+        caches = [token.get("cache") if isinstance(token.get("cache"), dict) else {} for token in tokens]
         return Usage(
-            input_tokens=total(token.get("input") for token in tokens),
-            output_tokens=total(token.get("output") for token in tokens),
+            input_tokens=total(
+                [token.get("input") for token in tokens]
+                + [cache.get(key) for cache in caches for key in ("read", "write")]
+            ),
+            output_tokens=total(token.get(key) for token in tokens for key in ("output", "reasoning")),
             cost_usd=total(part.get("cost") for part in steps),
         )

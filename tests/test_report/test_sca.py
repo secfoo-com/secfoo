@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import re
+
 from secfoo.report.sca import (
     extract_cve_by_dependency_id,
     extract_dependency_inventory_rows,
     extract_narrative_by_dependency_id,
     extract_risk_register_rows,
+    findings_with_fingerprints,
     inventory_lookup,
     osv_keys_for_report,
     resolve_ecosystem,
 )
+from secfoo.runner import update_sca_findings
+from secfoo.storage.repository import RunRepository
 
 SAMPLE_REPORT = """\
 # SCA Report — Reachability & Upgrade Triage
@@ -212,3 +217,64 @@ def test_osv_keys_for_report_returns_only_recognized_ecosystems():
 
 def test_osv_keys_for_report_empty_for_reports_without_a_risk_register():
     assert osv_keys_for_report("# R\n\nNo risk register.\n") == set()
+
+
+def _with_code_spans(report: str) -> str:
+    """The same report with names, versions and CVE IDs written as `code`."""
+    report = re.sub(r"^\| (D\d+) \| ([^|]+) \| ([^|]+) \|", r"| \1 | `\2` | `\3` |", report, flags=re.MULTILINE)
+    return re.sub(r"(CVE-\d{4}-\d+)", r"`\1`", report)
+
+
+def test_code_spans_in_cells_are_not_part_of_the_name():
+    report = _with_code_spans(SAMPLE_REPORT)
+    assert "| D1 | `aiohttp` | `3.8.0` |" in report and "**CVE:** `CVE-2022-33124`," in report
+
+    assert extract_risk_register_rows(report) == extract_risk_register_rows(SAMPLE_REPORT)
+    assert osv_keys_for_report(report) == osv_keys_for_report(SAMPLE_REPORT)
+    assert extract_cve_by_dependency_id(report)["D1"] == "CVE-2022-33124"
+    # Other wording of the same finding must not open a second one.
+    assert [row["fingerprint"] for row in findings_with_fingerprints(report)] == [
+        row["fingerprint"] for row in findings_with_fingerprints(SAMPLE_REPORT)
+    ]
+
+
+def test_code_spans_in_the_dependency_inventory():
+    report = SAMPLE_REPORT.replace("| aiohttp | 3.8.0 | Direct | Python |", "| `aiohttp` | `3.8.0` | Direct | `Python` |")
+    assert inventory_lookup(report) == inventory_lookup(SAMPLE_REPORT)
+    assert osv_keys_for_report(report) == osv_keys_for_report(SAMPLE_REPORT)
+
+
+def test_code_inside_a_longer_cell_is_kept():
+    report = SAMPLE_REPORT.replace("Invalid IPv6 URL DoS class issue", "`yarl` parses `URL`").replace(
+        "| Reachable | 3.8.1 |", "| Reachable | `3.8.1` or later |"
+    )
+    row = extract_risk_register_rows(report)[0]
+    assert (row["issue"], row["fixed_in"]) == ("`yarl` parses `URL`", "`3.8.1` or later")
+
+
+def test_an_open_finding_stored_with_backticks_keeps_its_row(tmp_path):
+    report = _with_code_spans(SAMPLE_REPORT)
+    rows = findings_with_fingerprints(report)
+    assert all(row["legacy_fingerprint"] != row["fingerprint"] for row in rows)
+    assert all(row["legacy_fingerprint"] == row["fingerprint"] for row in findings_with_fingerprints(SAMPLE_REPORT))
+
+    repo = RunRepository(db_path=tmp_path / "db.sqlite")
+    project_id = repo.upsert_project(identifier=str(tmp_path), display_name="x", kind="local")
+    run_id = repo.get_run(
+        repo.create_run(
+            project_id=project_id, skill_id="sca-reachability", skill_name="SCA", agent_id="claude", confluence_urls=[]
+        )
+    ).id
+    repo.upsert_sca_finding(
+        project_id=project_id, fingerprint=rows[0]["legacy_fingerprint"], run_id=run_id, current_ref="D1",
+        package="`aiohttp`", version="`3.8.0`", severity="High",
+    )
+    (before,) = repo.list_sca_findings()
+
+    update_sca_findings(repo, project_id=project_id, run_id=run_id, report_text=report)
+
+    after = {finding.id: finding for finding in repo.list_sca_findings()}
+    repo.close()
+    assert len(after) == len(rows)
+    assert after[before.id].status == "open"
+    assert (after[before.id].package, after[before.id].version) == ("aiohttp", "3.8.0")

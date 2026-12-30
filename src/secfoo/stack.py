@@ -58,18 +58,22 @@ EXTENSION_LANGUAGES = {
 # `deploy/ci.yml` still gets a meaningful language value.
 _CONFIG_EXTENSIONS = {".yml": "yaml", ".yaml": "yaml", ".json": "json", ".toml": "toml", ".env": "dotenv"}
 
+# Keyed by the free text of a report's Ecosystem column. Models write the
+# registry ("PyPI") or the language ("Python", "Node.js"), so every name in
+# osv.ECOSYSTEM_MAP needs an entry here too.
 ECOSYSTEM_LANGUAGES = {
-    "npm": "javascript",
-    "pypi": "python",
-    "maven": "java",
-    "gradle": "java",
-    "go": "go",
-    "crates.io": "rust",
-    "cargo": "rust",
-    "rubygems": "ruby",
-    "nuget": "csharp",
-    "packagist": "php",
-    "composer": "php",
+    "npm": "javascript", "node.js": "javascript", "nodejs": "javascript", "javascript": "javascript",
+    "js": "javascript",
+    "typescript": "typescript",
+    "pypi": "python", "python": "python",
+    "maven": "java", "gradle": "java", "java": "java",
+    "kotlin": "kotlin",
+    "scala": "scala",
+    "go": "go", "golang": "go",
+    "crates.io": "rust", "cargo": "rust", "rust": "rust",
+    "rubygems": "ruby", "ruby": "ruby",
+    "nuget": "csharp", ".net": "csharp", "dotnet": "csharp", "c#": "csharp", "csharp": "csharp",
+    "packagist": "php", "composer": "php", "php": "php",
     "pub": "dart",
     "hex": "elixir",
 }

@@ -348,6 +348,58 @@ def test_delete_assessment_cascades_and_detaches_runs(tmp_path):
     repo.close()
 
 
+def test_delete_assessment_keeps_its_exceptions(tmp_path):
+    repo = _repo(tmp_path)
+    project_id = repo.upsert_project("id-1", "P1", "local")
+    assessment_id = repo.create_assessment(project_id=project_id, assessment_type="internal", status="ready")
+    exception_id = repo.create_exception(
+        project_id=project_id, assessment_id=assessment_id, title="t", justification="j", granted_by="g",
+        expires_at="2099-01-01",
+    )
+
+    repo.delete_assessment(assessment_id)
+
+    assert repo.get_assessment(assessment_id) is None
+    assert repo.get_exception(exception_id).assessment_id is None
+    repo.close()
+
+
+def test_failed_delete_assessment_keeps_the_attachment_files(tmp_path):
+    repo = _repo(tmp_path)
+    project_id = repo.upsert_project("id-1", "P1", "local")
+    assessment_id = repo.create_assessment(project_id=project_id, assessment_type="internal", status="ready")
+    attachment_file = tmp_path / "soc2.pdf"
+    attachment_file.write_text("x")
+    repo.add_attachment(
+        assessment_id=assessment_id, file_path=str(attachment_file), original_name="soc2.pdf",
+        attachment_kind="vendor_doc",
+    )
+    repo._conn.execute(
+        "CREATE TRIGGER refuse BEFORE DELETE ON assessments BEGIN SELECT RAISE(ABORT, 'refused'); END"
+    )
+
+    with pytest.raises(sqlite3.IntegrityError, match="refused"):
+        repo.delete_assessment(assessment_id)
+    assert attachment_file.exists()
+    repo.close()
+
+
+def test_delete_assessment_keeps_the_rows_of_a_file_it_cannot_remove(tmp_path):
+    repo = _repo(tmp_path)
+    project_id = repo.upsert_project("id-1", "P1", "local")
+    assessment_id = repo.create_assessment(project_id=project_id, assessment_type="internal", status="ready")
+    folder = tmp_path / "soc2.pdf"
+    folder.mkdir()  # unlink() refuses a folder on every platform
+    repo.add_attachment(
+        assessment_id=assessment_id, file_path=str(folder), original_name="soc2.pdf", attachment_kind="vendor_doc",
+    )
+
+    with pytest.raises(OSError):
+        repo.delete_assessment(assessment_id)
+    repo.close()
+    assert _repo(tmp_path).get_assessment(assessment_id) is not None
+
+
 def test_severity_totals_sum_across_runs(tmp_path):
     repo = _repo(tmp_path)
     project_id = repo.upsert_project("id-1", "P1", "local")

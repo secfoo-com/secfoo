@@ -92,3 +92,12 @@ def test_parse_non_utf8_file_raises_parse_error(tmp_path):
     path.write_bytes("kind,name,purpose\nmodel,gpt-4o,résumé screening\n".encode("cp1252"))
     with pytest.raises(AIBOMParseError, match="UTF-8"):
         parse_ai_bom(path)
+
+
+def test_parse_csv_cell_with_line_break_keeps_words_apart(tmp_path):
+    # Alt+Enter in an Excel cell saves a line break inside the quoted cell.
+    path = tmp_path / "ai-bom.csv"
+    path.write_bytes(b'kind,name,purpose\r\nmodel,gpt-4o,"Answers\nsupport questions"\r\ntool,LangChain,routing\r\n')
+    summary = parse_ai_bom(path)
+    assert [m["purpose"] for m in summary.models] == ["Answers support questions"]
+    assert [t["name"] for t in summary.tools] == ["LangChain"]

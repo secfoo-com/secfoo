@@ -200,6 +200,33 @@ def test_findings_show_gives_the_remediation_hint(store):
     assert "Fix first: upgrade pyyaml to 5.4; this protects live route(s): POST /upload (anonymous)" in flat
 
 
+def test_square_brackets_in_a_finding_are_printed_as_stored(store, tmp_path):
+    _ingest(store)
+    title, path = "Open redirect in GET [/login]", "app/api/orders/[id]/route.ts"
+    with RunRepository() as repo:
+        repo.upsert_sast_finding(project_id=store, fingerprint="fp-sast", run_id=1, current_ref="F1", title=title,
+                                 severity="High", cwe=None, owasp=None, verdict=None, location_file=path,
+                                 location_line="4", cvss_vector=None, cvss_score=None)
+        repo.upsert_sca_finding(project_id=store, fingerprint="fp-reached", run_id=1, current_ref="D1",
+                                package="pyyaml", severity="High", version="1.0", ecosystem="PyPI",
+                                reachability="Reachable", fixed_in="5.4", issue="Unsafe load in [/upload]")
+    baseline = tmp_path / "baseline.json"
+    entry = {"skill": "sast", "severity": "High", "title": title}
+    baseline.write_text(json.dumps({"version": 1, "generated_at": "2026-01-01T00:00:00Z", "entries": [
+        {**entry, "fingerprint": "fp-gone"}, {**entry, "fingerprint": "fp-sast", "expires": "2026-01-02"}]}))
+
+    def output(*args, exit_code=0):
+        result = runner.invoke(app, ["findings", *args])
+        assert result.exit_code == exit_code, result.output
+        return " ".join(result.output.split())
+
+    assert title in output("list")
+    shown = output("show", "fp-sast")
+    assert title in shown and path in shown
+    assert "Unsafe load in [/upload]" in output("check", "--fail-on", "reached:high", exit_code=EXIT_RUNTIME_REACHED)
+    assert output("baseline", "check", str(baseline)).count(title) == 2
+
+
 # ---------- SARIF ----------
 
 
