@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
 from secfoo.report.sca import (
     extract_cve_by_dependency_id,
     extract_dependency_inventory_rows,
@@ -278,3 +280,57 @@ def test_an_open_finding_stored_with_backticks_keeps_its_row(tmp_path):
     assert len(after) == len(rows)
     assert after[before.id].status == "open"
     assert (after[before.id].package, after[before.id].version) == ("aiohttp", "3.8.0")
+
+
+def _two_issues(first: str, second: str) -> str:
+    return f"""\
+## 2. Dependency Inventory
+
+| Package | Version | Direct/Transitive | Ecosystem | Source manifest |
+|---------|---------|-------------------|-----------|-----------------|
+| lodash | 4.17.15 | Direct | npm | package.json |
+
+## 4. Risk Register
+
+| ID | Package | Version | Issue | Severity | Reachability | Fixed in |
+|----|---------|---------|-------|----------|--------------|----------|
+| D1 | lodash | 4.17.15 | {first} | High | Reachable | 4.17.21 |
+| D2 | lodash | 4.17.15 | {second} | Low | Not reachable | 4.17.19 |
+"""
+
+
+@pytest.mark.parametrize("first, second", [
+    ("프로토타입 오염", "정규식 서비스 거부"),
+    ("原型污染", "命令注入"),
+    ("lodash 프로토타입 오염", "lodash 명령 주입"),
+], ids=["korean", "chinese", "mixed"])
+def test_issues_in_a_non_latin_script_stay_separate(tmp_path, first, second):
+    """Only ASCII letters and digits went into the key, so these two issues of
+    one package got the same fingerprint and one of them was lost."""
+    report = _two_issues(first, second)
+    repo = RunRepository(db_path=tmp_path / "db.sqlite")
+    project_id = repo.upsert_project(identifier=str(tmp_path), display_name="x", kind="local")
+    run_id = repo.get_run(
+        repo.create_run(
+            project_id=project_id, skill_id="sca-reachability", skill_name="SCA", agent_id="claude", confluence_urls=[]
+        )
+    ).id
+    # What an earlier version stored: one row for both.
+    legacy = findings_with_fingerprints(report)[0]["legacy_fingerprint"]
+    repo.upsert_sca_finding(
+        project_id=project_id, fingerprint=legacy, run_id=run_id, current_ref="D2",
+        package="lodash", version="4.17.15", severity="Low",
+    )
+
+    for _ in range(2):  # a rescan finds the same two
+        update_sca_findings(repo, project_id=project_id, run_id=run_id, report_text=report)
+        findings = repo.list_sca_findings()
+        assert sorted((f.issue, f.severity, f.status) for f in findings) == sorted(
+            [(first, "High", "open"), (second, "Low", "open")]
+        )
+    repo.close()
+
+
+def test_only_issue_texts_that_shared_a_key_get_a_new_fingerprint():
+    for report in (_two_issues("prototype pollution", "ReDoS"), _two_issues("Déni de service", "Инъекция")):
+        assert all(row["legacy_fingerprint"] == row["fingerprint"] for row in findings_with_fingerprints(report))

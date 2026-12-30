@@ -199,30 +199,34 @@ def extract_threat_register_rows(report_markdown: str) -> list[dict[str, str]]:
     return list(table_rows(_THREAT_REGISTER_ROW_RE, section))
 
 
-def extract_entry_points(report_markdown: str) -> list[dict[str, str]]:
+def _without_edge_backticks(row: dict[str, str]) -> dict[str, str]:
+    return {key: value.strip("`").strip() for key, value in row.items()}
+
+
+def extract_entry_points(report_markdown: str, *, keep_backticks: bool = False) -> list[dict[str, str]]:
     """Parse `En` entry points from Threat Modeling `## 2. Scope & Assets` (#70).
 
-    Reports predating the Entry Points table simply yield `[]`.
+    Reports predating the Entry Points table simply yield `[]`. Pass
+    `keep_backticks` to still be able to tell inline code from prose.
     """
     section = _extract_section(report_markdown, "Scope & Assets")
     if not section:
         return []
-    rows: list[dict[str, str]] = []
-    for row in table_rows(_ENTRY_POINT_ROW_RE, section):
-        d = {key: value.strip("`").strip() for key, value in row.items()}
-        rows.append(d)
-    return rows
+    rows = table_rows(_ENTRY_POINT_ROW_RE, section)
+    return [row if keep_backticks else _without_edge_backticks(row) for row in rows]
 
 
-def extract_trust_boundaries(report_markdown: str) -> dict[str, dict[str, str]]:
-    """Map `Bn` boundary IDs from Trust Boundaries & Data Flow to `{id, boundary, what_crosses}`."""
+def extract_trust_boundaries(report_markdown: str, *, keep_backticks: bool = False) -> dict[str, dict[str, str]]:
+    """Map `Bn` boundary IDs from Trust Boundaries & Data Flow to `{id, boundary, what_crosses}`.
+
+    `keep_backticks` as in `extract_entry_points`.
+    """
     section = _extract_section(report_markdown, "Trust Boundaries & Data Flow")
     if not section:
         return {}
     result: dict[str, dict[str, str]] = {}
     for row in table_rows(_TRUST_BOUNDARY_ROW_RE, section):
-        d = {key: value.strip("`").strip() for key, value in row.items()}
-        result[d["id"]] = d
+        result[row["id"]] = row if keep_backticks else _without_edge_backticks(row)
     return result
 
 
