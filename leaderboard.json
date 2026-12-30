@@ -1,6 +1,6 @@
 {
   "repo": "secfoo-com/secfoo",
-  "generated_at": "2026-12-30T06:16:18Z",
+  "generated_at": "2026-12-30T19:28:43Z",
   "since": null,
   "points": {
     "hard": 10,
@@ -1336,7 +1336,7 @@
         "medium": 0,
         "low": 1
       },
-      "merged_prs": 49,
+      "merged_prs": 51,
       "awards": [
         {
           "pr": 366,
@@ -1720,7 +1720,7 @@
       "level": null
     },
     {
-      "login": "arjun-k047",
+      "login": "abhaymettu",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1733,7 +1733,7 @@
       "level": null
     },
     {
-      "login": "dchaudhari7177",
+      "login": "ahad-hossin",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1746,7 +1746,7 @@
       "level": null
     },
     {
-      "login": "deba310984",
+      "login": "arjun-k047",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1759,7 +1759,7 @@
       "level": null
     },
     {
-      "login": "geet038",
+      "login": "chhayankjain",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1772,7 +1772,7 @@
       "level": null
     },
     {
-      "login": "hemanthexe",
+      "login": "dchaudhari7177",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1785,7 +1785,7 @@
       "level": null
     },
     {
-      "login": "kabiirmathur",
+      "login": "deba310984",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1798,7 +1798,7 @@
       "level": null
     },
     {
-      "login": "Melwinjoel20",
+      "login": "geet038",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1811,7 +1811,7 @@
       "level": null
     },
     {
-      "login": "NAMAN-VERMA-02",
+      "login": "heeoneie",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1824,7 +1824,7 @@
       "level": null
     },
     {
-      "login": "Theankitmishra",
+      "login": "hemanthexe",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1837,7 +1837,7 @@
       "level": null
     },
     {
-      "login": "xfurqan0",
+      "login": "kabiirmathur",
       "points": 0,
       "counts": {
         "hard": 0,
@@ -1847,6 +1847,58 @@
       "merged_prs": 1,
       "awards": [],
       "rank": 50,
+      "level": null
+    },
+    {
+      "login": "Melwinjoel20",
+      "points": 0,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 1,
+      "awards": [],
+      "rank": 51,
+      "level": null
+    },
+    {
+      "login": "NAMAN-VERMA-02",
+      "points": 0,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 1,
+      "awards": [],
+      "rank": 52,
+      "level": null
+    },
+    {
+      "login": "Theankitmishra",
+      "points": 0,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 1,
+      "awards": [],
+      "rank": 53,
+      "level": null
+    },
+    {
+      "login": "xfurqan0",
+      "points": 0,
+      "counts": {
+        "hard": 0,
+        "medium": 0,
+        "low": 0
+      },
+      "merged_prs": 1,
+      "awards": [],
+      "rank": 54,
       "level": null
     }
   ],
