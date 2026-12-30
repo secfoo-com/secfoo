@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import subprocess
 
+import pytest
+
 from secfoo.agents import ADAPTERS, get_adapter
 from secfoo.agents.codex import CodexAdapter
 from secfoo.agents.opencode import OpenCodeAdapter
@@ -56,6 +58,17 @@ def test_json_events_extract_report_and_accumulate_usage(fake_popen, tmp_path):
     assert result.raw_report == "First\nSecond"
     assert (result.input_tokens, result.output_tokens) == (20, 5)
     assert abs(result.cost_usd - 0.3) < 1e-9
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x85"])
+def test_event_with_a_unicode_line_separator_is_kept(separator):
+    """OpenCode writes these characters as they are: JSON.stringify does not
+    escape them."""
+    text = f"### [HIGH] F1: SQL injection\nuser input{separator}reaches the query"
+    stdout = "\n".join(
+        json.dumps({"type": "text", "part": {"text": part}}, ensure_ascii=False) for part in ("Reading files.", text)
+    )
+    assert OpenCodeAdapter().extract_report(stdout) == f"Reading files.\n{text}"
 
 
 def test_usage_counts_cached_input_and_reasoning():

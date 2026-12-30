@@ -105,6 +105,17 @@ def test_lines_that_used_to_500_are_skipped_and_the_rest_is_stored(client, store
         assert skipped["line"] == 2 and skipped["reason"].startswith(reason)
 
 
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x85"])
+def test_event_with_a_unicode_line_separator_is_stored(client, store, separator):
+    """The Node probe sends these characters as they are: JSON.stringify does
+    not escape them. Each event is still one line."""
+    hit = json.dumps({**HIT, "entry_frame": f"app/a{separator}b.js:3"}, ensure_ascii=False)
+    body = _ndjson(SESSION) + hit.encode() + b"\n"
+    resp = client.post("/api/runtime/v1/events", params={"project": PROJECT}, content=body, headers=_auth(store["key"]))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["hits"] == 1 and resp.json()["skipped"] == []
+
+
 # ---------- auth and access ----------
 
 

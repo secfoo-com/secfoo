@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import subprocess
 
+import pytest
+
 from secfoo.agents.base import AgentAdapter, AgentResult
 from secfoo.agents.copilot import CopilotAdapter
 
@@ -64,6 +66,18 @@ def test_extract_report_takes_main_agent_answer_not_builtin_subagent():
     ]
     stdout = "\n".join(json.dumps(e) for e in events)
     assert CopilotAdapter().extract_report(stdout) == "# Secret Scanning Report\n\n## 1. Executive Summary"
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x85"])
+def test_extract_report_keeps_an_answer_with_a_unicode_line_separator(separator):
+    """Copilot writes these characters as they are: JSON.stringify does not
+    escape them. The answer was dropped and an earlier message used instead."""
+    answer = f"# SAST Report\n\nuser input{separator}reaches the query"
+    stdout = "\n".join(
+        json.dumps({"type": "assistant.message", "data": {"content": content}}, ensure_ascii=False)
+        for content in ("Reading files.", answer)
+    )
+    assert CopilotAdapter().extract_report(stdout) == answer
 
 
 def test_is_available_uses_binary_name(monkeypatch):
