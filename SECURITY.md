@@ -6,7 +6,7 @@ will work with you to address valid issues.
 ## Reporting a vulnerability
 
 Please **do not** open a public GitHub issue for a suspected security
-vulnerability. Instead, email **security@rakfort.com** with a description
+vulnerability. Instead, email **info@secfoo.com** with a description
 and, if possible, steps to reproduce. We aim to acknowledge reports within
 2 business days.
 
