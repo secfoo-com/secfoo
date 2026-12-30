@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
@@ -301,6 +302,21 @@ def test_show_command_unknown_run_exits_nonzero(monkeypatch):
     monkeypatch.setattr("secfoo.cli.RunRepository", lambda *a, **kw: _FakeRepoEmpty())
     result = runner.invoke(app, ["show", "does-not-exist"])
     assert result.exit_code == 1
+
+
+def test_show_command_prints_square_brackets_in_the_report(monkeypatch, tmp_path):
+    lines = ["`os.environ[key]` is logged", "[app.py](src/app.py)", "no check on [/admin]", "scope:lock:write"]
+    report = tmp_path / "report.md"
+    report.write_text("\n".join(lines), encoding="utf-8")
+    record = SimpleNamespace(
+        skill_name="SAST", agent_id="claude", model=None, status="success", report_path=str(report)
+    )
+    repo = _FakeRepoEmpty()
+    repo.get_run = lambda run_uuid: record
+    monkeypatch.setattr("secfoo.cli.RunRepository", lambda *a, **kw: repo)
+    result = runner.invoke(app, ["show", "u1"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines()[1:] == lines
 
 
 def test_run_command_uses_config_toml_default_agent_when_not_specified(monkeypatch):

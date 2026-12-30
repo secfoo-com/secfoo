@@ -551,6 +551,18 @@ def test_model_scope_tag_cannot_downgrade_a_finding_in_a_changed_file():
         ("`app/a.py:9`, `app/b.py:4`", "changed"),
         ("`app/b.py:4`, `app/c.py:9`", "context"),
         ("`app/b.py:4`", "context"),
+        ("`app/a.py:9` (login handler)", "changed"),
+        ("`app/a.py#L9`", "changed"),
+        ("[app/a.py:9](app/a.py#L9)", "changed"),
+        ("`/work/shop/app/a.py:9`", "changed"),
+        ("`./app/a.py:9` (login handler)", "changed"),
+        ("app/a.py:9 (`login`)", "changed"),
+        ("`auth.login` in app/a.py:9", "changed"),
+        ("`/app/a.py:9` (login handler)", "changed"),
+        ("handler in `/app/a.py:9`", "changed"),
+        ("`app/b.py:4` (not in app/a.py)", "context"),
+        ("app/b.py:4 (`login`)", "context"),
+        ("`old/app/a.py:9`, `app/a.pyi:9`, `app/a.py.bak:9`", "context"),
     ],
 )
 def test_scope_considers_every_location_of_a_finding(skill_id, row, location, scope):
@@ -561,7 +573,7 @@ def test_scope_considers_every_location_of_a_finding(skill_id, row, location, sc
         output_type=skill_id,
         skill_id=skill_id,
         report_text=report,
-        workdir=None,
+        workdir=Path("/work/shop"),
         changed_files=["app/a.py"],
     )
     assert [finding["scope"] for finding in findings] == [scope]
