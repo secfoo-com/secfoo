@@ -67,6 +67,9 @@ Most tools start once the code exists. secfoo starts at the design:
   commonly get wrong: what triggers them, how they're fixed, and which
   look-alikes are false positives. Only a short description of the
   construct leaves your machine, never your code.
+- **Checks while the agent codes.** Turn on a hook and your coding agent
+  can't commit a secret or push High-severity code without being told why.
+  See [Checks inside your coding agent](#checks-inside-your-coding-agent).
 - **Same standard every run.** Each activity is a fixed method with a fixed
   report contract, so the review doesn't depend on who ran it or which agent
   did the work.
@@ -173,11 +176,22 @@ Screenshots are from a real local `secfoo serve` against public vulnerable-app t
   `secfoo cloud login` syncs to an org portal that is not in this repo.
 - **Concurrent by default.** Several `--skill` flags run at the same time.
 - **Portable findings.** Export SAST, SCA, and secret-scanning findings as
-  JSON Lines or SARIF 2.1.0 for GitHub code scanning and IDEs. See
+  JSON Lines, SARIF 2.1.0 for GitHub code scanning and IDEs, or GitLab SAST and
+  secret-detection reports. See
   [export examples](https://github.com/secfoo-com/secfoo/blob/main/docs/REFERENCE.md#structured-findings-export).
 - **CI-ready.** `--fail-on high`, `--max-cost 2.00`, `--json`, and distinct
-  exit codes for "the scan broke" vs "policy failed". Details in
+  exit codes for "the scan broke" vs "policy failed". `--changed-since` reviews
+  only what a pull request changed, and a committed baseline keeps existing
+  findings from failing the build. Details in
   [docs/CI.md](https://github.com/secfoo-com/secfoo/blob/main/docs/CI.md).
+- **Runtime evidence.** Sensors for Python, Node.js, Java, .NET, Ruby, PHP and
+  Go show which vulnerable dependencies your test suite or a running service
+  actually calls, so you fix what runs first. Opt-in, and it never records
+  argument values. See [Runtime evidence for SCA](https://secfoo.com/docs/guide-runtime.html).
+- **Inside your agent and IDE.** `secfoo mcp serve` lets Claude Code, Claude
+  Desktop, Cursor, VS Code, Codex, Gemini CLI, Windsurf and JetBrains run
+  reviews and read findings from the chat. See
+  [Using secfoo inside your agent or IDE](https://secfoo.com/docs/guide-mcp-server.html).
 
 ## Activity catalog
 
@@ -202,9 +216,12 @@ Markdown file: [docs/SKILLS.md](https://github.com/secfoo-com/secfoo/blob/main/d
 Point Claude Code, Cursor, Antigravity, Gemini CLI, Codex, Copilot, Droid,
 Devin or OpenCode at a target with `--agent`, or use an API key with the
 built-in `api` agent. Setup and troubleshooting for every adapter:
-[docs/agents.md](https://github.com/secfoo-com/secfoo/blob/main/docs/agents.md). Choose a model for one run with
-`--model <model-id>`, or set a per-agent default in
+[docs/agents.md](https://github.com/secfoo-com/secfoo/blob/main/docs/agents.md). `secfoo models` lists the models each
+installed agent offers. Choose one for a run with `--model <model-id>`, or set
+a default per agent, per activity, or both in
 [configuration](https://github.com/secfoo-com/secfoo/blob/main/docs/REFERENCE.md#configuration-secfooconfigtoml).
+secfoo checks the model before the run starts and suggests the closest IDs
+when it doesn't recognise one.
 
 ## Repository targets
 
@@ -263,7 +280,7 @@ Developing this repo: `pip install -e ".[dev]"`.
   /plugin marketplace add secfoo-com/secfoo
   /plugin install secfoo@secfoo
   ```
-  Ships all 9 built-in skills (`sast`, `sca-reachability`, `secret-scanning`, `threat-modeling`, `security-architecture-review`, `deployment-readiness`, `prompt-review`, `responsible-ai-compliance`, `third-party-risk-assessment`) plus slash commands (`/secfoo:scan`, `/secfoo:threat-model`, `/secfoo:findings`, `/secfoo:connect`).
+  Ships all 9 built-in skills (`sast`, `sca-reachability`, `secret-scanning`, `threat-modeling`, `security-architecture-review`, `deployment-readiness`, `prompt-review`, `responsible-ai-compliance`, `third-party-risk-assessment`) plus slash commands (`/secfoo:scan`, `/secfoo:threat-model`, `/secfoo:findings`, `/secfoo:connect`, `/secfoo:automations`, `/secfoo:fix-findings`), and turns on the three [checks inside your coding agent](#checks-inside-your-coding-agent).
 - **Claude Desktop (`.mcpb` extension):** Package `dist/secfoo-*.mcpb` via `python scripts/build_plugins.py --target claude --mcpb` (or configure stdio command `uvx secfoo mcp serve` in `claude_desktop_config.json`). Optional `SECFOO_CLOUD_API_KEY` is marked sensitive so Desktop stores it in your OS keychain rather than plaintext.
 - **claude.ai:** `claude.ai` web requires a hosted remote MCP connector, which is planned (`#225`) and not available yet; local workflows use Claude Code or Claude Desktop.
 
@@ -272,6 +289,31 @@ Developing this repo: `pip install -e ".[dev]"`.
 - **Prerequisite (`uv`):** Both the deeplink and plugin run `uvx secfoo mcp serve` (requires [uv](https://docs.astral.sh/uv/getting-started/installation/), or use `pipx run secfoo mcp serve` as a fallback).
 - **One-click MCP install:** [Add Secfoo to Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=secfoo&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJzZWNmb28iLCJtY3AiLCJzZXJ2ZSJdfQ==)
 - **Cursor Marketplace / Plugin:** Add this repository (`plugins/cursor-secfoo` via `.cursor-plugin/marketplace.json`) or run `secfoo mcp sync --agent agent` to register `secfoo` in `~/.cursor/mcp.json`. Runs stay strictly local in `~/.secfoo` by default; run `secfoo cloud login` (never store keys in `.cursor/mcp.json`) for optional `app.secfoo.com` org sync.
+
+## Checks inside your coding agent
+
+Let your coding agent run secfoo by itself. One command adds a hook to the
+tool's own config, and `disable` removes only that entry:
+
+```bash
+secfoo automations enable commit-guard --host claude    # or cursor, codex, copilot, gemini, ...
+secfoo automations status
+secfoo automations doctor                                 # finds settings that stop hooks running
+```
+
+| Check | Runs | On a finding |
+|---|---|---|
+| `commit-guard` | Before `git commit`, `git push` or `gh pr create`: secret scanning and SAST on exactly what the command sends | Blocks the command at High or worse |
+| `secret-on-edit` | After the agent edits a file: secret scanning on that file | Tells the agent, never blocks |
+| `pr-security-review` | Before a push or PR: SAST and SCA reachability on the commits not yet upstream | Blocks the command at High or worse |
+
+Works in Claude Code, Cursor, Codex, GitHub Copilot, Gemini CLI, Antigravity,
+Kiro, Cline, Factory Droid, Devin and OpenCode. The Claude Code plugin
+(see [Install](#install)) turns on all three. A check that runs past its time budget lets
+the command through and finishes in the background, and a broken setup warns
+instead of locking you out of git. Details:
+[Security checks inside your coding agent](https://secfoo.com/docs/guide-automations.html) and
+[docs/automations.md](https://github.com/secfoo-com/secfoo/blob/main/docs/automations.md).
 
 ## What it found on OWASP NodeGoat
 
@@ -312,9 +354,11 @@ steps:
       max-cost: "2.00"
 ```
 
-- **GitHub Action** with SARIF upload, job summary and severity outputs: [docs/CI.md](https://github.com/secfoo-com/secfoo/blob/main/docs/CI.md#github-actions)
+- **GitHub Action** with SARIF upload, job summary, a single PR comment kept up to date, and severity outputs: [docs/CI.md](https://github.com/secfoo-com/secfoo/blob/main/docs/CI.md#github-actions)
+- **Only what the PR changed**: `changed-only: "true"` in the Action (with `fetch-depth: 0`), or `--changed-since origin/main --fail-scope changed` anywhere else. Record existing findings once with `secfoo findings baseline write .secfoo/baseline.json` and pass `--baseline` so they don't fail the build: [adopting secfoo in an existing repo](https://github.com/secfoo-com/secfoo/blob/main/docs/CI.md#adopting-secfoo-in-an-existing-repo)
 - **pre-commit**: `repo: https://github.com/secfoo-com/secfoo`, hooks `secfoo-secrets` and `secfoo` ([example](https://github.com/secfoo-com/secfoo/blob/main/examples/ci/pre-commit-config.yaml))
-- **GitLab CI** job with SARIF artifact: [examples/ci/gitlab-ci.yml](https://github.com/secfoo-com/secfoo/blob/main/examples/ci/gitlab-ci.yml)
+- **GitLab CI** job, with findings in GitLab's security reports (`secfoo findings export --format gitlab-sast` / `gitlab-secret-detection`): [examples/ci/gitlab-ci.yml](https://github.com/secfoo-com/secfoo/blob/main/examples/ci/gitlab-ci.yml)
+- **CircleCI, Bitbucket Pipelines, Azure Pipelines, Jenkins**: ready-to-copy files in [examples/ci](https://github.com/secfoo-com/secfoo/tree/main/examples/ci)
 - **Docker**: `docker run --rm ghcr.io/secfoo-com/secfoo --help`
 - **Anywhere else**: `secfoo run ... --json --fail-on high`, then `secfoo findings export --format sarif`. Exit codes `0` clean, `1` run failed, `2` findings gate, `3` cost gate.
 
@@ -322,9 +366,14 @@ steps:
 
 - [docs/CI.md](https://github.com/secfoo-com/secfoo/blob/main/docs/CI.md) — GitHub Action, pre-commit, GitLab CI, Docker, SARIF
 - [docs/REFERENCE.md](https://github.com/secfoo-com/secfoo/blob/main/docs/REFERENCE.md) — catalog, dashboards, assessments, config, distribution
+- [docs/automations.md](https://github.com/secfoo-com/secfoo/blob/main/docs/automations.md) — hooks for Claude Code, Cursor, Codex, Copilot and more
+- [docs/RUNTIME.md](https://github.com/secfoo-com/secfoo/blob/main/docs/RUNTIME.md) — runtime sensors and deploying them
+- [docs/PLUGINS.md](https://github.com/secfoo-com/secfoo/blob/main/docs/PLUGINS.md) — the MCP server and IDE plugins
 - [Getting started](https://secfoo.com/docs/index.html#quickstart)
 - [CLI reference](https://secfoo.com/docs/cli.html)
 - [Running an assessment](https://secfoo.com/docs/guide-running-an-assessment.html)
+- [Security checks inside your coding agent](https://secfoo.com/docs/guide-automations.html)
+- [Runtime evidence for SCA](https://secfoo.com/docs/guide-runtime.html)
 - [Editions](https://secfoo.com/editions.html)
 
 ## FAQ
@@ -366,12 +415,20 @@ alongside existing scanners: findings can be saved as SARIF 2.1.0.
 
 Claude Code, Cursor, Codex, GitHub Copilot, Gemini CLI, Antigravity,
 OpenCode, Factory Droid and Devin, or the built-in `api` agent with an OpenAI,
-Anthropic or Gemini key. Choose a model with `--model`.
+Anthropic or Gemini key. `secfoo models` lists the models each one offers;
+choose one with `--model`.
+
+### Can it check my coding agent's work as it goes?
+
+Yes. `secfoo automations enable` adds hooks that scan a commit or push before
+the agent makes it, and every file it edits. See
+[Checks inside your coding agent](#checks-inside-your-coding-agent).
 
 ### Can it run in CI?
 
 Yes: a GitHub Action, pre-commit hooks, GitLab CI and Docker, with
-`--fail-on high`, `--max-cost` and SARIF upload. See
+`--fail-on high`, `--max-cost`, SARIF upload, PR-only scans and a findings
+baseline. See
 [docs/CI.md](https://github.com/secfoo-com/secfoo/blob/main/docs/CI.md).
 
 ## Contributing
