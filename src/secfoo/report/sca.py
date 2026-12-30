@@ -70,6 +70,8 @@ _CONSTRUCT_FIELD_RE = re.compile(r"\*\*Construct:\*\*\s*([^\n]+)")
 # CVE field ("unverified", prose) is not an identity.
 _ADVISORY_ID_RE = re.compile(r"^(CVE-\d{4}-\d{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3}|PYSEC-\d{4}-\d+)$", re.IGNORECASE)
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+# The same for any script: _NON_ALNUM_RE leaves nothing of a Korean issue text.
+_NON_WORD_RE = re.compile(r"[\W_]+")
 
 _SEPARATOR_CELL_RE = re.compile(r"^[\s:\-]+$")
 
@@ -257,14 +259,23 @@ def findings_with_fingerprints(report_markdown: str) -> list[dict[str, str | Non
     findings never silently collapse into one lifecycle entry.
 
     `legacy_fingerprint` is the key the row had while backticks around a cell
-    were still part of the value. runner.update_sca_findings rekeys an open
+    were still part of the value, or while issue texts that differ only in
+    non-ASCII letters shared a key. runner.update_sca_findings rekeys an open
     row from it, so an upgrade isn't "fixed + new".
     """
     results = _rows_with_fingerprints(report_markdown, clean=True)
     legacy = {}
-    if "`" in report_markdown:
+    if "`" in report_markdown or not report_markdown.isascii():
         legacy = {row["id"]: row["fingerprint"] for row in _rows_with_fingerprints(report_markdown, clean=False)}
     return [{**row, "legacy_fingerprint": legacy.get(row["id"], row["fingerprint"])} for row in results]
+
+
+def _ascii_issue_key(row: dict[str, str]) -> str:
+    return _NON_ALNUM_RE.sub("-", row["issue"].lower()).strip("-")
+
+
+def _issue_words(row: dict[str, str]) -> str:
+    return _NON_WORD_RE.sub("-", row["issue"].lower()).strip("-")
 
 
 def _rows_with_fingerprints(report_markdown: str, *, clean: bool) -> list[dict[str, str | None]]:
@@ -285,11 +296,20 @@ def _rows_with_fingerprints(report_markdown: str, *, clean: bool) -> list[dict[s
             groups[key] = groups.get(key, 0) + 1
         prepared.append((row, ecosystem, cve_text, advisory_id, key))
 
+    # Issue texts that share an ASCII key although their words differ. Only
+    # these use the key for any script, so other stored fingerprints still match.
+    words_by_key: dict[tuple[tuple[str, str], str], set[str]] = {}
+    for row, _ecosystem, _cve_text, advisory_id, key in prepared:
+        if advisory_id is None:
+            words_by_key.setdefault((key, _ascii_issue_key(row)), set()).add(_issue_words(row))
+
     results = []
     for row, ecosystem, cve_text, advisory_id, key in prepared:
         issue_key = None
         if advisory_id is None and groups.get(key, 0) > 1:
-            issue_key = _NON_ALNUM_RE.sub("-", row["issue"].lower()).strip("-")
+            issue_key = _ascii_issue_key(row)
+            if clean and len(words_by_key[key, issue_key]) > 1:
+                issue_key = _issue_words(row)
         narrative = narratives.get(row["id"], {})
         results.append(
             {
