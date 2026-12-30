@@ -577,7 +577,8 @@ secfoo runtime recheck                                               # OSV query
   (default 24) after its app's first session is marked **new**, even with no
   known advisory.
 - **Real-time advisories.** `secfoo runtime recheck` asks OSV
-  (`/v1/querybatch`) about every package version that is running now. An
+  (`/v1/querybatch`) about every package version that is running now, and
+  fetches the full record (`/v1/query`) of each one that has advisories. An
   advisory the scans don't already account for raises a `new_advisory`
   runtime finding, with no new scan. `secfoo serve` runs the same recheck in
   the background every `--runtime-recheck-hours` (default 6; `0` disables

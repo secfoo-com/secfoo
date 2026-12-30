@@ -12,6 +12,7 @@ from secfoo.osv import OsvError
 from secfoo.report.sca import findings_with_fingerprints
 from secfoo.runtime.evidence import ingest_events
 from secfoo.runtime.inventory import analyze, cyclonedx, osv_querybatch, recheck
+from secfoo.runtime.watchlist import build_watchlist
 from secfoo.storage.repository import RunRepository
 from secfoo.web import sca_runtime
 
@@ -139,16 +140,59 @@ def test_analysis_is_idempotent(project):
 
 
 def test_recheck_finds_a_newly_published_advisory_against_a_running_version(project):
-    def query_batch(keys):
-        published = {("PyPI", "pyyaml", "5.3"): [{"id": "GHSA-8q59-q68h-6hv4"}, {"id": "GHSA-new0-0000-0000"}]}
-        return [published.get(k, OSV.get(k, [])) for k in keys]
+    published = {**OSV, ("PyPI", "pyyaml", "5.3"): [{"id": "GHSA-8q59-q68h-6hv4"}, {"id": "GHSA-new0-0000-0000"}]}
 
     with RunRepository() as repo:
-        raised = recheck(repo, project_id=project, query_batch=query_batch)
+        raised = recheck(repo, project_id=project, query_batch=lambda keys: [published.get(k, []) for k in keys],
+                         query_one=lambda *key: published[key])
         cached = repo.osv_lookup_map()[("PyPI", "pyyaml", "5.3")].vulns
     new = [r for r in raised if r["kind"] == "new_advisory"]
     assert [(r["package"], r["advisory"]) for r in new] == [("pyyaml", "GHSA-new0-0000-0000")]
     assert {"id": "GHSA-new0-0000-0000"} in cached
+
+
+# What OSV has for pyyaml 5.3: the same flaw as a GHSA and a PYSEC record.
+PYYAML_RECORDS = [
+    {"id": "GHSA-8q59-q68h-6hv4", "modified": "2026-02-04T03:33:10Z", "summary": "Improper Input Validation in PyYAML",
+     "aliases": ["CVE-2020-14343", "PYSEC-2021-142"],
+     "affected": [{"package": {"ecosystem": "PyPI", "name": "pyyaml"},
+                   "ecosystem_specific": {"imports": [{"path": "yaml", "symbols": ["full_load"]}]}}]},
+    {"id": "PYSEC-2021-142", "modified": "2023-11-08T04:02:26Z", "aliases": ["CVE-2020-14343", "GHSA-8q59-q68h-6hv4"]},
+]
+
+
+def _batch_like_osv(keys):
+    """querybatch answers with the id and modified date only."""
+    return [[{"id": v["id"], "modified": v["modified"]} for v in PYYAML_RECORDS] if k[1] == "pyyaml" else []
+            for k in keys]
+
+
+def test_recheck_keeps_the_advisory_details_the_watchlist_needs(project):
+    with RunRepository() as repo:
+        repo.upsert_osv_lookup(ecosystem="PyPI", package="pyyaml", version="5.3", vulns=PYYAML_RECORDS)
+        recheck(repo, project_id=project, query_batch=_batch_like_osv, query_one=lambda *key: PYYAML_RECORDS)
+        cached = repo.osv_lookup_map()[("PyPI", "pyyaml", "5.3")].vulns
+        watchlist, _notes = build_watchlist(repo, project)
+    assert cached == PYYAML_RECORDS
+    assert ["yaml.full_load"] in [e["symbols"] for e in watchlist["entries"] if e["package"] == "pyyaml"]
+
+
+def test_recheck_does_not_report_another_id_of_a_known_advisory_as_new(project):
+    # The scan found GHSA-8q59-q68h-6hv4; PYSEC-2021-142 is the same flaw.
+    with RunRepository() as repo:
+        raised = recheck(repo, project_id=project, query_batch=_batch_like_osv, query_one=lambda *key: PYYAML_RECORDS)
+    assert [r for r in raised if r["package"] == "pyyaml"] == []
+
+
+def test_recheck_keeps_the_cache_when_the_details_cannot_be_fetched(project):
+    def offline(*key):
+        raise OsvError("Could not reach OSV.dev")
+
+    with RunRepository() as repo:
+        before = repo.osv_lookup_map()
+        with pytest.raises(OsvError):
+            recheck(repo, project_id=project, query_batch=_batch_like_osv, query_one=offline)
+        assert repo.osv_lookup_map() == before
 
 
 def test_recheck_without_runtime_data_makes_no_request(tmp_path, monkeypatch):

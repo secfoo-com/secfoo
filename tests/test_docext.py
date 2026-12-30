@@ -142,6 +142,24 @@ def test_extract_text_keeps_blank_docx_table_cells(tmp_path):
     assert extract_text(path) == _CONTROLS_TEXT
 
 
+def test_extract_text_reads_docx_tables_inside_table_cells(tmp_path):
+    import docx
+
+    path = tmp_path / "vendor.docx"
+    document = docx.Document()
+    layout = document.add_table(rows=3, cols=2)
+    layout.cell(0, 0).text = "Access control"
+    # Merged over both columns and two rows: still one cell with one table in it.
+    answers = layout.cell(1, 0).merge(layout.cell(2, 1))
+    controls = answers.add_table(rows=1, cols=2)
+    controls.cell(0, 0).text = "MFA enforced"
+    controls.cell(0, 1).text = "No"
+    controls.cell(0, 1).add_table(rows=1, cols=1).cell(0, 0).text = "Planned for Q3"
+    document.save(str(path))
+
+    assert extract_text(path) == "Access control | \nMFA enforced | No\nPlanned for Q3"
+
+
 def test_extract_text_keeps_blank_pptx_table_cells(tmp_path):
     from pptx import Presentation
     from pptx.util import Inches
