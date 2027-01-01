@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import platform
@@ -50,6 +51,13 @@ from secfoo.report.gitlab import REPORT_TYPES as GITLAB_REPORT_TYPES
 from secfoo.report.gitlab import findings_to_gitlab
 from secfoo.report.jsonl import findings_to_jsonl
 from secfoo.report.sarif import findings_to_sarif
+from secfoo.rules import (
+    DEFAULT_MAX_BYTES,
+    MIN_MAX_BYTES,
+    TARGETS,
+    apply_changes,
+    plan_rules,
+)
 from secfoo.runner import _project_display_name, already_scanned_skills, execute_runs
 from secfoo.settings import (
     CONFIG_PATH,
@@ -95,6 +103,8 @@ app.add_typer(miss_app, name="miss")
 app.add_typer(accept_app, name="accept")
 profile_app = typer.Typer(name="profile", help="Build one file with the security context Secfoo has for a project.")
 app.add_typer(profile_app, name="profile")
+rules_app = typer.Typer(name="rules", help="Write the security profile into coding agents' instruction files.")
+app.add_typer(rules_app, name="rules")
 app.add_typer(cloud_app, name="cloud")
 app.add_typer(vendor_app, name="vendor")
 skills_app = typer.Typer(name="skills", help="List, create, validate and preview skills, including your own.")
@@ -1996,6 +2006,61 @@ def profile_status(
         if status.fix:
             console.print(escape(status.fix))
     if status.state == "stale":
+        raise typer.Exit(code=EXIT_GATE_FAILED)
+
+
+@rules_app.callback()
+def rules_main() -> None:
+    """Keeps `generate` a subcommand: typer folds a lone command into its group."""
+
+
+@rules_app.command(name="generate")
+def rules_generate(
+    project: Annotated[str | None, typer.Option("--project", "-p", help="Local directory. Defaults to the current directory.")] = None,
+    target: Annotated[list[str] | None, typer.Option(
+        "--target", "-t", help=f"Agent format, repeatable: {', '.join(TARGETS)}. Defaults to all.",
+    )] = None,
+    max_bytes: Annotated[int, typer.Option(
+        "--max-bytes", min=MIN_MAX_BYTES, help="Size limit of the block in each file. The least important rules are left out first.",
+    )] = DEFAULT_MAX_BYTES,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Print the changes as a diff and write nothing.")] = False,
+    check: Annotated[bool, typer.Option("--check", help="Write nothing; exit 2 if a file is out of date with the profile.")] = False,
+) -> None:
+    """Write security rules for coding agents from .secfoo/security-profile.json.
+
+    Only the block between the secfoo:begin and secfoo:end markers changes.
+    The rules name open threats and where weaknesses were found, so think
+    before committing them to a public repository.
+    """
+    unknown = sorted(set(target or ()) - set(TARGETS))
+    if unknown:
+        raise typer.BadParameter(f"unknown target {', '.join(unknown)}; choose from {', '.join(TARGETS)}")
+    try:
+        root = resolve_target(project).path
+        if root is None:
+            raise ProfileError("rules are written into a local checkout, not a repository URL")
+        changes = plan_rules(root, targets=target or TARGETS, max_bytes=max_bytes)
+        if not (dry_run or check):
+            apply_changes(changes)
+    except (ProfileError, TargetResolutionError) as exc:
+        err_console.print(f"[red]Error:[/] {escape(str(exc))}")
+        raise typer.Exit(code=1) from None
+    for change in changes:
+        name = change.path.relative_to(root).as_posix()
+        if dry_run:
+            lines = difflib.unified_diff(
+                (change.old or "").splitlines(), (change.new or "").splitlines(),
+                f"a/{name}" if change.old is not None else "/dev/null",
+                f"b/{name}" if change.new is not None else "/dev/null", lineterm="",
+            )
+            typer.echo("\n".join(lines))
+        else:
+            verb = "Out of date:" if check else "Removed" if change.new is None else "Wrote"
+            console.print(f"{verb} {escape(name)}")
+    if not changes:
+        err_console.print("Nothing to change: the instruction files match the profile. `secfoo profile build` says what it is missing.")
+    if check and changes:
+        err_console.print("Run `secfoo rules generate` and commit the result.")
         raise typer.Exit(code=EXIT_GATE_FAILED)
 
 

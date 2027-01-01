@@ -70,6 +70,12 @@ Most tools start once the code exists. secfoo starts at the design:
 - **Checks while the agent codes.** Turn on a hook and your coding agent
   can't commit a secret or push High-severity code without being told why.
   See [Checks inside your coding agent](#checks-inside-your-coding-agent).
+- **Secure-by-design rules for your agent.** `secfoo profile build`, then
+  `secfoo rules generate`, writes this project's open threats and recurring
+  weaknesses into `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and the Copilot and
+  Cursor rules. Each rule names its source, and your own text in those files
+  stays as it is. See
+  [Security rules for coding agents](https://github.com/secfoo-com/secfoo/blob/main/docs/REFERENCE.md#security-rules-for-coding-agents).
 - **Same standard every run.** Each activity is a fixed method with a fixed
   report contract, so the review doesn't depend on who ran it or which agent
   did the work.

@@ -488,6 +488,66 @@ machine, such as a teammate's or a CI runner, `build` won't replace the
 profile, because the new one would lose what came from them. It also won't replace another project's
 profile or one it can't read. `--force` overrides all three.
 
+### Security rules for coding agents
+
+`secfoo rules generate` writes the security profile into the instruction
+files coding agents read, so an agent starts with this project's threats and
+recurring weaknesses. It reads only `.secfoo/security-profile.json` and
+`.secfoo/components.toml`, so it also works without the local store.
+
+```bash
+secfoo profile build                        # first: the rules come from this file
+secfoo rules generate --dry-run             # the changes as a diff
+secfoo rules generate                       # every format below
+secfoo rules generate -t claude -t cursor   # only these
+secfoo rules generate --check               # exit 2 if a file is out of date, for CI and pre-commit
+```
+
+| Target | Whole project | One component |
+|---|---|---|
+| `agents` | `AGENTS.md` | `<folder>/AGENTS.md` |
+| `claude` | `CLAUDE.md` | `<folder>/CLAUDE.md` |
+| `gemini` | `GEMINI.md` | `<folder>/GEMINI.md` |
+| `copilot` | `.github/copilot-instructions.md` | `.github/instructions/secfoo-<name>.instructions.md` |
+| `cursor` | `.cursor/rules/secfoo.mdc` | `.cursor/rules/secfoo-<name>.mdc` |
+
+- **Your text stays.** Only the block between `<!-- secfoo:begin -->` and
+  `<!-- secfoo:end -->` changes. The `secfoo*` Copilot and Cursor files are
+  generated, so their front matter is rewritten too. A `CLAUDE.md` or
+  `GEMINI.md` that links to `AGENTS.md`, or has an `@AGENTS.md` line, gets no
+  second copy.
+- **Every rule names its source:** a threat id, a CWE with its finding
+  counts, or an exception or acceptance id.
+- **What a rule says to do is Secfoo's own text,** chosen by STRIDE category
+  or CWE. From reports it takes only a short quoted title, and leaves that
+  out if it reads like an instruction to an agent. That check is pattern
+  matching, so read the diff before you commit it.
+- **Each block has a size limit,** 4,000 bytes unless you pass `--max-bytes`.
+  Rules go in by priority: open threats at an entry point, then weaknesses
+  and secrets, then other threats, then accepted risks. The block says how
+  many were left out.
+- **The rules name open threats and where weaknesses were found.** Think
+  about that before committing them to a public repository.
+
+`--check` compares the files with the saved profile. `secfoo profile status`
+says whether the profile itself is stale. Committing new rules changes the
+committed code, so rebuild the profile after that commit; the rules stay the
+same.
+
+To keep a component's rules next to its code, say where it lives in
+`.secfoo/components.toml`:
+
+```toml
+[components.public-api]
+paths = ["api/public"]        # folders, not globs
+routes = ["/api/public"]      # prefixes of the routes in the threat model
+```
+
+A threat is scoped when every entry point on its trust boundary has a route
+in a component. A CWE is scoped when the profile lists all of its findings
+and they are all under a component's folders. Everything else stays in the
+whole-project file.
+
 ### Runtime evidence
 
 Runtime evidence records what a running app actually did with a vulnerable
