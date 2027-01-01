@@ -16,3 +16,7 @@ Secfoo exposes one local-first stdio MCP server (`secfoo mcp serve`) and generat
 | MCP Registry | `server.json` | Registry metadata |
 
 All plugins work locally with zero keys. Setting `SECFOO_CLOUD_API_KEY` (or `secfoo cloud login` with an `sfc_ingest_*` key) adds optional portal sync.
+
+## Secure-by-design rules
+
+The plugins give an agent Secfoo's skills and tools. `secfoo rules generate` gives it what Secfoo already knows about the project, in the instruction files the agent reads at the start of a task: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, Copilot instructions and Cursor rules. It works with or without a plugin. See [Security rules for coding agents](REFERENCE.md#security-rules-for-coding-agents).
