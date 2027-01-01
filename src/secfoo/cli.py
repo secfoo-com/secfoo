@@ -3270,6 +3270,22 @@ try:
     _secfoo_sensor.start_from_env()
 except Exception:  # never break the app's interpreter start-up
     pass
+# Chain to any downstream sitecustomize.py later on sys.path.
+try:
+    import importlib.machinery as _im_mach
+    import importlib.util as _im_util
+    import os as _os
+    import sys as _sys
+
+    _here = _os.path.normcase(_os.path.realpath(_os.path.dirname(__file__)))
+    _rest = [p for p in _sys.path if _os.path.normcase(_os.path.realpath(p or ".")) != _here]
+    _spec = _im_mach.PathFinder.find_spec("sitecustomize", _rest)
+    if _spec is not None and _spec.loader is not None and hasattr(_spec.loader, "exec_module"):
+        _mod = _im_util.module_from_spec(_spec)
+        _sys.modules["sitecustomize"] = _mod
+        _spec.loader.exec_module(_mod)
+except Exception:
+    pass
 """
 
 

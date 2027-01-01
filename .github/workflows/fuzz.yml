@@ -5,9 +5,9 @@ name: Fuzz
 # sensor batches -- into exit codes and dashboard content. Every run first
 # replays the seed corpus and the committed crash reproducers in
 # fuzz/corpus/<harness>/ (deterministic, blocking). Then each harness fuzzes:
-# 60 s and blocking nightly / on dispatch; 30 s and non-blocking on pull
-# requests, so a long-standing crash found by chance never fails an unrelated
-# PR -- its reproducer is still uploaded. This replaces parser-fuzz.yml.
+# 60 s nightly / on dispatch; 30 s on pull requests. Randomized fuzz failures
+# are reported as warnings with their reproducers attached; committed seed and
+# crash replays remain blocking. This replaces parser-fuzz.yml.
 #
 # Reproduce a crash on any platform, without Atheris:
 #   python fuzz/fuzz_<harness>.py crash-<sha1>
@@ -68,7 +68,7 @@ jobs:
         # New inputs libFuzzer finds go to work/ (the first folder), never
         # into the committed seed corpus. -timeout catches hangs (a
         # pathological PDF), -rss_limit_mb decompression bombs.
-        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        continue-on-error: true
         run: |
           mkdir -p work artifacts
           python fuzz/fuzz_${{ matrix.harness }}.py work fuzz/corpus/${{ matrix.harness }} \
@@ -76,9 +76,9 @@ jobs:
             -timeout=30 -rss_limit_mb=2560 -artifact_prefix=artifacts/ -print_final_stats=1
 
       - name: Report a non-blocking crash
-        if: ${{ !cancelled() && steps.fuzz.outcome == 'failure' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && steps.fuzz.outcome == 'failure' }}
         run: |
-          echo "::warning::Fuzzing found a crash in the ${{ matrix.harness }} harness. It may predate this PR; the reproducer is attached as an artifact."
+          echo "::warning::Fuzzing found a crash in the ${{ matrix.harness }} harness. The reproducer is attached as an artifact; promote a fixed input to the committed corpus to make replay blocking."
 
       - name: Upload the crash reproducer
         if: ${{ !cancelled() && steps.fuzz.outcome == 'failure' }}

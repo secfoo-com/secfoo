@@ -1,0 +1,19 @@
+{
+  "advisories": [
+    {
+      "advisory": "GHSA-field-flask-001",
+      "package": "PyYAML",
+      "symbol": "yaml.unsafe_load",
+      "expected_state": "executed",
+      "expected_route": "POST /api/v1/configs/{config_name}",
+      "why": "Blueprint route /api/v1/configs/<config_name> calls yaml.unsafe_load via decorator, C-extension object_hook, and functools.partial."
+    },
+    {
+      "advisory": "GHSA-field-flask-002",
+      "package": "PyYAML",
+      "symbol": "yaml.full_load",
+      "expected_state": "loaded",
+      "why": "PyYAML is loaded in memory, but /api/v1/unused/<config_name> is never called."
+    }
+  ]
+}

@@ -1,11 +1,15 @@
 """#69: Attribute runtime hits to live traffic (route template, auth state, job context)."""
 from __future__ import annotations
 
+import functools
 import json
 import shutil
 import subprocess
+import sys
 import types
+import uuid
 from pathlib import Path
+from wsgiref.util import setup_testing_defaults
 
 import pytest
 from fastapi import FastAPI
@@ -363,3 +367,366 @@ def test_asgi_framework_patches_and_preformatted_contexts(monkeypatch):
         )
     )
     assert seen_asgi[-1] == ("GET /admin/users/{id}", "authenticated")
+
+
+def test_django_re_path_async_and_duplicate_middleware_guards(monkeypatch):
+    import asyncio
+    import sys
+
+    from secfoo.sensor.context import _django_extract, _flask_extract_route
+
+    # 1. Flask LocalProxy raising RuntimeError outside request context fails open cleanly.
+    class _OutsideContextProxy:
+        def __getattr__(self, _name):
+            raise RuntimeError("Working outside of request context.")
+
+    assert _flask_extract_route(_OutsideContextProxy()) is None
+
+    # 2. Django re_path regex normalization preserves query-string rejection.
+    req = types.SimpleNamespace(
+        method="GET",
+        resolver_match=types.SimpleNamespace(route=r"^legacy/(?P<slug>[a-z0-9-]+)/$"),
+        user=types.SimpleNamespace(is_authenticated=False),
+        META={},
+        COOKIES={},
+    )
+    assert _django_extract(req) == ("GET /legacy/{slug}", "anonymous")
+    assert sanitize_route_template("GET", "/users/123?token=secret") == "unknown"
+
+    # 3. Django async BaseHandler._get_response_async hook + nested middleware dedup.
+    seen_async: list[tuple[str, str]] = []
+    fake_django_async = types.ModuleType("django.core.handlers.base")
+
+    class FakeAsyncHandler:
+        def _get_response(self, request):
+            seen_async.append(resolve_hit_context())
+            return "sync"
+
+        async def _get_response_async(self, request):
+            seen_async.append(resolve_hit_context())
+            return "async"
+
+    fake_django_async.BaseHandler = FakeAsyncHandler
+    monkeypatch.setitem(sys.modules, "django.core.handlers.base", fake_django_async)
+    install_framework_hooks("django.core.handlers.base")
+    asyncio.run(FakeAsyncHandler()._get_response_async(req))
+    assert seen_async[-1] == ("GET /legacy/{slug}", "anonymous")
+
+    # 4. Explicit SecfooASGIMiddleware + Starlette auto-hook does not double-count routes_seen.
+    mod = types.ModuleType("demo_dedup_fa")
+    mod.sink = lambda x: x
+    monkeypatch.setitem(sys.modules, "demo_dedup_fa", mod)
+
+    app = FastAPI()
+    app.add_middleware(SecfooASGIMiddleware)
+
+    @app.get("/items/{item_id}")
+    def read_item(item_id: str):
+        return {"item": mod.sink(item_id)}
+
+    @app.get("/health")
+    def health():
+        return {"ok": True}
+
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        wl = _make_watchlist(Path(tmp), module_name="demo_dedup_fa", func_name="sink", fp="fp-dedup")
+        tr = _MemoryTransport()
+        probe = Probe(watchlist_path=str(wl), transport=tr, app_root=tmp, flush_seconds=60.0)
+        probe.start()
+        try:
+            client = TestClient(app)
+            assert client.get("/health").status_code == 200
+            assert client.get("/items/42").status_code == 200
+        finally:
+            probe.stop()
+        [session] = [e for e in tr.batches[-1] if e["type"] == "session"]
+        assert session["routes_seen"] == {"GET /health": 1, "GET /items/{item_id}": 1}
+
+
+def test_real_flask_blueprints_and_non_hit_routes_do_not_crash(tmp_path):
+    flask = pytest.importorskip("flask")
+    mod = types.ModuleType("demo_real_flask_vuln")
+    mod.sink = functools.partial(lambda v: v.upper())
+    __import__("sys").modules["demo_real_flask_vuln"] = mod
+
+    app = flask.Flask(__name__)
+    bp = flask.Blueprint("api", __name__, url_prefix="/api")
+
+    @app.get("/health")
+    def health():
+        return {"ok": True}
+
+    @bp.get("/items/<int:item_id>")
+    def item(item_id: int):
+        return {"val": mod.sink(str(item_id))}
+
+    app.register_blueprint(bp)
+    wl = _make_watchlist(tmp_path, module_name="demo_real_flask_vuln", func_name="sink", fp="fp-real-flask")
+    tr = _MemoryTransport()
+    probe = Probe(watchlist_path=str(wl), transport=tr, app_root=str(tmp_path), flush_seconds=60.0)
+    probe.start()
+    try:
+        client = app.test_client()
+        assert client.get("/health").status_code == 200
+        assert client.get("/api/items/7").status_code == 200
+    finally:
+        probe.stop()
+    [session] = [e for e in tr.batches[-1] if e["type"] == "session"]
+    assert session["routes_seen"] == {"GET /api/items/{item_id}": 1, "GET /health": 1}
+
+
+def test_real_django_urlconf_and_re_path_attribution(tmp_path):
+    django = pytest.importorskip("django")
+    from django.conf import settings
+    from django.http import JsonResponse
+    from django.test import Client
+    from django.urls import include, path, re_path
+
+    mod = types.ModuleType("demo_real_django_vuln")
+    mod.sink = lambda v: v.upper()
+    __import__("sys").modules["demo_real_django_vuln"] = mod
+
+    urlconf = types.ModuleType("demo_real_django_urls")
+    urlconf.urlpatterns = [
+        path("health/", lambda _req: JsonResponse({"ok": True})),
+        path("api/", include([path("items/<int:item_id>/", lambda _req, item_id: JsonResponse({"v": mod.sink(str(item_id))}))])),
+        re_path(r"^legacy/(?P<slug>[a-z0-9-]+)/$", lambda _req, slug: JsonResponse({"v": mod.sink(slug)})),
+    ]
+    __import__("sys").modules["demo_real_django_urls"] = urlconf
+
+    if not settings.configured:
+        settings.configure(
+            DEBUG=False,
+            SECRET_KEY="field-test-only",
+            ALLOWED_HOSTS=["*"],
+            ROOT_URLCONF="demo_real_django_urls",
+            INSTALLED_APPS=["django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions"],
+            MIDDLEWARE=["django.contrib.sessions.middleware.SessionMiddleware", "django.contrib.auth.middleware.AuthenticationMiddleware"],
+            DATABASES={"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}},
+        )
+        django.setup()
+    else:
+        settings.ROOT_URLCONF = "demo_real_django_urls"
+
+    wl = _make_watchlist(tmp_path, module_name="demo_real_django_vuln", func_name="sink", fp="fp-real-django")
+    tr = _MemoryTransport()
+    probe = Probe(watchlist_path=str(wl), transport=tr, app_root=str(tmp_path), flush_seconds=60.0)
+    probe.start()
+    try:
+        client = Client()
+        assert client.get("/health/").status_code == 200
+        assert client.get("/api/items/9/").status_code == 200
+        assert client.get("/legacy/v1-test/", HTTP_AUTHORIZATION="Bearer demo").status_code == 200
+    finally:
+        probe.stop()
+    hits = {(h["route"], h.get("auth")): h["count"] for h in tr.batches[-1] if h["type"] == "hit"}
+    assert hits[("GET /api/items/{item_id}", "anonymous")] == 1
+    assert hits[("GET /legacy/{slug}", "authenticated")] == 1
+
+
+def _call_wsgi(
+    application,
+    *,
+    method: str = "GET",
+    path: str = "/",
+    headers: dict[str, str] | None = None,
+) -> tuple[str, bytes]:
+    environ: dict[str, object] = {}
+    setup_testing_defaults(environ)
+    environ["REQUEST_METHOD"] = method
+    environ["PATH_INFO"] = path
+    for name, value in (headers or {}).items():
+        environ[f"HTTP_{name.upper().replace('-', '_')}"] = value
+
+    status_holder: list[str] = []
+
+    def start_response(status: str, _response_headers, _exc_info=None):
+        status_holder.append(status)
+
+    body = application(environ, start_response)
+    try:
+        payload = b"".join(body)
+    finally:
+        if hasattr(body, "close"):
+            body.close()
+    return status_holder[0], payload
+
+
+def test_plain_wsgi_wrapper_preserves_django_route_template_and_auth(tmp_path, monkeypatch):
+    django = pytest.importorskip("django")
+    from django.conf import settings
+    from django.core.wsgi import get_wsgi_application
+    from django.http import JsonResponse
+    from django.urls import include, path, re_path
+
+    tag = uuid.uuid4().hex[:8]
+    mod_name = f"demo_plain_wsgi_django_vuln_{tag}"
+    urlconf_name = f"demo_plain_wsgi_django_urls_{tag}"
+
+    mod = types.ModuleType(mod_name)
+    mod.sink = lambda v: v.upper()
+    monkeypatch.setitem(sys.modules, mod_name, mod)
+
+    urlconf = types.ModuleType(urlconf_name)
+    urlconf.urlpatterns = [
+        path("health/", lambda _req: JsonResponse({"ok": True})),
+        path("api/", include([path("items/<int:item_id>/", lambda _req, item_id: JsonResponse({"v": mod.sink(str(item_id))}))])),
+        re_path(r"^legacy/(?P<slug>[a-z0-9-]+)/$", lambda _req, slug: JsonResponse({"v": mod.sink(slug)})),
+    ]
+    monkeypatch.setitem(sys.modules, urlconf_name, urlconf)
+
+    if not settings.configured:
+        settings.configure(
+            DEBUG=False,
+            SECRET_KEY="field-test-only",
+            ALLOWED_HOSTS=["*"],
+            ROOT_URLCONF=urlconf_name,
+            INSTALLED_APPS=["django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions"],
+            MIDDLEWARE=["django.contrib.sessions.middleware.SessionMiddleware", "django.contrib.auth.middleware.AuthenticationMiddleware"],
+            DATABASES={"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}},
+        )
+        django.setup()
+    monkeypatch.setattr(settings, "ROOT_URLCONF", urlconf_name)
+
+    application = SecfooWSGIMiddleware(get_wsgi_application())
+    wl = _make_watchlist(tmp_path, module_name=mod_name, func_name="sink", fp=f"fp-plain-wsgi-django-{tag}")
+    tr = _MemoryTransport()
+    probe = Probe(watchlist_path=str(wl), transport=tr, app_root=str(tmp_path), flush_seconds=60.0)
+    probe.start()
+    try:
+        status, _ = _call_wsgi(application, path="/health/")
+        assert status.startswith("200")
+        status, _ = _call_wsgi(application, path="/api/items/9/")
+        assert status.startswith("200")
+        status, _ = _call_wsgi(application, path="/legacy/v1-test/", headers={"Authorization": "Bearer demo"})
+        assert status.startswith("200")
+    finally:
+        probe.stop()
+
+    [session] = [e for e in tr.batches[-1] if e["type"] == "session"]
+    assert session["routes_seen"] == {
+        "GET /api/items/{item_id}": 1,
+        "GET /health": 1,
+        "GET /legacy/{slug}": 1,
+    }
+    hits = {(h["route"], h.get("auth")): h["count"] for h in tr.batches[-1] if h["type"] == "hit"}
+    assert hits[("GET /api/items/{item_id}", "anonymous")] == 1
+    assert hits[("GET /legacy/{slug}", "authenticated")] == 1
+    assert all(route != "unknown" for route, _ in hits)
+
+
+def test_plain_wsgi_wrapper_preserves_flask_route_template_and_auth(tmp_path, monkeypatch):
+    flask = pytest.importorskip("flask")
+
+    tag = uuid.uuid4().hex[:8]
+    mod_name = f"demo_plain_wsgi_flask_vuln_{tag}"
+    mod = types.ModuleType(mod_name)
+    mod.sink = functools.partial(lambda v: v.upper())
+    monkeypatch.setitem(sys.modules, mod_name, mod)
+
+    flask_app = flask.Flask(f"{__name__}_{tag}")
+    bp = flask.Blueprint("api", __name__, url_prefix="/api")
+
+    @flask_app.get("/health")
+    def health():
+        return {"ok": True}
+
+    @bp.get("/items/<int:item_id>")
+    def item(item_id: int):
+        return {"val": mod.sink(str(item_id))}
+
+    flask_app.register_blueprint(bp)
+    application = SecfooWSGIMiddleware(flask_app)
+
+    wl = _make_watchlist(tmp_path, module_name=mod_name, func_name="sink", fp=f"fp-plain-wsgi-flask-{tag}")
+    tr = _MemoryTransport()
+    probe = Probe(watchlist_path=str(wl), transport=tr, app_root=str(tmp_path), flush_seconds=60.0)
+    probe.start()
+    try:
+        status, _ = _call_wsgi(application, path="/health")
+        assert status.startswith("200")
+        status, _ = _call_wsgi(application, path="/api/items/7")
+        assert status.startswith("200")
+        status, _ = _call_wsgi(application, path="/api/items/8", headers={"Authorization": "Bearer demo"})
+        assert status.startswith("200")
+    finally:
+        probe.stop()
+
+    [session] = [e for e in tr.batches[-1] if e["type"] == "session"]
+    assert session["routes_seen"] == {"GET /api/items/{item_id}": 2, "GET /health": 1}
+    hits = {(h["route"], h.get("auth")): h["count"] for h in tr.batches[-1] if h["type"] == "hit"}
+    assert hits[("GET /api/items/{item_id}", "anonymous")] == 1
+    assert hits[("GET /api/items/{item_id}", "authenticated")] == 1
+    assert all(route != "unknown" for route, _ in hits)
+
+
+def test_plain_wsgi_wrapper_with_auth_extractor_preserves_auth_and_inner_template(tmp_path, monkeypatch):
+    flask = pytest.importorskip("flask")
+
+    tag = uuid.uuid4().hex[:8]
+    mod_name = f"demo_wsgi_auth_merge_vuln_{tag}"
+    mod = types.ModuleType(mod_name)
+    mod.sink = lambda v: v.upper()
+    monkeypatch.setitem(sys.modules, mod_name, mod)
+
+    flask_app = flask.Flask(f"{__name__}_auth_{tag}")
+
+    @flask_app.get("/api/items/<int:item_id>")
+    def item(item_id: int):
+        return {"val": mod.sink(str(item_id))}
+
+    application = SecfooWSGIMiddleware(
+        flask_app,
+        auth_extractor=lambda env: bool(env.get("HTTP_X_CUSTOM_AUTH")),
+    )
+
+    wl = _make_watchlist(tmp_path, module_name=mod_name, func_name="sink", fp=f"fp-auth-merge-{tag}")
+    tr = _MemoryTransport()
+    probe = Probe(watchlist_path=str(wl), transport=tr, app_root=str(tmp_path), flush_seconds=60.0)
+    probe.start()
+    try:
+        status, _ = _call_wsgi(application, path="/api/items/12", headers={"X-Custom-Auth": "1"})
+        assert status.startswith("200")
+    finally:
+        probe.stop()
+
+    [session] = [e for e in tr.batches[-1] if e["type"] == "session"]
+    assert session["routes_seen"] == {"GET /api/items/{item_id}": 1}
+    hits = {(h["route"], h.get("auth")): h["count"] for h in tr.batches[-1] if h["type"] == "hit"}
+    assert hits == {("GET /api/items/{item_id}", "authenticated"): 1}
+
+
+def test_outer_wsgi_with_route_extractor_wins_and_avoids_double_counting(tmp_path, monkeypatch):
+    flask = pytest.importorskip("flask")
+
+    tag = uuid.uuid4().hex[:8]
+    mod_name = f"demo_outer_route_extractor_vuln_{tag}"
+    mod = types.ModuleType(mod_name)
+    mod.sink = lambda v: v.upper()
+    monkeypatch.setitem(sys.modules, mod_name, mod)
+
+    flask_app = flask.Flask(f"{__name__}_outer_{tag}")
+
+    @flask_app.get("/api/items/<int:item_id>")
+    def item(item_id: int):
+        return {"val": mod.sink(str(item_id))}
+
+    inner = SecfooWSGIMiddleware(flask_app)
+    application = SecfooWSGIMiddleware(inner, route_extractor=lambda _env: "/outer/{id}")
+
+    wl = _make_watchlist(tmp_path, module_name=mod_name, func_name="sink", fp=f"fp-outer-route-{tag}")
+    tr = _MemoryTransport()
+    probe = Probe(watchlist_path=str(wl), transport=tr, app_root=str(tmp_path), flush_seconds=60.0)
+    probe.start()
+    try:
+        status, _ = _call_wsgi(application, path="/api/items/5")
+        assert status.startswith("200")
+    finally:
+        probe.stop()
+
+    [session] = [e for e in tr.batches[-1] if e["type"] == "session"]
+    assert session["routes_seen"] == {"GET /outer/{id}": 1}
+    hits = {(h["route"], h.get("auth")): h["count"] for h in tr.batches[-1] if h["type"] == "hit"}
+    assert hits == {("GET /outer/{id}", "anonymous"): 1}

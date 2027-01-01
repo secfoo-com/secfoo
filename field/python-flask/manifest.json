@@ -1,0 +1,9 @@
+{
+  "name": "python-flask",
+  "runtime": "python",
+  "health_path": "/health",
+  "watchlist": "watchlist.json",
+  "test_command": ["{python}", "-m", "pytest", "test_app.py", "-q"],
+  "serve_command": ["{python}", "app.py", "--port", "{port}"],
+  "traffic_command": ["{python}", "traffic.py", "--port", "{port}"]
+}

@@ -9,6 +9,7 @@ releases every hook -- including after the probe disabled itself.
 from __future__ import annotations
 
 import atexit
+import functools
 import importlib
 import json
 import os
@@ -475,6 +476,17 @@ def test_resolve_finds_functions_methods_and_unwraps_decorators(modules):
     assert _resolve(f"{vuln}.Codec.build") is mod.Codec.build.__func__.__code__
     # functools.wraps: the watched code is the original function, not the wrapper.
     assert _resolve(f"{vuln}.decorated") is mod.decorated.__wrapped__.__code__
+
+    # functools.partial and callable instance objects also resolve to their underlying code.
+    mod.partial_fn = functools.partial(mod.parse)
+    assert _resolve(f"{vuln}.partial_fn") is mod.parse.__code__
+
+    class _Callable:
+        def __call__(self, text):
+            return text
+
+    mod.callable_obj = _Callable()
+    assert _resolve(f"{vuln}.callable_obj") is _Callable.__call__.__code__
 
 
 def test_resolve_returns_none_for_what_it_cannot_find(modules):
@@ -966,6 +978,91 @@ def test_loads_report_imported_distributions_and_skip_broken_metadata(make_probe
     assert probe._loads() == []
 
 
+def test_discover_distributions_handles_pep517_and_editable_installs(tmp_path, monkeypatch):
+    pkg_dir = tmp_path / "src" / "demo_edit_pkg"
+    pkg_dir.mkdir(parents=True)
+    (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+    pth_file = tmp_path / "_editable_demo.pth"
+    pth_file.write_text(str(tmp_path / "src") + "\n", encoding="utf-8")
+
+    class _FileEntry:
+        def __init__(self, rel: str, full: Path | None = None):
+            self.parts = tuple(Path(rel).parts)
+            self.name = Path(rel).name
+            self.suffix = Path(rel).suffix
+            self.stem = Path(rel).stem
+            self._full = full
+
+    class _FakeDist:
+        def __init__(self, name, *, top_level=None, files=(), direct_url=None):
+            self.metadata = {"Name": name}
+            self._top = top_level
+            self.files = files
+            self._du = direct_url
+
+        def read_text(self, filename):
+            if filename == "top_level.txt":
+                return self._top
+            if filename == "direct_url.json":
+                return self._du
+            return None
+
+        def locate_file(self, entry):
+            return entry._full
+
+    fake_dists = [
+        _FakeDist("pep517-wheel", files=[_FileEntry("pep517_mod/__init__.py"), _FileEntry("pep517_wheel-1.0.dist-info/RECORD")]),
+        _FakeDist("demo-edit-pkg", files=[_FileEntry("_editable_demo.pth", pth_file)],
+                  direct_url=json.dumps({"url": (tmp_path).as_uri(), "dir_info": {"editable": True}})),
+    ]
+    monkeypatch.setattr("importlib.metadata.distributions", lambda: fake_dists)
+    found = probe_mod._discover_distributions()
+    assert found["pep517_mod"] == ["pep517-wheel"]
+    assert found["demo_edit_pkg"] == ["demo-edit-pkg"]
+
+
+@pytest.mark.skipif(not hasattr(sys, "monitoring"), reason="sys.monitoring is 3.12+")
+def test_monitoring_late_resolve_restarts_previously_disabled_code(modules, make_probe, tmp_path):
+    vuln, _ = modules()
+    mod = importlib.import_module(vuln)
+    wl = _write_watchlist(tmp_path / "late.json", [])
+    transport = RecordingTransport()
+    probe = Probe(watchlist_path=str(wl), transport=transport, app_root=str(tmp_path), flush_seconds=60, backend="monitoring")
+    probe.start()
+    try:
+        mod.parse("before")
+        probe._pending_symbols[f"{vuln}.parse"] = ["fp-late"]
+        probe._resolve_pending()
+        mod.parse("after")
+    finally:
+        probe.stop()
+    hits = _hits(transport.batches[-1])
+    assert any(h["symbol"] == f"{vuln}.parse" and h["count"] == 1 for h in hits)
+
+
+def test_is_app_code_enforces_directory_boundary(tmp_path):
+    app_dir = tmp_path / "app"
+    sibling_dir = tmp_path / "app_other"
+    app_dir.mkdir()
+    sibling_dir.mkdir()
+    probe = Probe(watchlist_path=None, transport=RecordingTransport(), app_root=str(app_dir))
+    assert probe._is_app_code(str(app_dir / "views.py"))
+    assert not probe._is_app_code(str(sibling_dir / "views.py"))
+
+
+def test_socket_transport_reopen_closes_inherited_conn_without_shutdown():
+    import types
+
+    sock_transport = transport_mod.SocketTransport("tcp://127.0.0.1:7461")
+    fake_conn = types.SimpleNamespace(closed=False, shut=False)
+    fake_conn.close = lambda: setattr(fake_conn, "closed", True)
+    fake_conn.shutdown = lambda *_a: setattr(fake_conn, "shut", True)
+    sock_transport._conn = fake_conn
+    reopened = sock_transport.reopen()
+    assert fake_conn.closed is True and fake_conn.shut is False
+    assert reopened is not sock_transport and reopened._conn is None
+
+
 # ---------- the import watcher ----------
 
 
@@ -991,6 +1088,57 @@ def test_import_watcher_disables_the_probe_if_resolving_fails(modules, make_prob
     spec.loader.exec_module(module)  # the module still loads
     assert module.parse("a") == "A" and probe._broken
     assert "RuntimeError" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_import_watcher_walks_meta_path_after_itself_for_submodule(make_probe, monkeypatch, backend):
+    import importlib.abc
+    import importlib.machinery
+    import types
+
+    pkg = f"custom_meta_pkg_{uuid.uuid4().hex[:8]}"
+    sub_name = f"{pkg}.sub"
+
+    class _VirtualLoader(importlib.abc.Loader):
+        def create_module(self, spec):
+            return None
+
+        def exec_module(self, module):
+            if module.__name__ == pkg:
+                module.__path__ = [f"virtual://{pkg}"]
+            else:
+                code = compile("def vuln(x: str) -> str:\n    return x.upper()\n", f"virtual://{pkg}/sub.py", "exec")
+                fn_code = next(c for c in code.co_consts if isinstance(c, types.CodeType) and c.co_name == "vuln")
+                module.vuln = types.FunctionType(fn_code, module.__dict__, "vuln")
+
+    class _TrailingFinder(importlib.abc.MetaPathFinder):
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, list[str] | None]] = []
+
+        def find_spec(self, fullname, path, target=None):
+            self.calls.append((fullname, list(path) if path is not None else None))
+            if fullname == pkg:
+                return importlib.machinery.ModuleSpec(pkg, _VirtualLoader(), is_package=True)
+            if fullname == sub_name:
+                return importlib.machinery.ModuleSpec(sub_name, _VirtualLoader(), is_package=False)
+            return None
+
+    finder = _TrailingFinder()
+    probe = make_probe([f"{sub_name}.vuln"], backend=backend)
+    probe.start()
+    monkeypatch.setattr(sys, "meta_path", [*sys.meta_path, finder])
+    try:
+        sub = importlib.import_module(sub_name)
+        assert sub.vuln("ok") == "OK"
+        assert (sub_name, [f"virtual://{pkg}"]) in finder.calls
+        assert not probe._pending_symbols
+        hits = _hits(probe.snapshot())
+        assert [h["count"] for h in hits] == [1]
+        assert hits[0]["symbol"] == f"{sub_name}.vuln"
+    finally:
+        probe.stop()
+        sys.modules.pop(sub_name, None)
+        sys.modules.pop(pkg, None)
 
 
 # ---------- `secfoo.sensor` entry points ----------

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -40,6 +41,8 @@ class TestFieldHarnessDiscovery(unittest.TestCase):
         recipes = discover_recipes()
         names = {p.name for p in recipes}
         self.assertIn("python-fastapi", names)
+        self.assertIn("python-flask", names)
+        self.assertIn("python-django", names)
         self.assertIn("node-http", names)
 
     def test_adding_new_directory_requires_no_runner_change(self) -> None:
@@ -154,6 +157,24 @@ class TestFieldHarnessEndToEnd(unittest.TestCase):
         if not shutil.which("node"):
             self.skipTest("node not installed")
         card = run_recipe(REPO_ROOT / "field" / "node-http")
+        self.assertTrue(card.passed, format_scorecard(card))
+        self.assertEqual(len(card.correct), 2)
+        self.assertEqual(card.false_positives, [])
+        self.assertEqual(card.false_negatives, [])
+
+    def test_python_flask_recipe_end_to_end(self) -> None:
+        if importlib.util.find_spec("flask") is None or importlib.util.find_spec("flask_login") is None:
+            self.skipTest("flask/flask_login not installed")
+        card = run_recipe(REPO_ROOT / "field" / "python-flask")
+        self.assertTrue(card.passed, format_scorecard(card))
+        self.assertEqual(len(card.correct), 2)
+        self.assertEqual(card.false_positives, [])
+        self.assertEqual(card.false_negatives, [])
+
+    def test_python_django_recipe_end_to_end(self) -> None:
+        if importlib.util.find_spec("django") is None:
+            self.skipTest("django not installed")
+        card = run_recipe(REPO_ROOT / "field" / "python-django")
         self.assertTrue(card.passed, format_scorecard(card))
         self.assertEqual(len(card.correct), 2)
         self.assertEqual(card.false_positives, [])
