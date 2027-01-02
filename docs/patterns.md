@@ -6,6 +6,7 @@ are told to "validate input".
 
 Patterns live in `src/secfoo/patterns/<language>/<topic>.md`. `secfoo.patterns` loads them:
 `patterns_for_stack()` returns those for a detected stack, and `find_patterns()` those for a CWE or topic.
+Agents get them from the MCP tool [`get_secure_pattern`](PLUGINS.md#tools-for-writing-code).
 
 | Topic | Python |
 |---|---|
