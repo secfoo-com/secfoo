@@ -21,6 +21,7 @@ from secfoo.report.markdown import (
 )
 from secfoo.report.markdown import section as _extract_section
 from secfoo.report.sast import (
+    _line_bucket,
     _normalize_path,
     locations_json,
     parse_location,
@@ -197,12 +198,12 @@ def findings_with_fingerprints(
         if workdir is not None and line is not None and row.get("source", "").lower() != "history":
             region_hash = hash_code_region(workdir, file_path, line)
         line_bucket = None
-        if region_hash is None and groups[key] > 1 and line is not None:
-            line_bucket = str(int(line) // 20)
+        if region_hash is None and groups[key] > 1:
+            line_bucket = _line_bucket(line)
         # The key this row had with no region hash -- e.g. a dot-path stored
         # before code_region kept the leading dot. update_secret_findings
         # rekeys an open row from it, so upgrading isn't "fixed + new".
-        legacy_bucket = str(int(line) // 20) if groups[key] > 1 and line is not None else None
+        legacy_bucket = _line_bucket(line) if groups[key] > 1 else None
         results.append(
             {
                 **row,

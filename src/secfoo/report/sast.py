@@ -253,6 +253,21 @@ def _normalize_path(file_path: str) -> str:
     return file_path.strip().lstrip("./").lower()
 
 
+def _line_bucket(line: str | None) -> str | None:
+    """Bucket a parsed start line for same-file collision disambiguation.
+
+    Model-authored reports can contain arbitrary digit strings, including
+    values longer than Python's 4300-digit int() limit (#121); degrade to
+    None rather than crashing fingerprinting.
+    """
+    if line is None:
+        return None
+    try:
+        return str(int(line) // 20)
+    except ValueError:
+        return None
+
+
 def fingerprint_for_row(
     row: dict[str, str],
     *,
@@ -314,8 +329,8 @@ def findings_with_fingerprints(
             region_hash = hash_code_region(workdir, file_path, line)
 
         line_bucket = None
-        if region_hash is None and len(groups[key]) > 1 and line is not None:
-            line_bucket = str(int(line) // 20)
+        if region_hash is None and len(groups[key]) > 1:
+            line_bucket = _line_bucket(line)
         fingerprint = fingerprint_for_row(row, line_bucket=line_bucket, region_hash=region_hash)
         legacy_fingerprint = legacy_fingerprint_for_row(row, line_bucket=line_bucket)
 

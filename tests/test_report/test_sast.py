@@ -215,3 +215,18 @@ def test_findings_with_fingerprints_includes_joined_narrative_and_location():
 
 def test_findings_with_fingerprints_empty_for_reports_without_a_findings_register():
     assert findings_with_fingerprints("# R\n\nNo findings register.\n") == []
+
+
+def test_findings_with_fingerprints_handles_oversized_line_number_in_collision():
+    huge_line = "9" * 4305
+    report = (
+        "# SAST Report\n\n"
+        "## 3. Findings Register\n"
+        "| ID | Finding | Severity | CWE | OWASP | CVSS Vector | Location | Verdict |\n"
+        "|----|---------|----------|-----|-------|-------------|----------|---------|\n"
+        f"| F1 | First sink | High | CWE-89 | A03:2021 | AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N | `app/db.py:{huge_line}` | Confirmed |\n"
+        "| F2 | Second sink | High | CWE-89 | A03:2021 | AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N | `app/db.py:10` | Confirmed |\n"
+    )
+    results = findings_with_fingerprints(report)
+    assert len(results) == 2
+    assert results[0]["fingerprint"] != results[1]["fingerprint"]
