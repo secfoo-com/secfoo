@@ -483,6 +483,9 @@ doesn't make it stale.
 | `stale` | 2 | The reasons are listed |
 | | 1 | No readable profile |
 
+A coding agent can ask for the parts that matter to its current work through
+the MCP server: see [Tools for writing code](PLUGINS.md#tools-for-writing-code).
+
 Runs and accepted risks are stored on the machine that made them. On another
 machine, such as a teammate's or a CI runner, `build` won't replace the
 profile, because the new one would lose what came from them. It also won't replace another project's

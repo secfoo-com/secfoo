@@ -190,7 +190,10 @@ Screenshots are from a real local `secfoo serve` against public vulnerable-app t
   argument values. See [Runtime evidence for SCA](https://secfoo.com/docs/guide-runtime.html).
 - **Inside your agent and IDE.** `secfoo mcp serve` lets Claude Code, Claude
   Desktop, Cursor, VS Code, Codex, Gemini CLI, Windsurf and JetBrains run
-  reviews and read findings from the chat. See
+  reviews and read findings from the chat. While they write code they can ask
+  what applies to it, whether a dependency is safe to add, and for a tested
+  secure pattern
+  ([tools](https://github.com/secfoo-com/secfoo/blob/main/docs/PLUGINS.md#tools-for-writing-code)). See
   [Using secfoo inside your agent or IDE](https://secfoo.com/docs/guide-mcp-server.html).
 
 ## Activity catalog

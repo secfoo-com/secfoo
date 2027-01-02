@@ -345,6 +345,9 @@ def _cwe_numbers(cell: str | None) -> list[int]:
     return sorted({int(number) for number in re.findall(r"CWE-(\d{1,5})\b", cell or "", re.IGNORECASE)})
 
 
+_NOT_A_WEAKNESS = ("false_positive", "accepted_risk")
+
+
 def _weaknesses(findings: Iterable[tuple[str, object]]) -> list[dict]:
     by_cwe: dict[int, list[dict]] = {}
     for skill, finding in findings:
@@ -418,7 +421,7 @@ def build_profile(repo: RunRepository, *, project_id: int | None, name: str, roo
 
         sast = repo.list_sast_findings(project_id=project_id, limit=_ALL)
         signed_off = [f for f in sast if f.status == "open" and f.review_status == "accepted_risk"]
-        findings += [("sast", f) for f in sast if f.review_status not in ("false_positive", "accepted_risk")]
+        findings += [("sast", f) for f in sast if f.review_status not in _NOT_A_WEAKNESS]
         generic = repo.list_generic_findings(project_id=project_id, limit=_ALL)
         findings += [(f.skill_id, f) for f in generic]
         secrets = [_occurrence(_SECRETS, f) for f in repo.list_secret_findings(project_id=project_id, limit=_ALL)]
@@ -623,6 +626,47 @@ def check_overwrite(repo: RunRepository, folder: Path, profile: dict, *, project
             f"the saved profile uses records this store doesn't have ({clean_text(', '.join(absent))}), and a rebuild here "
             "would drop them. Build it on the machine that has them, or run the scans here and pass --force"
         )
+
+
+def current_profile(repo: RunRepository, *, project_id: int | None, name: str, root: Path | None) -> tuple[dict, str]:
+    """The profile to answer a question from, and its origin.
+
+    "store" is one built just now. "saved" is the file in the checkout, used
+    only when the one built now has no run and no accepted risk, as on a
+    teammate's machine: what is recorded here outranks a file in the repo.
+    "store, saved differs" is one built now while the file used runs or
+    records that this store lacks, so it may know more."""
+    fresh = build_profile(repo, project_id=project_id, name=name, root=root)
+    if root is None:
+        return fresh, "store"
+    try:
+        absent = _absent(repo, project_id, saved := load_profile(root / PROFILE_DIR))
+    except ProfileError:
+        return fresh, "store"
+    if not absent:
+        return fresh, "store"
+    if fresh["built_from"]["runs"] or fresh["accepted_risks"]:
+        return fresh, "store, saved differs"
+    return saved, "saved"
+
+
+def weakness_paths(repo: RunRepository, project_id: int) -> dict[str, set[str]]:
+    """Every file each weakness was found in; the profile names only a few."""
+    paths: dict[str, set[str]] = {}
+    # Only SAST findings have a location; the other skills' rows don't.
+    for finding in repo.list_sast_findings(project_id=project_id, limit=_ALL):
+        if finding.review_status in _NOT_A_WEAKNESS:
+            continue
+        path = _clean_path(finding.location_file)
+        if path:
+            for number in _cwe_numbers(finding.cwe):
+                paths.setdefault(f"CWE-{number}", set()).add(path)
+    return paths
+
+
+def threat_model_entries(run: RunRecord) -> dict[str, list[dict]]:
+    """The entry points, trust boundaries and threats of one threat model run."""
+    return _threat_model(run, [])
 
 
 # ---------- staleness ----------
