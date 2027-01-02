@@ -115,3 +115,20 @@ def test_findings_with_narrative_joins_register_and_detail():
 
 def test_findings_with_narrative_empty_for_reports_without_a_findings_register():
     assert findings_with_narrative("# R\n\nNo findings register.\n") == []
+
+
+def test_findings_with_fingerprints_handles_oversized_line_number_in_collision():
+    from secfoo.report.secret_scanning import findings_with_fingerprints
+
+    huge_line = "9" * 4305
+    report = (
+        "# Secret Scanning Report\n\n"
+        "## 3. Findings Register\n"
+        "| ID | Secret type | Location | Source | Validity | Severity |\n"
+        "|----|-------------|----------|--------|----------|----------|\n"
+        f"| S1 | AWS access key | `deploy/ci.yml:{huge_line}` | config | Looks live | High |\n"
+        "| S2 | AWS access key | `deploy/ci.yml:14` | config | Looks live | High |\n"
+    )
+    results = findings_with_fingerprints(report)
+    assert len(results) == 2
+    assert results[0]["fingerprint"] != results[1]["fingerprint"]
